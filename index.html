@@ -28,6 +28,8 @@
   #intro p { margin: 0 0 14px; }
   #intro .warn { color: #c9a45c; }
   #intro .go { color: #ddd; margin-top: 26px; }
+  #toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); max-width: 90vw; box-sizing: border-box; background: rgba(18,18,18,.9); color: #ddd; border: 1px solid #333; border-radius: 18px; padding: 8px 16px; font: 13px/1.4 sans-serif; text-align: center; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .6s; }
+  #toast.on { opacity: 1; }
   body.intro #bar { display: none; }
 </style>
 </head>
@@ -38,9 +40,11 @@
   <p>Every one was saved by the archive in 2012 or earlier, a decade before AI image generators existed. Whatever you see, a person took it, made it, or photoshopped it themselves.</p>
   <p class="warn">These are unfiltered and in random order. Some are not safe for work, and some may be upsetting.</p>
   <p>Tap or press space for the next photo. There's no going back. If a photo shouldn't be here, tap <b>report</b> under it: it disappears and won't come back.</p>
+  <p id="progress"></p>
   <p class="go">tap to begin</p>
 </div></div>
 <img id="pic" alt="">
+<div id="toast"></div>
 <div id="bar"><a id="src" target="_blank" rel="noopener"></a><a id="report" class="small" href="#">report</a><a id="reported" class="small" href="#"></a><span id="status">loading...</span></div>
 <div id="panel"><div>
   <h2>Reported photos</h2>
@@ -78,12 +82,70 @@ async function loadList() {
   throw new Error("couldn't find memory-card-list.txt(.gz) next to this page");
 }
 
+// Pick the next photo, skipping reported ones, dead links, and ones already seen on this device.
+// Once every photo has been seen, the "seen" memory starts over.
 function nextEntry() {
-  for (let n = 0; n < photos.length; n++) {
-    if (i >= photos.length) { shuffle(); i = 0; }
-    const p = photos[i++];
-    if (!flagged.includes(archiveUrl(p[1], p[2]))) return p;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let n = 0; n < photos.length; n++) {
+      if (i >= photos.length) { shuffle(); i = 0; }
+      const p = photos[i++];
+      const h = hash(p[2]);
+      if (!seen.has(h) && !dead.has(h) && !flagged.includes(archiveUrl(p[1], p[2]))) {
+        seen.add(h);      // counted as seen as soon as it's picked, so it can't be picked twice
+        saveSeen();
+        return p;
+      }
+    }
+    seen.clear();
+    saveSeen();
+    localStorage.setItem("memorycard-milestone", "0");
+    toast("You've seen every photo! Starting over.");
   }
+}
+
+// Photos already picked on this device, and photos whose links turned out to be dead, kept as
+// short fingerprints of their addresses (about 7 characters per photo).
+const loadSet = key => new Set((localStorage.getItem(key) || "").split(" ").filter(Boolean));
+const seen = loadSet("memorycard-seen"), dead = loadSet("memorycard-dead");
+function hash(str) {   // FNV-1a, 32 bits
+  let h = 0x811c9dc5;
+  for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+function saveSeen() {
+  try { localStorage.setItem("memorycard-seen", [...seen].join(" ")); } catch {}
+}
+function saveDead() {
+  try { localStorage.setItem("memorycard-dead", [...dead].join(" ")); } catch {}
+}
+
+// Progress through the collection, not counting dead links.
+function progress() {
+  let shown = 0;
+  for (const h of seen) if (!dead.has(h)) shown++;
+  shown = Math.max(0, shown - ready.length - loading);   // picked but still waiting in the background
+  const live = Math.max(1, photos.length - dead.size);
+  return { shown, pct: Math.min(100, shown / live * 100) };
+}
+const fmtPct = p => (p < 10 ? p.toFixed(1) : Math.floor(p)) + "%";
+const fmtNum = n => n.toLocaleString("en-US");
+
+const MILESTONES = [5, 10, 25, 50, 75, 99];
+function checkMilestone() {
+  const { shown, pct } = progress();
+  const last = +(localStorage.getItem("memorycard-milestone") || 0);
+  const hit = MILESTONES.filter(m => pct >= m && m > last).pop();
+  if (!hit) return;
+  localStorage.setItem("memorycard-milestone", hit);
+  toast(hit + "% through \u00b7 " + fmtNum(shown) + (shown === 1 ? " photo" : " photos") + " seen");
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4000);
 }
 
 // Reported photos are remembered on this device and never shown again.
@@ -108,7 +170,8 @@ function load([host, ts, url]) {
   loading++;
   const img = new Image();
   let done = false;
-  const finish = ok => {
+  const h = hash(url);
+  const finish = (ok, slow) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
@@ -119,10 +182,12 @@ function load([host, ts, url]) {
     } else {
       img.onload = img.onerror = null;
       img.src = "";                       // cancel the download
+      if (slow) { seen.delete(h); saveSeen(); }   // only slow: try it again on a later visit
+      else { dead.add(h); saveDead(); }           // broken or a tiny placeholder: never again
     }
     fill();
   };
-  const timer = setTimeout(() => finish(false), TIMEOUT);
+  const timer = setTimeout(() => finish(false, true), TIMEOUT);
   img.onload = () => (img.decode ? img.decode() : Promise.resolve()).then(() => finish(true), () => finish(false));
   img.onerror = () => finish(false);
   img.src = archiveUrl(ts, url);
@@ -148,6 +213,7 @@ async function show() {
   a.textContent = (NAMES[item.host] || item.host) + " · " + item.ts.slice(0, 4);
   a.href = "https://web.archive.org/web/" + item.ts + "/" + item.url;
   a.title = item.url;
+  checkMilestone();
 }
 
 function shuffle() {
@@ -198,7 +264,9 @@ updateReported();
 
 loadList().then(t => {
   photos = t.split("\n").map(l => l.split(" ")).filter(p => p.length === 3);
-  if ($("count")) $("count").textContent = photos.length.toLocaleString("en-US");
+  if ($("count")) $("count").textContent = fmtNum(photos.length);
+  const { shown, pct } = progress();
+  if (shown && $("progress")) $("progress").textContent = "You've seen " + fmtNum(shown) + " of them so far (" + fmtPct(pct) + ").";
   shuffle();
   listReady = true;
   fill();                 // start loading photos while the intro is still up
