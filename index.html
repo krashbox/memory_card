@@ -12,9 +12,24 @@
   #src { color: #777; text-decoration: none; pointer-events: auto; padding: 6px 10px; }
   #src:hover { color: #ddd; text-decoration: underline; }
   #status { margin-left: 6px; }
+  #intro { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: #000; color: #999; font: 15px/1.55 sans-serif; z-index: 1; }
+  #intro div { max-width: 30em; }
+  #intro h1 { color: #ddd; font-size: 22px; font-weight: normal; margin: 0 0 18px; }
+  #intro p { margin: 0 0 14px; }
+  #intro .warn { color: #c9a45c; }
+  #intro .go { color: #ddd; margin-top: 26px; }
+  body.intro #bar { display: none; }
 </style>
 </head>
-<body>
+<body class="intro">
+<div id="intro"><div>
+  <h1>memory card</h1>
+  <p><span id="count">50,066</span> random photos that people uploaded to Flickr, TinyPic, Photobucket, Webshots, ImageShack, MySpace and Fotolog between 2004 and 2012, now loaded from the Internet Archive's Wayback Machine.</p>
+  <p>Every one was saved by the archive in 2012 or earlier, a decade before AI image generators existed. Whatever you see, a person took it, made it, or photoshopped it themselves.</p>
+  <p class="warn">These are unfiltered and in random order. Some are not safe for work, and some may be upsetting.</p>
+  <p>Tap or press space for the next photo. There's no going back.</p>
+  <p class="go">tap to begin</p>
+</div></div>
 <img id="pic" alt="">
 <div id="bar"><a id="src" target="_blank" rel="noopener"></a><span id="status">loading...</span></div>
 <script>
@@ -109,17 +124,26 @@ function shuffle() {
   }
 }
 
-document.body.onclick = show;
+let started = false, listReady = false;
+function start() {
+  started = true;
+  document.body.classList.remove("intro");
+  $("intro").remove();
+  if (listReady) show();
+}
+document.body.onclick = () => started ? show() : start();
 $("src").onclick = e => e.stopPropagation();   // the source link opens a new tab, it doesn't skip the photo
 document.addEventListener("keydown", e => {
-  if ([" ", "Enter", "ArrowRight"].includes(e.key)) { e.preventDefault(); show(); }
+  if ([" ", "Enter", "ArrowRight"].includes(e.key)) { e.preventDefault(); started ? show() : start(); }
 });
 
 loadList().then(t => {
   photos = t.split("\n").map(l => l.split(" ")).filter(p => p.length === 3);
+  if ($("count")) $("count").textContent = photos.length.toLocaleString("en-US");
   shuffle();
-  fill();
-  show();
+  listReady = true;
+  fill();                 // start loading photos while the intro is still up
+  if (started) show();
 }).catch(e => $("status").textContent = e.message);
 </script>
 </body>
