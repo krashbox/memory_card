@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>memory card</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #pic { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; object-fit: contain; }
+  #cap { position: fixed; bottom: 8px; width: 100%; text-align: center; color: #444; font: 12px sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<img id="pic" alt="">
+<div id="cap">loading...</div>
+<script>
+// One random photo at a time. Click (or space / enter / right arrow) for the next one. No going back.
+let photos = [], i = 0, next = null;
+
+async function loadList() {
+  for (const name of ["memory-card-list.txt.gz", "memory-card-list.txt"]) {
+    const r = await fetch(name);
+    if (!r.ok) continue;
+    let buf = new Uint8Array(await r.arrayBuffer());
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {  // still gzipped: unpack in the browser
+      const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+      buf = new Uint8Array(await new Response(s).arrayBuffer());
+    }
+    return new TextDecoder().decode(buf);
+  }
+  throw new Error("couldn't find memory-card-list.txt(.gz) next to this page");
+}
+
+// Prepare the next photo in the background; broken ones are skipped silently.
+function prepare() {
+  if (i >= photos.length) { shuffle(); i = 0; }
+  const [, ts, url] = photos[i++];
+  const img = new Image();
+  img.src = "https://web.archive.org/web/" + ts + "id_/" + url;
+  next = { img,
+           ready: new Promise(ok => { img.onload = () => ok(true); img.onerror = () => ok(false); }) };
+}
+
+let busy = false;
+async function show() {
+  if (busy) return;
+  busy = true;
+  document.getElementById("cap").textContent = "\u00b7 \u00b7 \u00b7";
+  for (let tries = 0; ; tries++) {
+    if (tries >= 15) { document.getElementById("cap").textContent = "archive not responding \u00b7 click to retry"; break; }
+    const n = next;
+    prepare();
+    if (await n.ready) {
+      document.getElementById("pic").src = n.img.src;
+      document.getElementById("cap").textContent = "";
+      break;
+    }
+  }
+  busy = false;
+}
+
+function shuffle() {
+  for (let j = photos.length - 1; j > 0; j--) {
+    const k = Math.floor(Math.random() * (j + 1));
+    [photos[j], photos[k]] = [photos[k], photos[j]];
+  }
+}
+
+document.body.onclick = show;
+document.addEventListener("keydown", e => {
+  if ([" ", "Enter", "ArrowRight"].includes(e.key)) { e.preventDefault(); show(); }
+});
+
+loadList().then(t => {
+  photos = t.split("\n").map(l => l.split(" ")).filter(p => p.length === 3);
+  shuffle();
+  prepare();
+  show();
+}).catch(e => document.getElementById("cap").textContent = e.message);
+</script>
+</body>
+</html>
