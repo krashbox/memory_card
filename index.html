@@ -12,6 +12,16 @@
   #src { color: #777; text-decoration: none; pointer-events: auto; padding: 6px 10px; }
   #src:hover { color: #ddd; text-decoration: underline; }
   #status { margin-left: 6px; }
+  #bar a.small { color: #555; text-decoration: none; pointer-events: auto; padding: 6px 8px; }
+  #bar a.small:hover { color: #ddd; }
+  #panel { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: #000; color: #999; font: 15px/1.55 sans-serif; z-index: 2; cursor: default; }
+  #panel.open { display: flex; }
+  #panel > div { width: 100%; max-width: 30em; }
+  #panel h2 { color: #ddd; font-size: 20px; font-weight: normal; margin: 0 0 14px; }
+  #panel p { margin: 0 0 12px; }
+  #panel a { color: #c9a45c; }
+  #panel textarea { width: 100%; height: 9em; box-sizing: border-box; background: #111; color: #bbb; border: 1px solid #333; font: 12px monospace; padding: 8px; user-select: text; -webkit-user-select: text; }
+  #panel button { background: #222; color: #ddd; border: 1px solid #444; font: 14px sans-serif; padding: 8px 16px; margin: 10px 8px 0 0; cursor: pointer; }
   #intro { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: #000; color: #999; font: 15px/1.55 sans-serif; z-index: 1; }
   #intro div { max-width: 30em; }
   #intro h1 { color: #ddd; font-size: 22px; font-weight: normal; margin: 0 0 18px; }
@@ -27,11 +37,18 @@
   <p><span id="count">50,066</span> random photos that people uploaded to Flickr, TinyPic, Photobucket, Webshots, ImageShack, MySpace and Fotolog between 2004 and 2012, now loaded from the Internet Archive's Wayback Machine.</p>
   <p>Every one was saved by the archive in 2012 or earlier, a decade before AI image generators existed. Whatever you see, a person took it, made it, or photoshopped it themselves.</p>
   <p class="warn">These are unfiltered and in random order. Some are not safe for work, and some may be upsetting.</p>
-  <p>Tap or press space for the next photo. There's no going back.</p>
+  <p>Tap or press space for the next photo. There's no going back. If a photo shouldn't be here, tap <b>report</b> under it: it disappears and won't come back.</p>
   <p class="go">tap to begin</p>
 </div></div>
 <img id="pic" alt="">
-<div id="bar"><a id="src" target="_blank" rel="noopener"></a><span id="status">loading...</span></div>
+<div id="bar"><a id="src" target="_blank" rel="noopener"></a><a id="report" class="small" href="#">report</a><a id="reported" class="small" href="#"></a><span id="status">loading...</span></div>
+<div id="panel"><div>
+  <h2>Reported photos</h2>
+  <p>These won't show again on this device. To remove them for everyone, send this list to the site's owner.</p>
+  <p>If a photo shows a child being sexualized or abused, please also report its address to <a href="https://report.cybertip.org/" target="_blank" rel="noopener">NCMEC's CyberTipline</a> and to the Internet Archive at <a href="mailto:info@archive.org?subject=Report%20of%20child%20abuse%20material">info@archive.org</a>. Don't save or screenshot the image: the address is all they need.</p>
+  <textarea id="list" readonly></textarea>
+  <button id="copy">copy list</button><button id="close">close</button>
+</div></div>
 <script>
 // One random photo at a time. Click (or space / enter / right arrow) for the next one. No going back.
 // Several photos load in the background at once, so the next one is usually ready before you click.
@@ -62,13 +79,28 @@ async function loadList() {
 }
 
 function nextEntry() {
-  if (i >= photos.length) { shuffle(); i = 0; }
-  return photos[i++];
+  for (let n = 0; n < photos.length; n++) {
+    if (i >= photos.length) { shuffle(); i = 0; }
+    const p = photos[i++];
+    if (!flagged.includes(archiveUrl(p[1], p[2]))) return p;
+  }
+}
+
+// Reported photos are remembered on this device and never shown again.
+let flagged = JSON.parse(localStorage.getItem("memorycard-reported") || "[]");
+const archiveUrl = (ts, url) => "https://web.archive.org/web/" + ts + "id_/" + url;
+function updateReported() {
+  $("reported").textContent = flagged.length ? "reported (" + flagged.length + ")" : "";
+  $("list").value = flagged.join("\n");
 }
 
 // Keep AHEAD photos loading or loaded.
 function fill() {
-  while (ready.length + loading < AHEAD) load(nextEntry());
+  while (ready.length + loading < AHEAD) {
+    const p = nextEntry();
+    if (!p) return;
+    load(p);
+  }
 }
 
 // Download one photo. Broken, tiny or too-slow ones are dropped silently.
@@ -93,10 +125,10 @@ function load([host, ts, url]) {
   const timer = setTimeout(() => finish(false), TIMEOUT);
   img.onload = () => (img.decode ? img.decode() : Promise.resolve()).then(() => finish(true), () => finish(false));
   img.onerror = () => finish(false);
-  img.src = "https://web.archive.org/web/" + ts + "id_/" + url;
+  img.src = archiveUrl(ts, url);
 }
 
-let busy = false;
+let busy = false, current = null;
 async function show() {
   if (busy) return;
   let item = ready.shift();
@@ -109,6 +141,7 @@ async function show() {
     busy = false;
   }
   fill();
+  current = item;
   $("pic").src = item.img.src;
   $("status").textContent = "";
   const a = $("src");
@@ -131,11 +164,37 @@ function start() {
   $("intro").remove();
   if (listReady) show();
 }
-document.body.onclick = () => started ? show() : start();
+const panelOpen = () => $("panel").classList.contains("open");
+document.body.onclick = () => { if (!panelOpen()) started ? show() : start(); };
 $("src").onclick = e => e.stopPropagation();   // the source link opens a new tab, it doesn't skip the photo
 document.addEventListener("keydown", e => {
+  if (panelOpen()) return;
   if ([" ", "Enter", "ArrowRight"].includes(e.key)) { e.preventDefault(); started ? show() : start(); }
 });
+
+// "report": hide this photo at once, remember it, and move on.
+$("report").onclick = e => {
+  e.preventDefault(); e.stopPropagation();
+  if (!current) return;
+  const u = archiveUrl(current.ts, current.url);
+  if (!flagged.includes(u)) flagged.push(u);
+  localStorage.setItem("memorycard-reported", JSON.stringify(flagged));
+  updateReported();
+  current = null;
+  $("pic").removeAttribute("src");
+  $("src").textContent = "";
+  show();
+};
+$("reported").onclick = e => { e.preventDefault(); e.stopPropagation(); $("panel").classList.add("open"); };
+$("panel").onclick = e => e.stopPropagation();
+$("close").onclick = () => $("panel").classList.remove("open");
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("list").value); }
+  catch { $("list").select(); document.execCommand("copy"); }
+  $("copy").textContent = "copied";
+  setTimeout(() => $("copy").textContent = "copy list", 1500);
+};
+updateReported();
 
 loadList().then(t => {
   photos = t.split("\n").map(l => l.split(" ")).filter(p => p.length === 3);
