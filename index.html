@@ -78,12 +78,35 @@ async function loadList() {
   throw new Error("couldn't find memory-card-list.txt(.gz) next to this page");
 }
 
+// Pick the next photo, skipping reported ones and ones already seen on this device.
+// Once every photo has been seen, the "seen" memory starts over.
 function nextEntry() {
-  for (let n = 0; n < photos.length; n++) {
-    if (i >= photos.length) { shuffle(); i = 0; }
-    const p = photos[i++];
-    if (!flagged.includes(archiveUrl(p[1], p[2]))) return p;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let n = 0; n < photos.length; n++) {
+      if (i >= photos.length) { shuffle(); i = 0; }
+      const p = photos[i++];
+      const h = hash(p[2]);
+      if (!seen.has(h) && !flagged.includes(archiveUrl(p[1], p[2]))) {
+        seen.add(h);      // counted as seen as soon as it's picked, so it can't be picked twice
+        saveSeen();
+        return p;
+      }
+    }
+    seen.clear();
+    saveSeen();
   }
+}
+
+// Photos already shown on this device, kept as short fingerprints of their addresses so the
+// list stays small (about 7 characters per photo) even after the whole collection.
+const seen = new Set((localStorage.getItem("memorycard-seen") || "").split(" ").filter(Boolean));
+function hash(str) {   // FNV-1a, 32 bits
+  let h = 0x811c9dc5;
+  for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+function saveSeen() {
+  try { localStorage.setItem("memorycard-seen", [...seen].join(" ")); } catch {}
 }
 
 // Reported photos are remembered on this device and never shown again.
