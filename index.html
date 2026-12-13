@@ -8,15 +8,29 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   body { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   #pic { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; object-fit: contain; }
-  #cap { position: fixed; bottom: 8px; width: 100%; text-align: center; color: #444; font: 12px sans-serif; pointer-events: none; }
+  #bar { position: fixed; bottom: 0; width: 100%; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); text-align: center; font: 12px sans-serif; color: #555; pointer-events: none; }
+  #src { color: #777; text-decoration: none; pointer-events: auto; padding: 6px 10px; }
+  #src:hover { color: #ddd; text-decoration: underline; }
+  #status { margin-left: 6px; }
 </style>
 </head>
 <body>
 <img id="pic" alt="">
-<div id="cap">loading...</div>
+<div id="bar"><a id="src" target="_blank" rel="noopener"></a><span id="status">loading...</span></div>
 <script>
 // One random photo at a time. Click (or space / enter / right arrow) for the next one. No going back.
-let photos = [], i = 0, next = null;
+// Several photos load in the background at once, so the next one is usually ready before you click.
+const AHEAD = 6;          // photos loading / waiting in the background at any time
+const TIMEOUT = 8000;     // give up on a photo that takes longer than this (ms)
+const NAMES = { flickr: "Flickr", tinypic: "TinyPic", photobucket: "Photobucket", webshots: "Webshots",
+                imageshack: "ImageShack", myspacecdn: "MySpace", fotolog: "Fotolog" };
+
+let photos = [], i = 0;
+let ready = [];           // loaded photos waiting to be shown
+let loading = 0;          // photos currently downloading
+let waiter = null;        // set when someone clicked and nothing was ready yet
+
+const $ = id => document.getElementById(id);
 
 async function loadList() {
   for (const name of ["memory-card-list.txt.gz", "memory-card-list.txt"]) {
@@ -32,32 +46,60 @@ async function loadList() {
   throw new Error("couldn't find memory-card-list.txt(.gz) next to this page");
 }
 
-// Prepare the next photo in the background; broken ones are skipped silently.
-function prepare() {
+function nextEntry() {
   if (i >= photos.length) { shuffle(); i = 0; }
-  const [, ts, url] = photos[i++];
+  return photos[i++];
+}
+
+// Keep AHEAD photos loading or loaded.
+function fill() {
+  while (ready.length + loading < AHEAD) load(nextEntry());
+}
+
+// Download one photo. Broken, tiny or too-slow ones are dropped silently.
+function load([host, ts, url]) {
+  loading++;
   const img = new Image();
+  let done = false;
+  const finish = ok => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    loading--;
+    if (ok && img.naturalWidth >= 40 && img.naturalHeight >= 40) {
+      const item = { img, host, ts, url };
+      if (waiter) { const w = waiter; waiter = null; w(item); } else ready.push(item);
+    } else {
+      img.onload = img.onerror = null;
+      img.src = "";                       // cancel the download
+    }
+    fill();
+  };
+  const timer = setTimeout(() => finish(false), TIMEOUT);
+  img.onload = () => (img.decode ? img.decode() : Promise.resolve()).then(() => finish(true), () => finish(false));
+  img.onerror = () => finish(false);
   img.src = "https://web.archive.org/web/" + ts + "id_/" + url;
-  next = { img,
-           ready: new Promise(ok => { img.onload = () => ok(true); img.onerror = () => ok(false); }) };
 }
 
 let busy = false;
 async function show() {
   if (busy) return;
-  busy = true;
-  document.getElementById("cap").textContent = "\u00b7 \u00b7 \u00b7";
-  for (let tries = 0; ; tries++) {
-    if (tries >= 15) { document.getElementById("cap").textContent = "archive not responding \u00b7 click to retry"; break; }
-    const n = next;
-    prepare();
-    if (await n.ready) {
-      document.getElementById("pic").src = n.img.src;
-      document.getElementById("cap").textContent = "";
-      break;
-    }
+  let item = ready.shift();
+  if (!item) {
+    busy = true;
+    $("status").textContent = "· · ·";
+    const slow = setTimeout(() => $("status").textContent = "the archive is slow right now · still trying", 15000);
+    item = await new Promise(ok => waiter = ok);
+    clearTimeout(slow);
+    busy = false;
   }
-  busy = false;
+  fill();
+  $("pic").src = item.img.src;
+  $("status").textContent = "";
+  const a = $("src");
+  a.textContent = (NAMES[item.host] || item.host) + " · " + item.ts.slice(0, 4);
+  a.href = "https://web.archive.org/web/" + item.ts + "/" + item.url;
+  a.title = item.url;
 }
 
 function shuffle() {
@@ -68,6 +110,7 @@ function shuffle() {
 }
 
 document.body.onclick = show;
+$("src").onclick = e => e.stopPropagation();   // the source link opens a new tab, it doesn't skip the photo
 document.addEventListener("keydown", e => {
   if ([" ", "Enter", "ArrowRight"].includes(e.key)) { e.preventDefault(); show(); }
 });
@@ -75,9 +118,9 @@ document.addEventListener("keydown", e => {
 loadList().then(t => {
   photos = t.split("\n").map(l => l.split(" ")).filter(p => p.length === 3);
   shuffle();
-  prepare();
+  fill();
   show();
-}).catch(e => document.getElementById("cap").textContent = e.message);
+}).catch(e => $("status").textContent = e.message);
 </script>
 </body>
 </html>
