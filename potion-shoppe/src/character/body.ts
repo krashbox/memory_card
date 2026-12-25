@@ -45,6 +45,7 @@ export const BODY_LIB = `
   uniform float uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
+    float restY = p.y;
     if (aBody.z < 0. && uFoot > 1.001) {      // a big foot keeps its shape; above it the ankle and shin thicken to meet it, instead of a thin leg stuck in a huge ankle
       float more = uFoot - 1., have = mix(1., uFoot, -aBody.z), up = p.y - .066, side = p.x < 0. ? -1. : 1.;
       float wide = 1. + more * (.46 + .54 * (1. - smoothstep(.055, .135, p.y))) * (1. - smoothstep(.09, .37, p.y)); vec2 c = mix(vec2(side * ${ANKLE_X}, ${ANKLE_Z}), vec2(side * .122, .045), clamp(up / .418, 0., 1.));
@@ -69,7 +70,12 @@ export const BODY_LIB = `
       vec3 d = vec3(abs(p.x) - .062, p.y - 1.212, p.z - .085) / vec3(.066, .062, .085); float e = torso * uGlass.x * exp(-dot(d, d)); p.z += .042 * e * over; p.x += sign(p.x) * .010 * e * smoothstep(0., .04, abs(p.x));
       n = normalize(n + torso * uGlass.x * exp(-dot(d, d)) * vec3(sign(p.x) * d.x * .55 * smoothstep(0., .04, abs(p.x)), d.y * .75, .15));
     }
-    float w = uBallA.x * clamp(aBody.z, 0., 1.); if (w <= 0.) return;
+    float w = uBallA.x * clamp(aBody.z, 0., 1.);
+    if (uBallA.x > 0. && aBody.x < .5 && restY > .30 && restY < .95 && abs(p.x) < .26) {      // legs lead into the underside of the ball instead of running up its outside
+      vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = .80 * -lid, k2 = uBallA.x * smoothstep(-.02, .10, restY * 1. - (uBallA.y - uBallA.z)) * (1. - w);
+      if (d2.y > -1. && flat_ > room) p.xz = mix(p.xz, vec2(0., -.01) + d2.xz / flat_ * room * s2.xz, k2);
+    }
+    if (w <= 0.) return;
     // The crop top and shorts stretch until they meet, so the ball is one smooth colour.
     if (aBody.y > 1.20 && aBody.y < 1.22) p.y -= uBallA.x * .088 * (1. - smoothstep(1.118, 1.24, p.y)); if (aBody.y > 1.165 && aBody.y < 1.18) p.y += uBallA.x * .045 * smoothstep(.93, .998, p.y);
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
@@ -77,7 +83,7 @@ export const BODY_LIB = `
       vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.045 + .05 * clamp(r, 0., 1.)); if (p.y < ${(1.40).toFixed(2)}) { p = mix(p, middle + d / max(r, 1e-4) * far * size, w); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
     }
     // Her height becomes the angle up or down the ball, so she is spread evenly over it and closed underneath.
-    float dy = p.y - 1.075, el = dy > 0. ? 1.36 * pow(min(dy / .290, 1.1), 1.6) : -1.55 * min(-dy / .300, 1.); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
+    float dy = p.y - 1.075, el = dy > 0. ? 1.36 * pow(min(dy / .290, 1.1), 1.6) : -1.5707 * min(-dy / .300, 1.); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
     p = mix(p, middle + d * size * (1. + .07 * min(aBody.y - 1., .5)), w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
@@ -106,7 +112,7 @@ export class BodyShape {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
       if (!whole && mesh !== 'hair') {
-        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .84, .93)) * (1 - sm(y, 1.335, 1.395));
+        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .84, .93)) * (1 - sm(y, 1.335, 1.395));
         let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .44) ball = -Math.max(f, 1e-3);
       }
       out.set([w, layer, ball], i * 3);
