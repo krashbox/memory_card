@@ -2,39 +2,91 @@ import * as THREE from 'three';
 import type { Tessa } from './tessa';
 import { toonMaterial } from './toon';
 
-const SHELLS = 14, SKINS = ['skin_legs', 'skin_torso', 'skin_hands', 'skin_neck', 'bra', 'shorts'];
+const SHELLS = 7, SKINS = ['skin_legs', 'skin_torso', 'skin_hands', 'skin_neck', 'bra', 'shorts'], STEPS = 5;
+/** When fur reaches a place, as a share of the full dose: shins and forearms first, the middle of her body last. */
+const reach = (name: string, x: number, y: number) => {
+  const s = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, up = y > .9 ? 1 : 0;
+  if (name === 'skin_hands') return .55; if (name === 'skin_neck') return .70; if (name === 'bra' || name === 'shorts') return .52;
+  const limb = Math.max(s(.17, .25, x) * up, 1 - s(.60, .80, y)), far = Math.max(s(.27, .33, x) * up, 1 - s(.42, .60, y)), a = .50 + (.24 - .50) * limb; return a + (.02 - a) * far;
+};
 /**
- * Body hair, drawn as a stack of thin shells over the skin. Each strand is a small cell of rest-pose space, so the
- * same strand lines up through every shell. `uFur` spreads it: shins and forearms first, then the rest of the arms
- * and legs, then the body, hands and neck. After that it only gets longer. Her face never grows any.
+ * Body hair. A sip grows a short fuzz, drawn as a few thin shells over the skin. As it thickens, real tufts grow out
+ * of it: tapered, overlapping blades rooted in the skin, lying down along each limb the way a coat is drawn. They
+ * follow every change of body shape, because each one is anchored to a point of the skin mesh. Her face never grows any.
  */
 export class Fur {
   readonly group = new THREE.Group();
   private wear = { value: new THREE.Vector3(0, 9, 0) };
-  private amount = { value: 0 }; private long = { value: 0 }; private boots = { value: new THREE.Vector2() }; private shells: THREE.SkinnedMesh[] = [];
+  private amount = { value: 0 }; private long = { value: 0 }; private boots = { value: new THREE.Vector2() }; private tufts: THREE.SkinnedMesh[] = [];
   constructor(private tessa: Tessa, skeleton: THREE.Skeleton) {
-    for (const name of SKINS) for (let k = 1; k <= SHELLS; k++) {
-      const h = k / SHELLS, u = { uFur: this.amount, uLong: this.long, uH: { value: h }, uBoots: this.boots, uWear: this.wear, uHair: tessa.hairColor, uGlow: tessa.glow };
-      const mat = toonMaterial({
-        color: '#ffffff', shade: [.62, .62, .76], body: tessa.body.uniforms, uniforms: u,
-        after: `{ vec3 lie = objectNormal + vec3(0., -1.15, 0.) * uH * (.35 + .65 * uH); float thin = ${name === 'skin_hands' ? '.30' : name === 'skin_neck' ? '.55' : '1. - .55 * smoothstep(.16, .04, position.y)'}; shapedP += lie * uLong * uH * thin; }`,
-        fragment: `if (uWear.x > .5 && vRest.y > 1.02 && (abs(vRest.x) < .165 || uWear.z > .5)) discard; if (vRest.y > uWear.y && vRest.y < 1.05 && abs(vRest.x) < .22) discard;      // nothing grows through a sweater or a skirt
-          float thick = smoothstep(.3, .9, uFur); vec3 q = vRest * mix(200., 105., thick), id = floor(q); float r1 = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5), r2 = fract(r1 * 57.31), r3 = fract(r1 * 131.7);
-          float ax = abs(vRest.x), arm = smoothstep(.17, .25, ax) * step(.9, vRest.y), leg = 1. - smoothstep(.60, .80, vRest.y), low = 1. - smoothstep(.42, .60, vRest.y), fore = smoothstep(.27, .33, ax) * step(.9, vRest.y);
-          float when = ${name === 'skin_hands' ? '.42' : name === 'skin_neck' ? '.70' : name === 'bra' || name === 'shorts' ? '.52' : 'mix(mix(.50, .24, max(arm, leg)), .02, max(fore, low))'};
-          float dense = smoothstep(when, when + .42, uFur); if (uFur > when) dense = max(dense, .16); if (r1 > dense) discard;
-          vec2 b = vRest.x > 0. ? uBoots : uBoots.yx; if (b.x > .5 && vRest.y < .17) discard;
-          float tall = .55 + .45 * r2; vec3 f = fract(q) - .5 - (vec3(r2, r3, fract(r1 * 311.)) - .5) * .35; bool coat = dense > .985 && uH < .30;      // a solid undercoat once it is thick
-          if (!coat && (uH > tall || length(f) > mix(mix(.34, .86, thick), mix(.10, .22, thick), uH / tall))) discard;
-          float band = floor((coat ? .1 : uH / tall) * 3.) / 3.; diffuseColor.rgb = mix(uHair, vec3(.40, .47, .66), .55) * mix(.50, 1.30, band) * (.90 + .16 * step(.5, r3));`,
-        post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
-      });
-      const m = new THREE.SkinnedMesh(tessa.meshes[name].geometry, mat); m.bind(skeleton, new THREE.Matrix4()); m.bindMode = 'detached'; m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); this.shells.push(m);
+    const digits = new Set(skeleton.bones.flatMap((b, i) => (/finger|thumb|index|middle|ring|pinky|little|toe/i.test(b.name) ? [i] : []))), base = { uFur: this.amount, uLong: this.long, uBoots: this.boots, uWear: this.wear, uHair: tessa.hairColor, uGlow: tessa.glow };
+    const place = (g: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.SkinnedMesh(g, mat); m.bind(skeleton, new THREE.Matrix4()); m.bindMode = 'detached'; m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
+    for (const name of SKINS) {
+      for (let k = 1; k <= SHELLS; k++) place(tessa.meshes[name].geometry, this.fuzz(name, k / SHELLS, base));
+      this.tufts.push(place(this.grow(name, tessa.meshes[name].geometry, digits), this.coat(base)));
     }
     this.group.visible = false;
   }
+  private fuzz(name: string, h: number, base: Record<string, THREE.IUniform>) {
+    return toonMaterial({
+      color: '#ffffff', shade: [.62, .62, .76], body: this.tessa.body.uniforms, uniforms: { ...base, uH: { value: h } },
+      after: `{ vec3 lie = objectNormal + vec3(0., -1.15, 0.) * uH * (.35 + .65 * uH); float thin = ${name === 'skin_hands' ? '.30' : name === 'skin_neck' ? '.55' : '1. - .55 * smoothstep(.16, .04, position.y)'}; shapedP += lie * (.010 + .012 * min(uFur, .5)) * uH * thin; }`,
+      fragment: `if (uWear.x > .5 && vRest.y > 1.02 && (abs(vRest.x) < .165 || uWear.z > .5)) discard; if (vRest.y > uWear.y && vRest.y < 1.05 && abs(vRest.x) < .22) discard;      // nothing grows through a sweater or a skirt
+        float thick = smoothstep(.3, .8, uFur); vec3 q = vRest * mix(200., 130., thick), id = floor(q); float r1 = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5), r2 = fract(r1 * 57.31), r3 = fract(r1 * 131.7);
+        float ax = abs(vRest.x), arm = smoothstep(.17, .25, ax) * step(.9, vRest.y), leg = 1. - smoothstep(.60, .80, vRest.y), low = 1. - smoothstep(.42, .60, vRest.y), fore = smoothstep(.27, .33, ax) * step(.9, vRest.y);
+        float when = ${name === 'skin_hands' ? '.55' : name === 'skin_neck' ? '.70' : name === 'bra' || name === 'shorts' ? '.52' : 'mix(mix(.50, .24, max(arm, leg)), .02, max(fore, low))'};
+        float dense = smoothstep(when, when + .30, uFur); if (uFur > when) dense = max(dense, .16); if (r1 > dense) discard;
+        vec2 b = vRest.x > 0. ? uBoots : uBoots.yx; if (b.x > .5 && vRest.y < .17) discard;
+        float tall = .55 + .45 * r2; vec3 f = fract(q) - .5 - (vec3(r2, r3, fract(r1 * 311.)) - .5) * .35; bool under = dense > .985 && uH < .30;      // a solid undercoat once it is thick
+        if (!under && (uH > tall || length(f) > mix(mix(.34, .86, thick), mix(.10, .22, thick), uH / tall))) discard;
+        float band = floor((under ? 0. : uH / tall) * 3.) / 3.; diffuseColor.rgb = uHair * mix(.46, 1.05, band) * (.92 + .14 * step(.5, r3));`,
+      post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
+    });
+  }
+  /** Tufts on evenly spaced skin vertices. Every point of a tuft sits on its root; the shader spreads it out. */
+  private grow(name: string, src: THREE.BufferGeometry, digits: Set<number>): THREE.BufferGeometry {
+    const p = src.attributes.position, si = src.attributes.skinIndex, sw = src.attributes.skinWeight, GAP = name === 'skin_hands' ? .013 : .0165, cells = new Map<string, number[]>(), roots: number[] = [];
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const order = Array.from({ length: p.count }, (_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    for (const i of order) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (name === 'skin_neck' && y > 1.395) continue;
+      let far = false; for (let k = 0; k < 4; k++) if (digits.has(si.getComponent(i, k)) && sw.getComponent(i, k) > .35) far = true; if (far) continue;
+      const c = [x, y, z].map((v) => Math.floor(v / GAP)); let near = false;
+      for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1 && !near; b++) for (let d = -1; d <= 1 && !near; d++) for (const j of cells.get(`${c[0] + a},${c[1] + b},${c[2] + d}`) ?? []) if ((p.getX(j) - x) ** 2 + (p.getY(j) - y) ** 2 + (p.getZ(j) - z) ** 2 < GAP * GAP) { near = true; break; }
+      if (near) continue; const key = c.join(); (cells.get(key) ?? cells.set(key, []).get(key)!).push(i); roots.push(i);
+    }
+    const per = STEPS * 2 + 1, n = roots.length * per, g = new THREE.BufferGeometry(), index: number[] = [], blade = new Float32Array(n * 4), seeds = new Float32Array(n * 2);
+    for (const key of Object.keys(src.attributes)) { if (key === 'uv' || key === 'color') continue; const a = src.attributes[key], S = a.itemSize, out = new (a.array.constructor as Float32ArrayConstructor)(n * S), raw = (a as THREE.BufferAttribute).array; roots.forEach((r, t) => { for (let v = 0; v < per; v++) for (let k = 0; k < S; k++) out[(t * per + v) * S + k] = raw[r * S + k]; }); g.setAttribute(key, new THREE.BufferAttribute(out, S, a.normalized)); }
+    roots.forEach((r, t) => {
+      const x = Math.abs(p.getX(r)), y = p.getY(r), when = reach(name, x, y) + .10 + .16 * rnd(), a = rnd(), b = rnd(), size = (name === 'skin_hands' ? .42 : name === 'skin_neck' ? .50 : 1) * (y < .16 ? .35 + .65 * (y / .16) : 1) * (name !== 'skin_legs' && x < .17 && p.getZ(r) > .02 ? .66 : 1) * (x > .30 && y > .9 ? .72 : 1);
+      for (let v = 0; v < per; v++) { const o = t * per + v, row = Math.floor(v / 2), side = v === per - 1 ? 0 : v % 2 ? 1 : -1; blade.set([side, row / STEPS, when, size * (.72 + .56 * a)], o * 4); seeds.set([a, b], o * 2); }
+      for (let s = 0; s < STEPS; s++) { const o = t * per + s * 2; if (s < STEPS - 1) index.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); else index.push(o, o + 1, o + 2); }
+    });
+    g.setAttribute('aBlade', new THREE.BufferAttribute(blade, 4)); g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 2)); g.setIndex(index); return g;
+  }
+  private coat(base: Record<string, THREE.IUniform>) {
+    const m = toonMaterial({
+      color: '#ffffff', side: THREE.DoubleSide, shade: [.60, .60, .74], body: this.tessa.body.uniforms, uniforms: base,
+      // Lies down the limb, lifting off the skin in the middle; wind it a little so no two neighbours match.
+      after: `{ float t = aBlade.y, ripe = smoothstep(aBlade.z, aBlade.z + .22, uFur); bool arm = abs(position.x) > .17 && position.y > .9;
+        if (uWear.x > .5 && position.y > 1.02 && (abs(position.x) < .165 || uWear.z > .5) || position.y > uWear.y && position.y < 1.05 && abs(position.x) < .22) ripe = 0.;
+        if ((position.x > 0. ? uBoots.x : uBoots.y) > .5 && position.y < .20) ripe = 0.;
+        vec3 down = arm ? normalize(vec3(sign(position.x) * .674, -.738, .10)) : vec3(0., -1., 0.); down = normalize(down - objectNormal * dot(down, objectNormal) * .8 + vec3(1e-4)); vec3 across = normalize(cross(objectNormal, down) + vec3(1e-5));
+        down = normalize(down + across * (aSeed.x - .5) * .75); across = normalize(cross(objectNormal, down) + vec3(1e-5));
+        float len = uLong * aBlade.w * ripe, bend = sin(t * 2.6 + aSeed.y * 6.3) * .10 * t;
+        shapedP += len * (objectNormal * (.50 * t - .30 * t * t + .02) + down * (.42 * t + .58 * t * t) + across * bend) + across * aBlade.x * len * .19 * pow(1. - t, .62) * (.55 + 1.5 * t * (1. - t) + .25 * aSeed.y);
+        vBlade = vec4(aBlade.xy, aSeed); }`,
+      fragment: `float bt = vBlade.y, bx = abs(vBlade.x), ew = max(fwidth(vBlade.x), 1e-4);
+        diffuseColor.rgb = uHair * mix(.36, 1.04, smoothstep(.04, .74, bt)) * (.86 + .26 * vBlade.z);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uHair * 1.34 + .03, step(.80, vBlade.w) * smoothstep(.30, .36, bt) * (1. - smoothstep(.70, .76, bt)) * step(bx, .42));      // a glint on some tufts
+        diffuseColor.rgb *= mix(1., .34, smoothstep(1. - ew * 1.7, 1. - ew * .7, bx) * smoothstep(.10, .40, bt));      // inked along both edges`,
+      post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
+    });
+    const build = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { build(s, r); s.vertexShader = 'attribute vec4 aBlade; attribute vec2 aSeed; varying vec4 vBlade;\n' + s.vertexShader; s.fragmentShader = 'varying vec4 vBlade;\n' + s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); };
+    return m;
+  }
   update(fur: number) {
-    this.group.visible = fur > .01; if (!this.group.visible) return; const w = this.tessa.visibleGarments;
-    this.amount.value = fur; this.long.value = .010 + .016 * Math.min(fur, .5) + (fur > .5 ? .046 * Math.pow((fur - .5) * 2, .8) : 0); this.boots.value.set(+w.bootL, +w.bootR); this.wear.value.set(+w.turtleneck, w.skirt ? (this.tessa.meshes.skirt_long.visible ? .32 : this.tessa.meshes.trousers.visible ? .09 : .60) : 9, +w.capelet);
+    this.group.visible = fur > .01; if (!this.group.visible) return; const w = this.tessa.visibleGarments; for (const t of this.tufts) t.visible = fur > .11;
+    this.amount.value = fur; this.long.value = .022 + .030 * Math.min(fur * 2, 1) + (fur > .5 ? .046 * Math.pow((fur - .5) * 2, .8) : 0); this.boots.value.set(+w.bootL, +w.bootR); this.wear.value.set(+w.turtleneck, w.skirt ? (this.tessa.meshes.skirt_long.visible ? .32 : this.tessa.meshes.trousers.visible ? .09 : .60) : 9, +w.capelet);
   }
 }
