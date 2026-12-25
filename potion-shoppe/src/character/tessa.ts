@@ -6,7 +6,7 @@ import { FABRICS, FABRIC_OF, FOLD_LIB, FOLDS } from './fabric';
 import { outlineMaterial, toonMaterial, type ToonOptions } from './toon';
 import { GARMENTS, type GarmentId } from '../sim/garments';
 import { outfitById, type OutfitId } from '../sim/outfits';
-import { LOOKS, PATTERN_LIB } from './looks';
+import { LOOKS, PATTERN_LIB, SLEEVE_PRINT, hatStars } from './looks';
 import { BodyShape } from './body';
 import { Fur } from './fur';
 import { Soft } from './soft';
@@ -30,7 +30,7 @@ const COSTUMES: Record<'gothic' | 'summer', Record<string, [string, string?]>> =
 const LIFT = 'outgoingLight *= 1. + .15 * smoothstep(.80, .84, dot(normalize(vToonN), normalize(vec3(.42, .58, .70)))) * litK;';
 /** A worn hat presses the hair flat, so none of it stands through the crown. Same place and turn as in tools/build_tessa.py. */
 const PRESS = `if (uHat > 0.) { mat3 ht = mat3(.98877, -.146, -.03188, .14944, .96601, .21095, 0., -.21335, .97698); vec3 hp = (transformed - vec3(0., 1.563, .02)) * transpose(ht); float up = smoothstep(-.030, .004, hp.y), hk = length(hp.xz / vec2(.0985, .1095)), hm = .93 * mix(1., .52, clamp(hp.y / .170, 0., 1.)); if (hk > hm) hp.xz *= mix(1., (hm - .02 * smoothstep(1.35, 1., hk)) / hk, up * uHat); transformed = vec3(0., 1.563, .02) + hp * ht; }`;
-const TUCK = 'transformed -= normal * uTuck * (uShort > .5 && abs(position.x) > .15 ? smoothstep(.350, .325, dot(vec2(abs(position.x), position.y) - vec2(.135, 1.284), vec2(1.660, -1.817))) * 1.7 : 1.);', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
+const TUCK = 'transformed -= normal * uTuck * (uShort > .5 && abs(position.x) > .15 ? smoothstep(.350, .325, dot(vec2(abs(position.x), position.y) - vec2(.135, 1.284), vec2(1.660, -1.817))) * 1.7 : 1.) * (abs(position.x) > .15 ? smoothstep(.900, .800, dot(vec2(abs(position.x), position.y) - vec2(.135, 1.284), vec2(1.660, -1.817))) : 1.);', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
 const SEAMS = 'if (uGloss > 0.) { float sm = min(abs(vRest.x), abs(abs(vRest.x) - .105 - .02 * vRest.y)), sw = .0011 + fwidth(vRest.x) * .5, st = step(.35, fract(vRest.y * 70.)); diffuseColor.rgb *= 1. - .38 * uGloss * st * (1. - smoothstep(sw, sw * 2., sm)); }';
 /** Lines between the stomach muscles. */
 /** Stomach muscles as drawn shade: three pairs of rounded blocks, each dark along its lower edge, a tapering centre line and a soft flank. */
@@ -85,6 +85,7 @@ export class Tessa {
   private look: OutfitId = 'witch';
   private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
   /** How far hair is drawn in front of the cape it lies on, in world metres. */ readonly nearer = { value: .024 };
+  /** Where her arms are, filled in by the cloth. */ readonly arms: Record<string, THREE.IUniform> = {};
   private pressed = { value: 1 }; /** Feet inside boots, so a stocking never pokes out of one. */ private shod = { value: new THREE.Vector2(1, 1) };
   private tuck = { torso: { value: 0 }, legs: { value: 0 } };
   /** Lets the skirt out over a round middle, so nothing beneath pushes through it. */
@@ -119,7 +120,7 @@ export class Tessa {
     const owner = (n: string) => GARMENTS.find((g) => GARMENT_MESHES[g].includes(n) || EXTRA.some(([k, l]) => k === g && l.includes(n)));
     for (const src of skinned) {
       const name = src.name, matName = (src.material as THREE.Material).name;
-      const g = owner(name), { mat, ink, inkScale, cloth } = this.material(matName, name, g);
+      const g = owner(name), { mat, ink, inkScale, cloth } = this.material(matName, name, src.geometry, g);
       if (src.geometry.attributes.uv) (mat as THREE.MeshToonMaterial).defines = { ...(mat as THREE.MeshToonMaterial).defines, TOON_UV: '', USE_UV: '' };
       const shaped = this.body.affects(name); if (shaped) this.body.prepare(name, src.geometry, skeleton.bones.map((b) => b.name));
       const mesh = new THREE.SkinnedMesh(src.geometry, mat); if (shaped) mesh.customDepthMaterial = this.drop[name] ? this.body.hanging(this.drop[name]) : this.body.depth;
@@ -128,7 +129,7 @@ export class Tessa {
       this.group.add(mesh); this.meshes[name] = mesh;
       if (name === 'face') { const head = skeleton.bones.find((b) => b.name === 'head')!; mesh.onBeforeRender = () => head.matrixWorld.extractBasis(this.headX.value, scratch, this.headZ.value); }
       if (ink) {
-        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : undefined }));
+        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : undefined, arms: name === 'hair' ? this.arms : undefined }, name === 'skin_hands' ? .15 : 1));
         o.bind(skeleton, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false;
         this.group.add(o); this.outlines[name] = o;
       }
@@ -139,7 +140,7 @@ export class Tessa {
     this.soft = new Soft(this); this.applyGarments(); this.setCat(false);
   }
 
-  private material(matName: string, mesh: string, g?: GarmentId): { mat: THREE.Material; ink?: string; inkScale?: number; cloth?: Parameters<typeof outlineMaterial>[2] } {
+  private material(matName: string, mesh: string, source: THREE.BufferGeometry, g?: GarmentId): { mat: THREE.Material; ink?: string; inkScale?: number; cloth?: Parameters<typeof outlineMaterial>[2] } {
     const tint = (this.tint[mesh] = { alt: { value: new THREE.Color() }, altBack: { value: new THREE.Color() } }), fabric = g && FABRICS[FABRIC_OF[mesh]];
     const shineUniforms: Record<string, THREE.IUniform> = { uGlow: this.glow, uGel: this.form.gel, uCrystal: this.form.crystal, uStone: this.form.stone, uAlt: tint.alt, uAltBack: tint.altBack, uAltMix: this.outfitMix, uGloss: this.gloss, uAbs: this.body.uniforms.uBuild, uGothic: this.gothic };
     const clothUniforms: Record<string, THREE.IUniform> = g ? { uTear: this.cloth[g].tear, uTaut: this.cloth[g].taut, uShort: this.short, uPuff: this.puff, uToes: this.toes, uShod: this.shod } : {}, cloth0 = fabric ? { fabric, uniforms: clothUniforms } : undefined;
@@ -148,7 +149,7 @@ export class Tessa {
     const gloss = 'if (uGloss > 0.) { vec3 bn = normalize(vToonN); float hi = smoothstep(.976, .984, dot(bn, normalize(vec3(-.42, .60, .68)))) + .7 * smoothstep(.992, .996, dot(bn, normalize(vec3(-.62, .34, .70)))); outgoingLight += uGloss * hi * (vec3(.09) + diffuseColor.rgb * .28); }';
     const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
     const pat = (this.pattern[mesh] = { kind: { value: 0 }, color: { value: new THREE.Color() }, count: { value: 1 } }), patUniforms: Record<string, THREE.IUniform> = fabric ? { uPat: pat.kind, uPatA: pat.color, uPatN: pat.count, uTrimW: this.trim.width, uTrimC: this.trim.color } : {};
-    const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, ' + (mesh === 'turtleneck' ? 'vToonUv.x / .7226' : 'around(vRest)') + ');' : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
+    const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) ' + (mesh === 'turtleneck' ? SLEEVE_PRINT : mesh === 'hat_cloth' ? hatStars(source) : 'diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, around(vRest));') : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
     const T = (o: ToonOptions) => toonMaterial({ ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : o.displace, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
@@ -178,7 +179,7 @@ export class Tessa {
       }),
       hair: () => ({
         mat: T({
-          color: '#ffffff', shade: [.60, .60, .74], vertexColors: true, displace: PRESS, nearer: this.nearer, uniforms: { uHair: this.hairColor, uHat: this.pressed },
+          color: '#ffffff', shade: [.60, .60, .74], vertexColors: true, displace: PRESS, nearer: this.nearer, arms: this.arms, uniforms: { uHair: this.hairColor, uHat: this.pressed },
           // uv.x is the position across a lock (-1..1) plus 4 x lock number; uv.y runs root to tip.
           fragment: `float hid = floor((vToonUv.x + 2.) * .25), hx = vToonUv.x - 4. * hid, hr = fract(sin(hid * 12.99) * 437.5);
             diffuseColor.rgb *= uHair;

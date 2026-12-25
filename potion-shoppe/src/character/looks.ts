@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { GarmentId } from '../sim/garments';
 import type { OutfitId } from '../sim/outfits';
 
@@ -48,7 +49,23 @@ export const PATTERN_LIB = `
     if (kind < 1.5) { vec2 q = vec2(turn * n, p.y * n * 1.05); float broad = pband(q.x, .22) + pband(q.y, .22), thin = max(pband(q.x + .5, .035), pband(q.y + .5, .035)); return mix(mix(c, a, broad * .42), vec3(.80, .55, .16), thin * .65); }
     if (kind > 2.5 && kind < 3.5) return mix(c, a, pband(p.y * n, .22));
     vec2 q = vec2(turn * n, p.y * n * .95); q.x += .5 * mod(floor(q.y), 2.) ; vec2 id = floor(q), f = fract(q) - .5; float r = fract(sin(dot(vec2(mod(id.x, n), id.y), vec2(41.3, 289.1))) * 4375.5);
-    if (kind < 2.5) f += (vec2(fract(r * 17.), fract(r * 53.)) - .5) * .4; float size = mix(.10, .36, fract(r * 7.)), d;
+    float size = mix(.10, .36, fract(r * 7.)), d; if (kind < 2.5) f += (vec2(fract(r * 17.), fract(r * 53.)) - .5) * 2. * max(0., .47 - size * 1.1);
     if (kind < 2.5) d = pow(abs(f.x), .55) + pow(abs(f.y), .55) - pow(size, .55) * 1.05; else { f = abs(f); d = min(min(max(f.x - .028, f.y - .30), max(f.y - .028, f.x - .30)), max(abs(f.x - f.y) - .035, f.x + f.y - .34)); r = 1.; }
-    return mix(c, a, (1. - smoothstep(-.02, .02 + fwidth(d), d)) * step(.45, r));
+    return mix(c, a, (1. - smoothstep(-.02, .02 + min(fwidth(d), .07), d)) * step(.45, r));
   }`;
+
+/** On a sleeve, a print runs around the arm and along it, so whole motifs sit on it instead of being pulled across. */
+export const SLEEVE_PRINT = `{ vec2 ar = arm(vRest); float turn_ = vToonUv.x / .7226, n_ = uPatN; vec3 p_ = vRest;
+  if (ar.y < .064 && ar.x > .04) { float sg = vRest.x < 0. ? -1. : 1.; vec3 q_ = vec3(vRest.x * sg - .135, vRest.y - 1.284, vRest.z - armZ(ar.x)); n_ = floor(uPatN * .42 + .5); turn_ = atan(q_.z, dot(q_.xy, vec2(.738, .674))) / 6.28318; p_.y = ar.x * .4063 * uPatN / n_; }
+  diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, n_, p_, turn_); }`;
+
+/** Stars placed one by one on the hat, each lying flat on the felt. Returns GLSL. */
+export function hatStars(g: THREE.BufferGeometry): string {
+  const p = g.attributes.position, n = g.attributes.normal, at: [THREE.Vector3, THREE.Vector3, number][] = []; let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 6000 && at.length < 34; k++) {
+    const i = Math.floor(rnd() * p.count), c = new THREE.Vector3().fromBufferAttribute(p, i), m = new THREE.Vector3().fromBufferAttribute(n, i), size = .009 + .017 * rnd() ** 1.6, r = Math.hypot(c.x, c.z - .02);
+    if (m.y < .05 || (c.y < 1.62 && r > .29) || at.some(([q,, s]) => q.distanceTo(c) < .034 + (s + size) * .9)) continue; at.push([c, m, size]);
+  }
+  const f = (v: THREE.Vector3) => `vec3(${v.toArray().map((x) => x.toFixed(4)).join()})`;
+  return `{ float hs = 9.; ${at.map(([c, m, s]) => { const u = new THREE.Vector3(0, 1, 0).cross(m); if (u.lengthSq() < .02) u.set(1, 0, 0); u.normalize(); const v = m.clone().cross(u).normalize(); return `{ vec3 d = vRest - ${f(c)}; if (dot(d, d) < ${(s * s * 1.6).toFixed(6)}) hs = min(hs, pow(abs(dot(d, ${f(u)})) / ${s.toFixed(4)}, .55) + pow(abs(dot(d, ${f(v)})) / ${s.toFixed(4)}, .55)); }`; }).join(' ')} diffuseColor.rgb = mix(diffuseColor.rgb, uPatA, 1. - smoothstep(.98, 1.02 + min(fwidth(hs), .3), hs)); }`;
+}

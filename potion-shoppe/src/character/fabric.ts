@@ -4,7 +4,7 @@
  */
 export const FABRIC_LIB = `
   float tri(float x) { return abs(fract(x) - .5) * 2.; }
-  float jag(vec3 p) { return (tri(p.y * 47. + p.x * 21.) - .5) * .010 + (tri(p.y * 113. - p.z * 60.) - .5) * .005; }
+  float jag(vec3 p) { return (tri(p.y * 31. + p.x * 13. + p.z * 6.) - .5) * .0095 + (tri(p.x * 37. - p.y * 11. + p.z * 23. + .3) - .5) * .0080 + (tri(p.y * 83. - p.x * 47.) - .5) * .0028; }
   float gap(vec3 p, vec3 c, vec3 r) { if (min(r.x, min(r.y, r.z)) < 4e-4) return -1.; vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
   float slit(float along, float across, float w) { return along <= 0. ? -.05 : w * sqrt(min(along, 1.)) - abs(across) + jag(vec3(across, along * .3, 0.)) * min(1., along * 6.); }
   // Position along an arm (0 shoulder, 1 wrist) and distance from its axis.
@@ -13,7 +13,7 @@ export const FABRIC_LIB = `
 
 export interface Fabric { /** mm-scale tears */ hole: string; /** GLSL condition that needs `hole` even without damage */ when?: string; /** loose threads left across the edge of a tear, in metres */ fray?: number; /** moves `transformed` as the piece pulls tight (uTaut) */ displace?: string; /** where strain creases gather: |x|, y, spread */ crease?: [number, number, number] }
 
-const side = 'float s = p.x < 0. ? .78 : 1.; vec3 m = vec3(abs(p.x), p.yz);';
+const side = 'float s = p.x < 0. ? .74 : 1.; vec3 m = vec3(abs(p.x), p.yz) + (p.x < 0. && p.y > .30 ? vec3(.004, -.021, .009) : vec3(0.));';      // never the same on both sides
 export const FABRICS: Record<string, Fabric> = {
   turtleneck: {
     when: 'uShort > .5', fray: .010,
@@ -54,10 +54,10 @@ export const FABRICS: Record<string, Fabric> = {
     when: 'true', fray: .006,
     hole: `${side} vec2 q = m.xz - vec2(mix(.150, .086, smoothstep(.05, .75, p.y)), mix(.02, .045, smoothstep(.05, .5, p.y))); float an = atan(q.x, q.y), run = -.05;
       // Ladders: irregular rungs, tapering at both ends, and different on each leg.
-      float left = step(0., p.x), rung = step(.17 + .10 * sin(p.y * 41.), fract(p.y * 46. + sin(p.y * 61.) * .55 + an * .5)), loose_ = .72 + .28 * sin(p.y * 38. + left * 2.) + .22 * sin(p.y * 87.);
+      float left = step(0., p.x), rung = step(.10 + .05 * sin(p.y * 41.), fract(p.y * 34. + sin(p.y * 61.) * .5 + an * 1.1)), loose_ = .72 + .28 * sin(p.y * 38. + left * 2.) + .22 * sin(p.y * 87.);
       vec3 c1 = mix(vec3(.36, -.45, .22), vec3(.55, .50, .29), left), c2 = mix(vec3(.62, 2.5, .13), vec3(.27, -2.2, .20), left);      // height, angle, reach
       float t1 = 1. - pow((p.y - c1.x) / (c1.z * k + .001), 2.), t2 = 1. - pow((p.y - c2.x) / (c2.z * k + .001), 2.);
-      if (t1 > 0. && k > .02) run = max(run, (.013 * k) * loose_ * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0. && k > .02) run = max(run, (.011 * k) * loose_ * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
+      if (t1 > 0. && k > .02) run = max(run, (.013 * k) * loose_ * pow(t1, .8) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0. && k > .02) run = max(run, (.011 * k) * loose_ * pow(t2, .8) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
       float h = max(run, gap(p, mix(vec3(-.120, .665, .100), vec3(.098, .575, .115), left), mix(vec3(.026, .036, .05), vec3(.036, .050, .05), left) * k)); h = max(h, gap(p, mix(vec3(-.105, .445, .095), vec3(.130, .380, .080), left), mix(vec3(.036, .046, .05), vec3(.020, .030, .05) * max(0., k - .3) * 1.4, left) * k));
       h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
       h = max(h, p.y - .790);      // the shorts take over from here

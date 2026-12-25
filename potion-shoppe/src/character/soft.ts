@@ -49,16 +49,34 @@ class Strand {
 }
 
 const COLS = 24, ROWS = 8, LAP = [7, 16], OUT = V(0, .7, .7), v0 = V();
+/** GLSL that keeps loose things on top of her arms. */
+export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC;
+  // How far cloth at p must move outward to lie on top of her arms, falling away from them like a tent.
+  float armLift(vec3 p) {
+    if (uArmC.w <= 0.) return 0.; vec3 n = normalize(p - uArmC.xyz), up = vec3(0.); float h = 0.;
+    for (int i = 0; i < 4; i++) {
+      vec3 a = uArmA[i].xyz, d = uArmB[i].xyz - a, w = p - a; float b = dot(n, d), dd = dot(d, d), f = dot(n, w), s = clamp((dot(d, w) - f * b) / max(dd - b * b, dd * .02), 0., 1.), t = s * b - f, rho = length(w + n * t - d * s), r = mix(uArmA[i].w, uArmB[i].w, s);
+      h = max(h, (t + (rho < .7 * r ? sqrt(r * r - rho * rho) : .714 * r - (rho - .7 * r) * .95)) * (1. - smoothstep(.10, .19, t / uArmC.w)));
+    }
+    return h;
+  }
+  vec3 armOver(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * armLift(p) : vec3(0.); }
+`;
 /** GLSL shared by the cloth, its outline and its shadow. */
 export const DROP_LIB = `
   attribute vec3 aDrop; uniform sampler2D uDrop; uniform vec3 uDropK;
+${ARM_LIB}
+  void armTurn(vec3 p, inout vec3 n) {
+    if (uArmC.w <= 0.) return; float e = .006 * uArmC.w; vec3 a = normalize(cross(abs(n.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n)), b = cross(n, a);
+    vec3 q = p + armOver(p), qa = p + a * e; qa += armOver(qa) - q; vec3 qb = p + b * e; qb += armOver(qb) - q; vec3 m = cross(qa, qb); if (dot(m, m) > 1e-20) n = normalize(mix(n, normalize(m), .8));
+  }
   vec3 dropAt(vec2 q) { return texture2D(uDrop, vec2(q.x, (clamp(q.y, 0., 1.) * ${ROWS - 1}. + .5) / ${ROWS}.)).xyz; }
   void dropTurn(inout vec3 n) {
     vec3 up = abs(n.y) > .98 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), a = normalize(cross(up, n)), b = cross(n, a);
     vec3 du = dropAt(aDrop.xy + vec2(${(1 / COLS).toFixed(5)}, 0.)) - dropAt(aDrop.xy - vec2(${(1 / COLS).toFixed(5)}, 0.)), dv = dropAt(aDrop.xy - vec2(0., .1)) - dropAt(aDrop.xy + vec2(0., .1));
     n = normalize(n - aDrop.z * sign(uDropK.x) * (a * clamp(dot(du, n) / uDropK.y, -.6, .6) + b * clamp(dot(dv, n) / uDropK.z, -.6, .6)));
   }`;
-export const DROP_MOVE = '\ntransformed += dropAt(aDrop.xy) * aDrop.z * uDropK.x;';
+export const DROP_MOVE = '\ntransformed += dropAt(aDrop.xy) * aDrop.z * uDropK.x; transformed += armOver(transformed) * aDrop.z;';
 
 /** How each hanging garment behaves: rows that stay put, stiffness from top to hem, and how far it may stray. */
 const DRAPES: Record<string, { pinned: number; stiff: [number, number]; limp: number; stray: number; strayOver: number; open: boolean; lining?: string }> = {
@@ -85,7 +103,7 @@ class Drape {
       for (let i = 0; i < lp.count; i++) l.set([turn(lp.getX(i), lp.getZ(i)), 1, Math.min(1, Math.hypot(lp.getX(i), lp.getZ(i)) / (far * .8))], i * 3); lining.geometry.setAttribute('aDrop', new THREE.BufferAttribute(l, 3));
     }
     this.map = new THREE.DataTexture(this.data, COLS, ROWS, THREE.RGBAFormat, THREE.HalfFloatType); this.map.wrapS = THREE.RepeatWrapping; this.map.magFilter = this.map.minFilter = THREE.LinearFilter; this.map.needsUpdate = true;
-    this.uniforms = { uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
+    this.uniforms = { uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
   }
   /** `ease` fades the simulation out where a potion has given the cloth a shape of its own. */
   update(dt: number, c: Carry, balls: Ball[], floor: number, ease: number, calm: boolean) {
@@ -132,7 +150,7 @@ export class Soft {
     const by = tessa.rig.by, chain = (n: string, k: number) => Array.from({ length: k }, (_, i) => by[n + (i + 1)]);
     this.hair = ['hairB', 'hairL', 'hairR'].map((n) => new Strand(chain(n, 4), 2, [13, 5], .06)); this.tail = new Strand(chain('tail', 6), 2, [12, 6], .5);
     this.drapes = Object.entries(DRAPES).map(([n, d]) => new Drape(n, tessa.meshes[n], d.lining ? tessa.meshes[d.lining] : undefined));
-    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], { uDrop: d.uniforms.uDrop, uDropK: d.uniforms.uDropK });
+    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], d.uniforms); { const { uArmA, uArmB, uArmC } = this.drapes[0].uniforms; Object.assign(tessa.arms, { uArmA, uArmB, uArmC }); }
   }
   /** Balls that stand in for her body, in her own frame: for hair and cloth to rest on, and for the room to bump into. */
   private body(scaleBall: number, middle: number) {
@@ -147,12 +165,19 @@ export class Soft {
   }
   /** Before the bones are written: hair, tail and wobble. */
   strands(dt: number, root: THREE.Matrix4, size: number, lift: number, ball: { wide: number; middle: number; blend: number }, soft: number, calm: boolean) {
-    this.carry.begin(root, size); this.tessa.nearer.value = .024 * size; this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
+    this.carry.begin(root, size); { const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * size; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
     for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
   /** After the bones are written: capelet and skirts. */
-  cloth(dt: number, ease: number, calm: boolean, lap = 0) { for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
+  cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
+  /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
+  private sleeves(ease: number) {
+    const { by } = this.tessa.rig, c = this.carry, u = this.drapes[0].uniforms, out = (p: THREE.Vector3) => p.multiplyScalar(c.size).applyQuaternion(c.q).add(c.at);
+    const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0);
+    (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
+      put(i * 2, A.P.clone().lerp(F.P, .30), F.P.clone(), .058, .056); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056, .046); });
+  }
   /** The same balls in the world, for debris to bump into. */
   world(): Ball[] { const c = this.carry; return this.balls.map((b) => ({ c: b.c.clone().multiplyScalar(c.size).applyQuaternion(c.q).add(c.at), r: b.r * c.size })); }
 }

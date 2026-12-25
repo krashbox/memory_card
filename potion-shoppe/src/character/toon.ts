@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BODY_LIB, BODY_SKIN } from './body';
 import { CAGE_LIB } from './cage';
-import { DROP_LIB, DROP_MOVE } from './soft';
+import { ARM_LIB, DROP_LIB, DROP_MOVE } from './soft';
 import { FABRIC_LIB, type Fabric } from './fabric';
 
 /** Shared uniforms for every cel-shaded surface. */
@@ -46,6 +46,8 @@ export interface ToonOptions {
   lib?: string;
   /** Draws below the collar as if this many metres nearer, so hair lying on the capelet is never cut by it. */
   nearer?: THREE.IUniform;
+  /** Uniforms of her arms, for hair that must stay on top of a sleeve or a lifted capelet. */
+  arms?: Record<string, THREE.IUniform>;
   /** The mesh carries its rest pose in `aRest`, because its own positions have been moved. */
   rest?: boolean;
 }
@@ -57,12 +59,30 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
   if (cage) vs = vs.replace('#include <common>', `#include <common>\nuniform vec3 uCageSize;\n${CAGE_LIB}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${normals ? 'transformed = cageP;' : '{ vec3 cn = vec3(0., 1., 0.); cage(transformed, cn); }'}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 cageP; cage(cageP, objectNormal);');
   return vs;
 }
+const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB).replace('#include <skinning_vertex>', '#include <skinning_vertex>\n{ vec3 ov = armOver(transformed); float ol = length(ov); if (ol > 0.) transformed += ov / ol * (ol + .020 * uArmC.w * smoothstep(0., .02 * uArmC.w, ol)) * smoothstep(1.435, 1.36, position.y); }');
 const NEARER = '\n{ float nk = uNearer * smoothstep(1.435, 1.385, position.y); vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
-/** Shadows cast by one part on another keep a clean, drawn edge, however softly they fall on the room. */
-const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap([^;]*?)vDirectionalShadowCoord\[ i \] \)/, 'smoothstep(.36, .64, getShadow( directionalShadowMap$1vDirectionalShadowCoord[ i ] ))').replace('directionalLightShadow.shadowRadius', 'min(directionalLightShadow.shadowRadius, 1.6)');
+/**
+ * Shadows cast by one part on another are drawn with a brush: an even blur with no grain in it, cut to a clean line. The
+ * blur rounds off every small bump in the shape. three.js would scatter its samples differently at each pixel, which frays.
+ */
+const DRAWN = `
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
+  float drawnShadow(sampler2DShadow map, vec2 size, float strength, float bias, float radius, vec4 c) {
+    c.xyz /= c.w; 
+    #ifdef USE_REVERSED_DEPTH_BUFFER
+      c.z -= bias;
+    #else
+      c.z += bias;
+    #endif
+    if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1. || c.z > 1.) return 1.; vec2 e = 2.3 / size; float a = 0.;
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) a += texture(map, vec3(c.xy + (vec2(i, j) - 1.5) * e, c.z)) * (i == 0 || i == 3 ? 1. : 3.) * (j == 0 || j == 3 ? 1. : 3.);
+    a /= 64.; float w = clamp(fwidth(a) * .75, .04, .30); return mix(1., smoothstep(.5 - w, .5 + w, a), strength);
+  }
+  #endif`;
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap/, 'drawnShadow( directionalShadowMap');
 
 /** Smooths cut-out edges by coverage, while the picture itself stays opaque. Otherwise the page shows through as a pale rim. */
 export function softEdges<M extends THREE.Material>(m: M): M { m.alphaToCoverage = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; return m; }
@@ -84,6 +104,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvToonN = normalize(normalMatrix * objectNormal); vToonV = -mvPosition.xyz;\n#ifdef TOON_UV\nvToonUv = uv;\n#else\nvToonUv = vec2(0.);\n#endif');
     s.vertexShader = soften(s.vertexShader, o.drop, o.cage);
     if (o.nearer) { s.uniforms.uNearer = o.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace('#include <project_vertex>', '#include <project_vertex>' + NEARER); }
+    if (o.arms) { Object.assign(s.uniforms, o.arms); s.vertexShader = overArms(s.vertexShader); }
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;
@@ -96,16 +117,17 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
           float d = dot( normal, lightDirection ) + uBias;
           return vec3( ${o.flat ? '1.' : 'smoothstep( -0.015, 0.035, d )'} );
         }`)
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + DRAWN)
       .replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
-        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(143., 231., 97.)), loose = ${(o.fabric.fray ?? 0).toFixed(4)} * min(1., uTear * 30.) * step(.80, fract(fy)) * (.35 + .65 * fract(sin(floor(fy) * 12.9) * 43.7)); float cover = clamp(.5 - (th - loose) / max(fwidth(th), 1e-5), 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= 1.35; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
+        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(49., 83., 38.)) + sin(dot(vRest, vec3(90., -60., 70.))) * .22, fr = fract(sin(floor(fy) * 12.9) * 43.7), reach_ = ${((o.fabric.fray ?? 0) * 1.25).toFixed(4)} * min(1., uTear * 30.) * step(.52, fr) * fr, loose = th > 0. && th < reach_ && abs(fract(fy) - .5) < .075 * (1.15 - th / max(reach_, 1e-5)) ? reach_ : 0.; float ew_ = clamp(fwidth(th), 1e-5, 1.6 * length(fwidth(vRest))), cover = clamp(.5 - (th - loose) / ew_, 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= .62; else { diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.20 + .035, smoothstep(-.0056 - ew_ * .7, -.0056 + ew_ * .7, th)); diffuseColor.rgb *= mix(1., .26, smoothstep(-.0026 - ew_ * 1.6, -.0026 - ew_ * .4, th)); } }` : ''}
         ${o.fabric?.crease ? `if (uTaut > 0.) { vec2 cq = vec2(abs(vRest.x) - ${o.fabric.crease[0].toFixed(3)}, vRest.y - ${o.fabric.crease[1].toFixed(3)}); float cl = sin(cq.y * 210. + cq.x * 120. + sin(vRest.x * 60. + vRest.z * 50.) * 1.3); diffuseColor.rgb *= 1. - .42 * uTaut * smoothstep(.62, .80, cl) * exp(-dot(cq, cq) / ${(o.fabric.crease[2] ** 2 * 1.6).toFixed(5)}); }` : ''}`)
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
-  const key = JSON.stringify([o.shade, o.flat, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, !!o.drop, !!o.cage, !!o.nearer, o.lib?.length, Object.keys(o.uniforms ?? {})]);
+  const key = JSON.stringify([o.shade, o.flat, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, !!o.drop, !!o.cage, !!o.nearer, !!o.arms, o.lib?.length, Object.keys(o.uniforms ?? {})]);
   m.customProgramCacheKey = () => key;
   if (o.fabric) softEdges(m);
   m.userData.outline = o.outline; m.userData.back = back;
@@ -122,11 +144,11 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer'> = {}): THREE.Material {
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer' | 'arms'> = {}, back = 1): THREE.Material {
   const key = new THREE.Color(color).getHexString() + scale;
   const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
-  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth || body ? { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 } : {}) });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth || body ? { polygonOffset: true, polygonOffsetFactor: 2 * back, polygonOffsetUnits: 16 * back } : {}) });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body, soft.drop, soft.cage);
     if (body) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`);
@@ -152,8 +174,8 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale * 2. / uResolution * gl_Position.w;`);
   };
-  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER); } };
-  m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + !!soft.nearer + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
+  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER); } };
+  m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + !!soft.nearer + !!soft.arms + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
   if (!own) outlineCache.set(key, m);
   return m;
 }

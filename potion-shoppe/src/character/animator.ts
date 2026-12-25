@@ -201,11 +201,11 @@ export class Animator {
       for (const q of LOW) { const v = this.lo[q]; if (v <= 0) continue; const h = this.lap(q, s, k, A); g.p.addScaledVector(h.p, v); g.pole.addScaledVector(h.pole, v); g.fingers.addScaledVector(h.fingers, v); g.palm.addScaledVector(h.palm, v); g.curl += h.curl * v; g.index += h.index * v; } return g;
     };
     switch (name) {
-      case 'think': return S === 'R' ? reach(A(head(-.052 - k * .02, -.105, .100), V(-.55, -1, .12), V(.42, .86, -.10), V(.35, .12, -.93), 1.05, .16), .10) : A(this.tessa.rig.by.forearmR.P.clone().add(V(.078 + k * .05, -.030 - k * .02, .020 + k * .03)), V(1, -.6, -.2), V(-1, .08, .10), V(0, .92, -.40), .50);
+      case 'think': return S === 'R' ? reach(A(head(-.030 - k * .02, -.150, .146), V(-.75, -1, .10), V(.24, .97, -.02), V(.80, -.18, -.58), 1.45, .30), .10) : easy();
       case 'inspectHands': return reach(A(chest(s * (.125 + k * .075), -.085, .27 + k * .05), V(s * .8, -1, -.1), V(s * .10, 1, .22), V(-s * .18, .15, -1), .16 + .05 * Math.sin(this.t * 3)), .075);
-      case 'cheeks': return reach(A(head(s * (.084 + k * .03), -.108, .112), V(s * .75, -1, -.1), V(-s * .10, 1, .02), V(-s, .05, -.35), .22), .085);
+      case 'cheeks': return reach(A(head(s * (.092 + k * .03), -.122, .094), V(s * .75, -1, -.1), V(s * .04, 1, -.10), V(-s, .05, -.45), .20), .085);
       case 'balance': return A(sh.clone().add(V(s * (.30 - k * .02), -.285 + Math.sin(this.t * 4.2 + s) * .035 * (.4 + this.dir.wobble), .10)), V(s * .2, -.6, -1), V(s, -.05, .30), V(0, -1, .15), .14);
-      case 'clasp': return A(rig.point(by.spine, V(s * (.052 + k * .075), .060, .215 + k * .06)), V(s, -.1, -.35), V(-s * .75, -.62, .22), V(-s * .15, .1, -1), .40);
+      case 'clasp': return S === 'L' ? A(rig.point(by.spine, V(.082 + k * .075, .040, .176 + k * .04)), V(1, -.1, -.35), V(-.92, -.40, .0), V(-.02, .1, -1), .24) : A(rig.point(by.spine, V(-.074 - k * .075, .056, .246 + k * .09)), V(-1, -.1, -.35), V(.93, -.36, -.02), V(.02, .1, -1), .12);      // one hand lies over the other
       case 'holdSkirt': return A(sh.clone().add(V(s * (.035 + k * .05), -.44, .13)), V(s, 0, -.5), V(-s * .15, -1, .05), V(-s * .5, 0, -1), .25);
       case 'fist': return S === 'R' ? A(chest(-.10 - k * .06, -.12, .24), V(-.8, -1, -.1), V(.25, 1, .15), V(.55, .1, -1), 1.55) : easy();
       case 'guard': return reach(A(chest(s * (.070 + k * .06), -.055, .215), V(s * .8, -1, 0), V(-s * .20, 1, .12), V(-s * .75, 0, -.6), 1.15), .06);
