@@ -86,7 +86,7 @@ export function painted(name: string, code: string, o: THREE.MeshBasicMaterialPa
 export const tone = (hex: string) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 const SHADOW = 'vec3 dusk(vec3 c, float l) { return c * mix(vec3(l * l, l * l * .90, l * l * .86), vec3(l), .45); }';
 
-export const timberMaterial = () => painted('timber', `{
+export const timberMaterial = (loose = false) => painted('timber' + (loose ? '-loose' : ''), `{
   vec3 n = normalize(vFace); vec4 g = texture2D(uGrain, vGrain), g2 = texture2D(uGrain, vGrain * vec2(.37, .5) + .31);
   float fine = 1. - smoothstep(.0012, .006, fwidth(vGrain.y) * .5);
   vec3 c = diffuseColor.rgb * (1. + (g2.g - .5) * .34 + (g.r - .5) * .26 * mix(.5, 1., fine) - g.a * .10 * fine);
@@ -95,12 +95,12 @@ export const timberMaterial = () => painted('timber', `{
   vec4 line = smoothstep(vec4(.0022), vec4(.0044), e) * (1. - smoothstep(vec4(.0055), vec4(.0100), e)) * min(1., .0075 / px);
   c *= 1. + wear * (line.w * .52 + line.y * .30 + line.x * .22);
   c *= 1. - .16 * exp(-e.z / .016) - .07 * exp(-min(e.x, e.y) / .020);
-  float l = mix(vLit.y, vLit.x, 1.); c = dusk(c, clamp(l, .0, 1.3));
-  float s = sunAt(vAt, .02) * uSun * smoothstep(.0, .3, dot(n, vec3(.77, .48, .42))); c = mix(c, c * vec3(1.75, 1.72, 1.35) + vec3(.045, .024, .005), s * .85);
+  float l = ${loose ? 'mix(.68, 1.04, smoothstep(.16, .28, dot(n, vec3(.40, .72, .57))))' : 'mix(vLit.y, vLit.x, 1.)'}; c = dusk(c, clamp(l, .0, 1.3));
+  float s = ${loose ? '0.' : 'sunAt(vAt, .02) * uSun * smoothstep(.0, .3, dot(n, vec3(.77, .48, .42)))'}; c = mix(c, c * vec3(1.75, 1.72, 1.35) + vec3(.045, .024, .005), s * .85);
   diffuseColor.rgb = c; }`, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, attrs: 'attribute vec4 edge; attribute vec2 grainAt;', vary: `varying vec4 vEdge; varying vec2 vGrain; ${''}`, set: 'vEdge = edge; vGrain = grainAt;' });
 
 const lib = (m: THREE.MeshBasicMaterial, code: string) => { const was = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { was(s, r); s.fragmentShader = s.fragmentShader.replace('void main() {', `${code}\nvoid main() {`); }; return m; };
-export const makeTimber = () => lib(timberMaterial(), SHADOW);
+export const makeTimber = (loose = false) => lib(timberMaterial(loose), SHADOW);
 
 /** Oak boards along X, drawn from their position so that they are sharp at any distance. */
 export const makeFloor = () => lib(painted('floor', `{

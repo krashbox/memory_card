@@ -14,11 +14,6 @@ export const radial = (inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,
   const q = g.createRadialGradient(64, 64, 0, 64, 64, 64); q.addColorStop(0, inner); q.addColorStop(1, outer); g.fillStyle = q; g.fillRect(0, 0, 128, 128);
 }, 1, false);
 
-export const shingles = () => canvas(512, 512, (g, r) => {
-  g.fillStyle = '#4c4660'; g.fillRect(0, 0, 512, 512);
-  for (let j = 0; j < 8; j++) for (let i = -1; i < 9; i++) { const x = i * 64 + (j % 2) * 32, y = j * 64, v = r(); g.fillStyle = v < .33 ? '#57506e' : v < .66 ? '#4b4561' : '#625a7a'; g.beginPath(); g.moveTo(x + 2, y); g.lineTo(x + 62, y); g.lineTo(x + 62, y + 48); g.quadraticCurveTo(x + 32, y + 74, x + 2, y + 48); g.fill(); g.strokeStyle = '#2b2538'; g.lineWidth = 3; g.stroke(); }
-}, 41);
-
 /** Framed print: phases of the moon. */
 export const moonChart = () => canvas(420, 276, (g) => {
   g.fillStyle = '#f1dfb6'; g.fillRect(0, 0, 420, 276); g.strokeStyle = '#7d5a34'; g.lineWidth = 3; g.strokeRect(16, 16, 388, 244);

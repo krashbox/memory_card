@@ -152,9 +152,10 @@ export class Countryside {
     for (const [a, d] of [[.35, 52], [2.7, 55], [1.05, 62], [2.1, 58]]) this.stand(kinds[Math.floor(d) % 5], Math.cos(a) * d, Math.sin(a) * d, a, 1, [10, 11]);
   }
   /** Low things close to the shop. They never need to move out of the way. */
+  front!: THREE.Mesh;
   private yard(apron: number) {
-    const p = new Pile(), r = rng(9), G = GROUND, post = box(.09, .85, .05), rail = (x: number, z: number, l: number, turn: number) => { for (const y of [.30, .62]) p.add(box(l, .07, .04), '#eadbc0', at(x, G + y, z, turn), true); const n = Math.round(l / .27); for (let i = 0; i <= n; i++) { const u = (i / n - .5) * l; p.add(post, '#f3e8d3', at(x + Math.cos(turn) * u, G + .43, z - Math.sin(turn) * u + .04 * Math.cos(turn), turn), true); } };
-    rail(-9.6, -10.5, 8.2, 0); rail(9.6, -10.5, 8.2, 0); rail(-13.7, -2.5, 16, Math.PI / 2); rail(13.7, -2.5, 16, Math.PI / 2); rail(-8, apron + 1.2, 11.4, 0); rail(8, apron + 1.2, 11.4, 0); rail(0, -10.5, 7.6, 0);
+    const p = new Pile(), r = rng(9), G = GROUND, post = box(.09, .85, .05), fence = (p: Pile, x: number, z: number, l: number, turn: number) => { for (const y of [.30, .62]) p.add(box(l, .07, .04), '#eadbc0', at(x, G + y, z, turn), true); const n = Math.round(l / .27); for (let i = 0; i <= n; i++) { const u = (i / n - .5) * l; p.add(post, '#f3e8d3', at(x + Math.cos(turn) * u, G + .43, z - Math.sin(turn) * u + .04 * Math.cos(turn), turn), true); } }, rail = (x: number, z: number, l: number, turn: number) => fence(p, x, z, l, turn);
+    rail(-9.6, -10.5, 8.2, 0); rail(9.6, -10.5, 8.2, 0); rail(-13.7, -2.5, 16, Math.PI / 2); rail(13.7, -2.5, 16, Math.PI / 2); rail(0, -10.5, 7.6, 0);
     for (let i = 0; i < 26; i++) p.add(new THREE.CylinderGeometry(.42, .46, .07, 9), ['#cdb692', '#bfa684', '#d8c4a2'][i % 3], at((r() - .5) * .8 + Math.sin(i * .35) * .9, G + .03, apron + .9 + i * 1.05, r() * 3, 1 + r() * .3));
     const green = ['#5b8f3a', '#6fa23f', '#4f8445'].map((c) => new THREE.Color(c)), bush = (x: number, z: number, w: number, h: number, tone: THREE.Color, n: number, size: number) => { const c = new V3(x, G + h * .42, z); crown(p, c, new V3(w, h * .62, w), n, size, tone, c.clone().setY(G - .1), r); };
     for (const s of [-1, 1]) for (let i = 0; i < 11; i++) { const x = s * (6.9 + r() * .7), z = -6.5 + i * 1.15; bush(x, z, .52, .74, green[i % 3], 18, .46); for (let k = 0; k < 3; k++) p.leaf(new V3(x + (r() - .5) * .8, G + .42 + r() * .22, z + (r() - .5) * .8), .34, .34, r() * 6.28, new V3(0, 1, 0), new THREE.Color(2, 2, 2), CELL.bloom); }
@@ -164,6 +165,8 @@ export class Countryside {
     for (const [x, z] of [[-24, -14], [-27, -11.5], [-21.5, -18]]) p.add(new THREE.SphereGeometry(1.3, 14, 9, 0, 6.29, 0, 1.75), '#dcb556', at(x, G + .1, z, 0, 1, 1.5, 1));
     for (let i = 0; i < 13; i++) { const x = (i % 2 ? 1 : -1) * (17 + r() * 11), z = -22 - r() * 9, t = r() * 6.28, c = Math.cos(t), s = Math.sin(t); if (wet(x, z, 1)) continue; p.add(clump(.46, i), '#f4eee2', at(x, G + .66, z, t, 1.35, .95, .95)).add(new THREE.SphereGeometry(.2, 9, 7), '#4a3d42', at(x + c * .66, G + .82, z - s * .66)); for (const [a, b] of [[.3, .18], [.3, -.18], [-.3, .18], [-.3, -.18]]) p.add(box(.09, .42, .09), '#4a3d42', at(x + a * c + b * s, G + .2, z - a * s + b * c), true); }
     this.group.add(new THREE.Mesh(p.build(), this.mat));
+    // The fence along the front. Seen from the front it would only be a row of picket tops along the bottom of the picture.
+    const q = new Pile(); fence(q, -8, apron + 1.2, 11.4, 0); fence(q, 8, apron + 1.2, 11.4, 0); this.front = new THREE.Mesh(q.build(), this.mat); this.group.add(this.front);
   }
 
   /** Grass, wild flowers and reeds, thickest where someone could kneel and look at them. */

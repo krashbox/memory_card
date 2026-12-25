@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import type { Ball } from '../character/soft';
 import { Rubble, type Part } from './rubble';
-import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import type { Body } from 'cannon-es';
 import { Countryside } from './countryside';
+import { ALL, WHOLE, makeSlate, plank, roofPanel, type Torn } from './roofing';
 import { drawnReceiver } from '../character/toon';
 import { Cauldron } from './cauldron';
-import { goldBall, moonChart, orb, radial, shingles } from './paint';
+import { goldBall, moonChart, orb, radial } from './paint';
 import { Carpenter, makeFloor, makePlaster, makeTimber, roomGlobals, shadePlane, type Block } from './timber';
 
 export const WALL_Z = -3.57;
@@ -67,6 +66,7 @@ export class Shop {
   private gold = new THREE.MeshMatcapMaterial({ matcap: goldBall() });
   private flaps: { pivot: THREE.Group; side: 1 | -1; kind: Part }[] = [];
   /** Snapped ends that stay in place around a hole. */
+  /** The parts of the roof that hold, before anything has broken off them. */ private sound: THREE.Object3D[] = [];
   private stubs: Record<Part, THREE.Object3D[]> = { beam: [], ceiling: [], roof: [] };
   readonly rubble = new Rubble([
     { at: [0, LANDMARKS.ceiling / 2, WALL_Z - .2], size: [HALF_W * 2, LANDMARKS.ceiling, .4] },
@@ -156,15 +156,14 @@ export class Shop {
     }
   }
   private snapped() {
-    const r = rng(41), y = { beam: LANDMARKS.beam + .11, ceiling: LANDMARKS.ceiling + .04, roof: 0 }, slope = (LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W, add = (part: Part, s: number, o: THREE.Object3D, x: number, yy: number, z: number, roll: number) => { const g = new THREE.Group(); g.add(o); g.position.set(x, yy, z); g.rotation.z = roll; g.visible = false; this.tops[s > 0 ? 1 : 0].group.add(g); this.stubs[part].push(g); };
+    const r = rng(41), y = { beam: LANDMARKS.beam + .11, ceiling: LANDMARKS.ceiling + .04 }, add = (part: Part, s: number, o: THREE.Object3D, x: number, yy: number, z: number, roll: number) => { const g = new THREE.Group(); g.add(o); g.position.set(x, yy, z); g.rotation.z = roll; g.visible = false; this.tops[s > 0 ? 1 : 0].group.add(g); this.stubs[part].push(g); };
     for (const s of [-1, 1] as const) {
-      add('beam', s, new Carpenter().board(-s * .16, 0, 0, .32, .20, .20, TONE.beam).build(this.wood, this.ink), s * 3.1, y.beam, 0, s * .10);
-      for (let i = 0; i < 7; i++) { const z = WALL_Z + (i + .3 + r() * .4) * (FRONT_Z - WALL_Z) / 7, l = .12 + r() * .42; add('ceiling', s, new Carpenter().board(-s * l / 2, 0, 0, l, .06, .16 + r() * .2, '#a5683f').build(this.wood, this.ink), s * OPEN_X, y.ceiling, z, s * (.05 + r() * .35)); const m = .15 + r() * .45; add('roof', s, new Carpenter().board(-s * m / 2, 0, 0, m, .10, .12 + r() * .15, '#8a5030').build(this.wood, this.ink), s * OPEN_X, LANDMARKS.peak + .18 - OPEN_X * slope, z, -s * Math.atan(slope) + s * r() * .3); }
+      add('beam', s, plank(new Carpenter(), r, [-s * .24, 0, 0], .60, .21, .21, TONE.beam, 'x', s > 0, s < 0).build(this.wood, this.ink), s * 3.1, y.beam, 0, s * .06);
+      for (let i = 0; i < 7; i++) { const z = WALL_Z + (i + .3 + r() * .4) * (FRONT_Z - WALL_Z) / 7, l = .12 + r() * .42; add('ceiling', s, plank(new Carpenter(), r, [-s * l / 2, 0, 0], l + .1, .16 + r() * .2, .05, r() < .5 ? '#a5683f' : '#9a5f38', 'x', s > 0, s < 0).build(this.wood, this.ink), s * OPEN_X, y.ceiling, z, s * (.03 + r() * .22)); }
     }
   }
-  /** A shingled panel, centred on its middle. */
-  private slab(len: number, deep: number, slide = 0) { const g = new THREE.BoxGeometry(len, .16, deep), uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getZ(i) * .55 + slide, p.getX(i) * .55); const m = new THREE.Mesh(g, this.tiles); m.add(new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(g)), this.ink)); return m; }
-  private tiles = new THREE.MeshBasicMaterial({ map: shingles() });
+  private slates = makeSlate(); private loose = makeTimber(true);
+  private panel(r: () => number, len: number, deep: number, down: 1 | -1, torn: Torn) { return roofPanel(r, len, deep, down, torn, this.slates, this.loose, this.ink); }
   private flap(o: THREE.Object3D, at: THREE.Vector3, side: 1 | -1, kind: Part) { const pivot = new THREE.Group(); pivot.position.copy(at); pivot.add(o); this.tops[side > 0 ? 1 : 0].group.add(pivot); this.flaps.push({ pivot, side, kind }); }
 
   private roof() {
@@ -174,14 +173,16 @@ export class Shop {
       fixed.board(s * (HALF_W + OPEN_X) / 2, y0 + .04, zc, HALF_W - OPEN_X, .08, d, '#a5683f', 'z'); top.add(fixed.build(this.wood, this.ink));
       const loose = new Carpenter(); for (let i = 0; i < 5; i++) loose.board(-s * (OPEN_X * (i + .5) / 5), 0, 0, OPEN_X / 5 - .01, .08, d, i % 2 ? '#a5683f' : '#9a5f38', 'z');
       this.flap(loose.build(this.wood, this.ink), new THREE.Vector3(s * OPEN_X, y0 + .04, zc), s, 'ceiling');
-      const slab = (len: number) => this.slab(len, d + .7);
       const yAt = (x: number) => peak + .20 - x * slope, outLen = (eave - OPEN_X) / Math.cos(ang), inLen = OPEN_X / Math.cos(ang);
-      const outer = slab(outLen); outer.position.set(s * (eave + OPEN_X) / 2, yAt((eave + OPEN_X) / 2), zc); outer.rotation.z = -s * ang; top.add(outer);
-      const inner = slab(inLen); inner.position.set(-s * OPEN_X / 2, slope * OPEN_X / 2, 0); inner.rotation.z = -s * ang;
+      // The part that stays, whole and as it looks once the middle has gone.
+      const stay = (len: number, torn: Torn) => { const o = this.panel(rng(7), len, d + .7, s, torn), m = (eave + OPEN_X) / 2 - (len - outLen) / 2 * Math.cos(ang); o.position.set(s * m, yAt(m), zc); o.rotation.z = -s * ang; for (const z of [-1, 1]) o.add(new Carpenter().board(s * (len - outLen) / 2, -.055, z * ((d + .7) / 2 + .018), outLen, .20, .036, TONE.trim, 'x').build(this.loose, this.ink)); top.add(o); return o; };
+      this.sound.push(stay(outLen, WHOLE)); const left = stay(outLen + .24, s > 0 ? [true, false, false, false] : [false, true, false, false]); left.visible = false; this.stubs.roof.push(left);
+      const inner = this.panel(rng(9), inLen, d + .7, s, WHOLE); inner.position.set(-s * OPEN_X / 2, slope * OPEN_X / 2, 0); inner.rotation.z = -s * ang;
       this.flap(inner, new THREE.Vector3(s * OPEN_X, yAt(OPEN_X), zc), s, 'roof');
     }
     const gable = new THREE.Shape(); gable.moveTo(-HALF_W, y0); gable.lineTo(HALF_W, y0); gable.lineTo(0, peak - .1); gable.closePath();
-    const g = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshBasicMaterial({ color: '#e6bb8b', side: THREE.DoubleSide })); g.position.z = WALL_Z; this.back.group.add(g);
+    const gableSkin = makePlaster('#f4e6d6'), face = new THREE.ShapeGeometry(gable); face.setAttribute('lit', new THREE.BufferAttribute(new Float32Array(face.attributes.position.count * 2).fill(1), 2)); gableSkin.side = THREE.DoubleSide;
+    const g = new THREE.Mesh(face, gableSkin); g.position.z = WALL_Z; this.back.group.add(g);
     { const c = new Carpenter(true), H = peak - .1 - y0, bar = (x0: number, y1: number, x1: number, y2: number, w: number) => c.add(new THREE.BoxGeometry(Math.hypot(x1 - x0, y2 - y1), w, .12), TONE.beam, new THREE.Matrix4().makeRotationZ(Math.atan2(y2 - y1, x1 - x0)).setPosition((x0 + x1) / 2, (y1 + y2) / 2, WALL_Z)); for (const s of [-1, 1]) { bar(0, y0 + H - .10, s * HALF_W, y0 - .06, .20); bar(s * HALF_W * .5, y0, s * HALF_W * .18, y0 + H * .74, .16); } c.board(0, y0 + H / 2, WALL_Z, .20, H, .14, TONE.beam, 'y'); this.back.group.add(c.build(this.wood, this.ink)); }
     const g2 = g.clone(); g2.position.z = FRONT_Z; this.front.group.add(g2);
   }
@@ -268,11 +269,13 @@ export class Shop {
   }
 
   /** Clears whatever stands between the camera and Tessa. */
-  see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null) {
+  see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null, tall: number) {
     const k = this.room, v: View = { x: camera.x / k, y: camera.y / k, z: camera.z / k, above, roofGone };
     for (const s of this.sections) s.update(dt, v, calm);
     const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = s.filled && (shelf || s.index === held); this.ring.visible = shelf && this.selected; this.cauldron.group.visible = shelf;
     this.outside.see(dt, toward, calm);
+    this.rubble.clearView(new THREE.Vector3(v.x, v.y, v.z), new THREE.Vector3(0, tall / k * .55, 0), tall / k, dt, calm);
+    this.outside.front.visible = v.z < APRON_Z + .6;
   }
   /** Pushes the horizon back so that however tall she grows, there is ground and sky around her. */
   widen(size: number) { this.outside.widen(size); }
@@ -290,7 +293,7 @@ export class Shop {
   /** Moves broken timber. The first frame after something gives way turns that part of the building into loose pieces. */
   update(dt: number, damage: Record<Part, boolean>, balls: Ball[], calm: boolean) {
     for (const part of ['beam', 'ceiling', 'roof'] as const) if (damage[part] !== this.broken[part]) {
-      this.broken[part] = damage[part]; for (const f of this.flaps) if (f.kind === part) f.pivot.visible = !damage[part]; for (const m of this.stubs[part]) m.visible = damage[part];
+      this.broken[part] = damage[part]; for (const f of this.flaps) if (f.kind === part) f.pivot.visible = !damage[part]; for (const m of this.stubs[part]) m.visible = damage[part]; if (part === 'roof') for (const m of this.sound) m.visible = !damage.roof;
       if (damage[part]) { this.shatter(part, calm); this.knock(part === 'beam' ? .5 : .9); } else this.rubble.clear(part);
     }
     this.jostle(dt, damage, balls, calm); this.rubble.update(dt, balls, this.room); this.cauldron.update(dt, calm);
@@ -322,14 +325,14 @@ export class Shop {
     const r = rng(100 + this.spawned++), force = calm ? .35 : 1, V3 = THREE.Vector3, zc = (FRONT_Z + WALL_Z) / 2, d = FRONT_Z - WALL_Z;
     // Pieces fly up and away from the hole, harder near the middle where she came through.
     const toss = (p: THREE.Vector3, up: number) => { const near = 1 / (1 + Math.hypot(p.x, p.z) * .7), a = Math.atan2(p.z, p.x) + (r() - .5) * .8; return { v: new V3(Math.cos(a) * (1.2 + r() * 1.8), up * (.5 + near + r() * .4), Math.sin(a) * (.9 + r() * 1.3)).multiplyScalar(force), w: new V3(r() - .5, (r() - .5) * .6, r() - .5).multiplyScalar(6 * force) }; };
-    const piece = (o: THREE.Object3D, size: THREE.Vector3, at: THREE.Vector3, roll: number, up: number) => { const g = new THREE.Group(); g.add(o); g.position.copy(at); g.rotation.z = roll; this.rubble.add(part, g, size, toss(at, up)); };
-    const board = (w: number, h: number, l: number, tone: string, grain?: 'z') => new Carpenter().board(0, 0, 0, w, h, l, tone, grain).build(this.wood, this.ink);
-    if (part === 'beam') { let x = -3.1; for (const w of [1.35, 1.05, .75, .95, 1.1, 1.0]) { piece(board(w - .02, .22, .22, TONE.beam), new V3(w, .22, .22), new V3(x + w / 2, LANDMARKS.beam + .11, 0), 0, 2.2); x += w; } }
+    const piece = (o: THREE.Object3D, size: THREE.Vector3, at: THREE.Vector3, roll: number, up: number) => { const g = new THREE.Group(); g.add(o); o.traverse((m) => { if ((m as THREE.Mesh).isMesh && !(m as unknown as { isLineSegments2?: boolean }).isLineSegments2) m.castShadow = true; }); g.position.copy(at); g.rotation.z = roll; this.rubble.add(part, g, size, toss(at, up)); };
+    const board = (w: number, h: number, l: number, tone: string, grain: 'x' | 'z', a = true, b = true) => (grain === 'x' ? plank(new Carpenter(), r, [0, 0, 0], w, l, h, tone, 'x', a, b) : plank(new Carpenter(), r, [0, 0, 0], l, w, h, tone, 'z', a, b)).build(this.loose, this.ink);
+    if (part === 'beam') { let x = -3.1; for (const w of [1.35, 1.05, .75, .95, 1.1, 1.0]) { piece(board(w + .10, .22, .22, TONE.beam, 'x'), new V3(w, .22, .22), new V3(x + w / 2, LANDMARKS.beam + .11, 0), 0, 2.2); x += w; } }
     if (part === 'ceiling') for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
-      const w = OPEN_X / 5 - .01, cuts = [0, .28 + r() * .12, .60 + r() * .12, 1]; for (let k = 0; k < 3; k++) { const l = (cuts[k + 1] - cuts[k]) * d; piece(board(w, .08, l - .02, i % 2 ? '#a5683f' : '#9a5f38', 'z'), new V3(w, .08, l), new V3(s * OPEN_X * (1 - (i + .5) / 5), LANDMARKS.ceiling + .04, WALL_Z + (cuts[k] + cuts[k + 1]) / 2 * d), 0, 2.6); }
+      const w = OPEN_X / 5 - .01, cuts = [0, .28 + r() * .12, .60 + r() * .12, 1]; for (let k = 0; k < 3; k++) { const l = (cuts[k + 1] - cuts[k]) * d; piece(board(w, .05, l + .10, i % 2 ? '#a5683f' : '#9a5f38', 'z', k < 2, k > 0), new V3(w, .08, l), new V3(s * OPEN_X * (1 - (i + .5) / 5), LANDMARKS.ceiling + .04, WALL_Z + (cuts[k] + cuts[k + 1]) / 2 * d), 0, 2.6); }
     }
     if (part === 'roof') for (const s of [-1, 1]) for (let i = 0; i < 2; i++) for (let k = 0; k < 4; k++) {
-      const slope = (LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W, ang = Math.atan(slope), w = OPEN_X / 2 / Math.cos(ang) - .02, l = (d + .7) / 4 - .02, x = s * OPEN_X * (i + .5) / 2; piece(this.slab(w, l, r() * 3), new V3(w, .16, l), new V3(x, LANDMARKS.peak + .20 - Math.abs(x) * slope, zc - (d + .7) / 2 + (k + .5) * (l + .02)), -s * ang, 3.4);
+      const slope = (LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W, ang = Math.atan(slope), w = OPEN_X / 2 / Math.cos(ang) - .02, l = (d + .7) / 4 - .02, x = s * OPEN_X * (i + .5) / 2; piece(this.panel(r, w, l, s as 1 | -1, ALL), new V3(w, .16, l), new V3(x, LANDMARKS.peak + .20 - Math.abs(x) * slope, zc - (d + .7) / 2 + (k + .5) * (l + .02)), -s * ang, 3.4);
     }
     const y = part === 'beam' ? LANDMARKS.beam : part === 'ceiling' ? LANDMARKS.ceiling : LANDMARKS.peak - .6;
     for (let i = 0; i < (calm ? 4 : 12); i++) { const a = r() * 6.28, w = .10 + r() * .30, h = .03 + r() * .02, l = .04 + r() * .05; piece(new THREE.Mesh(new THREE.BoxGeometry(w, h, l), this.splinter), new V3(w, h, l), new V3(Math.cos(a) * (.5 + r()), y + r() * .2, Math.sin(a) * (.5 + r())), r() * 3, 3.6); }

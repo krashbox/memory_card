@@ -3,7 +3,7 @@ import { BODY_TYPES, Body, Box, Material, Plane, SAPBroadphase, Sphere, Vec3, Wo
 import type { Ball } from '../character/soft';
 
 export type Part = 'beam' | 'ceiling' | 'roof';
-interface Chunk { part: Part; body: Body; mesh: THREE.Object3D; size: THREE.Vector3 }
+interface Chunk { part: Part; body: Body; mesh: THREE.Object3D; size: THREE.Vector3; seen: number }
 export interface Toss { v: THREE.Vector3; w: THREE.Vector3 }
 const STILL = 1, LOOSE = 2, HER = 4, FLOOR = 8, FASTEST = 13;
 
@@ -25,7 +25,7 @@ export class Rubble {
   /** `mesh` is centred on its own middle and already placed in the shop. */
   add(part: Part, mesh: THREE.Object3D, size: THREE.Vector3, toss: Toss) {
     const p = mesh.position, q = mesh.quaternion, body = new Body({ mass: Math.max(.3, size.x * size.y * size.z * 420), shape: new Box(new Vec3(size.x / 2, Math.max(size.y / 2, .02), size.z / 2)), material: this.wood, position: new Vec3(p.x, p.y, p.z), velocity: new Vec3(toss.v.x, toss.v.y, toss.v.z), angularVelocity: new Vec3(toss.w.x, toss.w.y, toss.w.z), linearDamping: .06, angularDamping: .12, allowSleep: true, sleepSpeedLimit: .22, sleepTimeLimit: .6, collisionFilterGroup: LOOSE, collisionFilterMask: STILL | LOOSE | HER });
-    body.quaternion.set(q.x, q.y, q.z, q.w); this.world.addBody(body); this.group.add(mesh); this.frozen = false; this.calmFor = this.age = 0; this.chunks.push({ part, body, mesh, size });
+    body.quaternion.set(q.x, q.y, q.z, q.w); this.world.addBody(body); this.group.add(mesh); this.frozen = false; this.calmFor = this.age = 0; this.chunks.push({ part, body, mesh, size, seen: 1 });
   }
   /** Places her body in the room so timber bounces off it and gets kicked about. `room` is the size of the shop. */
   private meet(balls: Ball[], room: number, dt: number) {
@@ -52,6 +52,14 @@ export class Rubble {
     this.age += dt; for (const { body: b } of this.chunks) b.linearDamping = b.angularDamping = this.age > 4 && b.position.y < 5 ? Math.min(.95, .1 + (this.age - 4) * .2) : .1;
     let fast = 0; for (const { body: b, size } of this.chunks) if (size.length() > .45 && b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * (this.age > 4 ? .08 : .3)); /* a board rocking against her leg does not keep the rest awake */ this.calmFor = fast < .38 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if (this.calmFor > .7 || this.age > 10) this.frozen = true;
     for (const c of this.chunks) { const { position: p, quaternion: q } = c.body; c.mesh.position.set(p.x, p.y, p.z); c.mesh.quaternion.set(q.x, q.y, q.z, q.w); }
+  }
+  /** Pieces between the camera and her shrink away, and come back once the view has moved on. All in the shop's metres. */
+  clearView(eye: THREE.Vector3, her: THREE.Vector3, tall: number, dt: number, calm: boolean) {
+    const line = new THREE.Vector3().subVectors(her, eye), far = line.length(); line.divideScalar(far || 1); const d = new THREE.Vector3();
+    for (const c of this.chunks) {
+      d.copy(c.mesh.position).sub(eye); const half = c.size.length() * .5, t = d.dot(line), off = Math.sqrt(Math.max(0, d.lengthSq() - t * t)), near = 1 - t / far, block = d.length() < half + .55 || (t > -half && near > .22 && off < half * .75 + tall * .36 * near ** .5 * (t / far));
+      const want = block ? 0 : 1; c.seen = calm ? want : THREE.MathUtils.clamp(c.seen + Math.sign(want - c.seen) * dt * 5, 0, 1); c.mesh.visible = c.seen > .01; c.mesh.scale.setScalar(Math.max(.01, c.seen));
+    }
   }
   clear(part?: Part) {
     this.chunks = this.chunks.filter((c) => { if (part && c.part !== part) return true; this.world.removeBody(c.body); this.group.remove(c.mesh); c.mesh.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) g.dispose(); }); return false; });
