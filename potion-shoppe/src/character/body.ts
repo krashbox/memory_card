@@ -42,18 +42,19 @@ const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
   attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig;
-  uniform vec3 uFoot;
+  uniform float uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
-    if (aBody.z < 0. && uFoot.x > 1.001) {      // big feet reach outward and forward from the ankle, which stays the width of a leg
-      float t = smoothstep(.062, .128, p.y), u = smoothstep(.12, .30, p.y), side = p.x < 0. ? -1. : 1., have = mix(1., uFoot.y, -aBody.z), want = mix(mix(uFoot.x, uFoot.z, t), 1., u); vec2 c = vec2(side * mix(${ANKLE_X}, .138, u), mix(${ANKLE_Z}, .030, u));
-      p.xz = c + ((p.xz - c) * want + vec2(side * .040, .030) * (uFoot.x - 1.) * (1. - t)) / have;
+    if (aBody.z < 0. && uFoot > 1.001) {      // a big foot keeps its shape; above it the ankle and shin thicken to meet it, instead of a thin leg stuck in a huge ankle
+      float more = uFoot - 1., have = mix(1., uFoot, -aBody.z), up = p.y - .066, side = p.x < 0. ? -1. : 1.;
+      float wide = 1. + more * (.46 + .54 * (1. - smoothstep(.055, .135, p.y))) * (1. - smoothstep(.09, .37, p.y)); vec2 c = mix(vec2(side * ${ANKLE_X}, ${ANKLE_Z}), vec2(side * .122, .045), clamp(up / .418, 0., 1.));
+      p.xz = c + (p.xz - c) * wide / have; if (up > 0.) p.y = .066 + (up + min(more, 6.) * .028 * (1. - exp(-up / .028)) * (1. - smoothstep(.12, .44, p.y))) / have;
     }
     if (uBuild.x > 0. && aBody.x < 1.5) {
       // Read where the skin under this layer is, so that cloth and skin swell by the same amount.
       float wide = 1. + .14 * max(0., uBuild.x - 1.); vec3 sk = p - n * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
-      o *= uBuild.x; g *= uBuild.x * m; p += n * (o + min(aBody.y - 1., .5) * .22 * o); n = normalize(n - (g - n * dot(g, n)));
+      float dim = 1. - uBallA.x * clamp(aBody.z, 0., 1.); o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .22 * o); n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
@@ -86,7 +87,7 @@ const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Feet: size, what the bone already gives, and the size of the ankle */ uFoot: { value: new THREE.Vector3(1, 1, 1) }, uJig: { value: new THREE.Vector4() } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   /** The same for the mesh of one hanging garment. */
@@ -106,7 +107,7 @@ export class BodyShape {
       const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
       if (!whole && mesh !== 'hair') {
         const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .84, .93)) * (1 - sm(y, 1.335, 1.395));
-        let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .30) ball = -Math.max(f, 1e-3);
+        let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .44) ball = -Math.max(f, 1e-3);
       }
       out.set([w, layer, ball], i * 3);
     }

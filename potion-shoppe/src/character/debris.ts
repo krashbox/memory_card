@@ -33,7 +33,8 @@ export class Debris {
         for (let i = 0; i < p.count; i++) { mesh.getVertexPosition(i, v); world.set([v.x, v.y, v.z], i * 3); }
         const starts = bins.map((b) => b.pos.length / 3);
         for (let t = 0; t < idx.count; t += 3) {
-          const a = idx.getX(t), b = bins[kind === 'metal' ? 0 : how.split(p.getX(a), p.getY(a), p.getZ(a))];
+          const a = idx.getX(t); if (garment === 'tights' && p.getY(a) < .12 && (p.getX(a) > 0 ? tessa.toes.value.x : tessa.toes.value.y) > 1.5) continue;      // the feet had already torn through
+          const b = bins[kind === 'metal' ? 0 : how.split(p.getX(a), p.getY(a), p.getZ(a))];
           for (let k = 0; k < 3; k++) { const j = idx.getX(t + k), i = j * 3; b.rest.push(p.getX(j), p.getY(j), p.getZ(j)); b.pos.push(world[i], world[i + 1], world[i + 2]); }
         }
         bins.forEach((b, i) => { const count = b.pos.length / 3 - starts[i]; if (count) b.tone.push({ from: starts[i], count, mesh: n }); });

@@ -7,7 +7,7 @@ import { SOLE, Tessa } from './character/tessa';
 import { toonGlobals } from './character/toon';
 import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
-import { ballOf, footRise, footSpread } from './sim/ball';
+import { ballOf, footSize, handSize } from './sim/ball';
 import { touches } from './sim/brews';
 import { DIALS, capture, surprise, type Tuning } from './sim/sandbox';
 import { BODY_LIB, BODY_SKIN } from './character/body';
@@ -258,7 +258,7 @@ async function start() {
 
     const roomAbove = turn > 0 ? 1e3 : (!sim.damage.beam ? LANDMARKS.beam * room : !sim.damage.ceiling ? LANDMARKS.ceiling * room : 1e3) - lift - bob;
     dir.posture = turn > .02 ? undefined : sim.posture; dir.stance = turn > .02 || shape.inflate > .3 || shape.plump > .3 ? 'stand' : sim.stance;
-    dir.duck = (sim.height(shape) / S - sunk + SOLE * footRise(shape.feet) + .15) - roomAbove / S;            // room for her head and most of the hat
+    dir.duck = (sim.height(shape) / S - sunk + SOLE * footSize(shape.feet) + .15) - roomAbove / S;            // room for her head and most of the hat
     // One broken piece is cut loose per frame, so several giving way at once never stalls the picture.
     const loose = shedding.shift(); if (loose && sim.garments[loose].broken && tessa.visibleGarments[loose]) debris.shed(tessa, loose, S, V(0, .9 * S + lift, 0));
     const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape), toes: sim.garments[g].toes }])) as Wardrobe;
@@ -282,10 +282,10 @@ async function start() {
 
     { const b = ballOf(shape.inflate), by = tessa.rig.by, at = (j: string, x = 0, y = 0, z = 0) => tessa.rig.point(by[j], V(x, y, z)).applyMatrix4(tessa.rig.root), w = b.wide * .8, h = b.middle - by.hips.rest.y - b.tall * .35;
       tethers.update(turn > .5 ? 0 : shape.plump, S * Math.max(1, b.wide / .5), [at('handL'), at('handR'), at('hips', w * .8, h, -w * .5), at('hips', -w * .8, h, -w * .5), at('hips', w * .45, h, w * .8), at('hips', -w * .45, h, w * .8)]); }
-      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.20 * tessa.rig.by.hat.length * shape.head + SOLE * footRise(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)));
+      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.20 * tessa.rig.by.hat.length * shape.head + SOLE * footSize(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)));
     shop.update(dt, sim.damage, solid3, calm());
     if (shop.ring.visible) { const p = calm() ? 1 : 1 + Math.sin(clock * 2.6) * .025; shop.ring.scale.setScalar(p); }
-    const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (footSpread(shape.feet) - 1) * .16) * S, 1, (.52 + (footSpread(shape.feet) - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;
+    const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (footSize(shape.feet) - 1) * .16) * S, 1, (.52 + (footSize(shape.feet) - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;
     const heavy = clamp((-shape.buoyancy - .2) * 1.3, 0, 1); crack.visible = heavy > .01 && turn < .5; crack.material.opacity = heavy; crack.scale.setScalar((.9 + heavy * .8 + Math.max(0, -shape.buoyancy - 1) * .25) * S);
     sun.target.position.set(0, .8 * S, 0); sun.position.set(2.3, 3.9, 3.5).multiplyScalar(S).add(sun.target.position); const sc = sun.shadow.camera, r = 1.9 * S; if (sc.right !== r) { sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = .1 * S; sc.far = 12 * S; sc.updateProjectionMatrix(); }
 
@@ -294,7 +294,7 @@ async function start() {
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
     const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = ui.tuning && portrait ? document.getElementById('sandbox')!.getBoundingClientRect().top : tray ? inv.getBoundingClientRect().top : dockTop;
     const above = turn > .02 ? 0 : Math.max(0, lift - 2.2 * (head - lift));      // follow her up once the floor is far below
-    stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.05 + .17 * footSpread(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * shape.hands * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
+    stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.10 + .11 * footSize(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * handSize(shape.hands) * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
     shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null); ui.turned(stage.turned); ui.pose(sim.stance, sim.ducking);
     const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.copy(stage.toward).multiplyScalar(.6 * S).setY(.9 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }

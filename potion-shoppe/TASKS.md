@@ -63,9 +63,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 | Shrinking dose curve | Reciprocal of growth, so equal doses of 01 and 02 cancel exactly |
 | Growth Spurt | 2.2x at a full bottle, five uneven bursts |
 | Helping Hands, Bigfoot, High Strider | 2.5x, 2.4x and 1.7x at a full bottle |
-| Garment limits | Tights open at the toes from 1.06x. Capelet splits at 1.05x and falls at 1.12x; belt 1.20x; boots 1.32x; skirt 1.55x; hat 1.85x; turtleneck 1.95x; tights 2.10x. Shrinking harms nothing: the outfit takes itself in |
+| Garment limits | Tights open at the toes from 1.06x. Capelet splits at 1.05x and falls at 1.12x; belt 1.20x; boots 1.32x; skirt 1.55x; hat 1.85x; turtleneck 1.95x; tights 2.10x. Every change of shape counts by how much that part of her gains: one full balloon bursts everything but the hat, two bottles of muscle burst the knit, skirt, tights and boots. Shrinking harms nothing: the outfit takes itself in |
 | Slow Burn | 15 s times the dose, spent on the next potion |
-| Size limits | Overall 1/10,000 to 1,000,000x; hands, feet and head to 100x; arms and legs to 200x; muscle and balloon to 30 full bottles' worth. The hourglass stops at a natural full figure. Doses past a limit still count and a notice says so |
+| Size limits | Overall 1/10,000 to 1,000,000x; hands, feet and head to 100x; arms and legs to 200x; muscle and balloon to 30 full bottles' worth. The hourglass stops at a natural full figure. Doses past a limit still count and a notice says so. Feet grow by the full amount to 4x, then by less for each bottle, so that she always stands on them; hands do the same with more room, and rest on the floor once they reach it |
 | Brewing | Open from the start. The order of the bottles does not matter, each method gives a different brew, and a brew never changes anything that either bottle changes |
 | Active effects after a reload | Restored exactly, with clothes, room damage and position. The brief asks only for discoveries and bottle assignments |
 

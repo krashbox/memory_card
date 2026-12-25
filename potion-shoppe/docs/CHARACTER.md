@@ -93,6 +93,7 @@ The face is a texture painted from numbers, not morph targets. `FaceParams` in `
 - The face is painted on a simple surface. It holds up from the front and three-quarters; in profile the nose and lips are plainer than the reference.
 - Hair is sculpted locks. It lacks the reference's finest strands.
 - The sweater, tights and boots follow the body and do not hang freely. Only the capelet and skirts are simulated, and cloth does not collide with other cloth.
+- Big feet keep their shape: the foot bone grows by `footSize`, and the shader (`uFoot`) thickens the ankle and shin to meet it. The ball is mapped from her rest height (`el` in `body.ts`), so a different model needs its waist, neck and crotch heights there.
 - At the very largest sizes (muscle, balloon, hands) parts pass through each other. The limits are deliberately far beyond what looks tidy.
 - One leg much larger than the other pulls the skirt out of shape before it breaks.
 - Outfit changes (Midnight Makeover, Summer Solstice) recolor and hide pieces of her own outfit; they are not separate garments.

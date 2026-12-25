@@ -19,7 +19,8 @@ export const FABRICS: Record<string, Fabric> = {
     when: 'uShort > .5', fray: .010,
     hole: `${side} vec2 a = arm(p); float h = gap(m, vec3(.142, 1.30, .055), vec3(.030, .055, .040) * k * s);
       h = max(h, gap(m, vec3(.108, 1.145, .070), vec3(.045, .068, .034) * k * (1.75 - s)));
-      h = max(h, gap(p, vec3(-.045, 1.20, -.055), vec3(.030, .075, .05) * k)); h = max(h, gap(p, vec3(.040, 1.225, .10), vec3(.020, .052, .06) * max(0., k - .2) * 1.25));
+      if (p.z < 0.) h = max(h, gap(m, vec3(.040, 1.205, -.070), vec3(.034, .100, .07) * min(1., k * 1.5) * (1.7 - .9 * s)));      // over the shoulder blades, where wings come through
+       h = max(h, gap(p, vec3(.040, 1.225, .10), vec3(.020, .052, .06) * max(0., k - .2) * 1.25));
       if (a.y > .075) h = max(h, slit((.985 + .13 * k * s - p.y) / (.13 * k * s + .001), m.x - .094, .017 * k));      // the side seams come undone from the hem
       if (a.y < .075) { // The sleeve gives over the biceps first, then the elbow; both open toward the front.
         h = max(h, gap(m, vec3(.226, 1.186, .072), vec3(.036, .058, .046) * k * (1.6 - .6 * s))); h = max(h, gap(m, vec3(.300, 1.100, .092), vec3(.024, .040, .040) * max(0., k - .25) * 1.33 * s));
@@ -31,7 +32,7 @@ export const FABRICS: Record<string, Fabric> = {
   skirt_long: {
     fray: .013,
     hole: `${side} float top = .34 + .58 * k * (p.x < 0. ? .70 : 1.); float h = m.x > .05 ? slit((top - p.y) / (top - .28), p.z - .035, .060 * k) : -.05;
-      h = max(h, gap(p, vec3(.09, .470, .16), vec3(.055, .085, .10) * k)); h = max(h, gap(p, vec3(-.13, .640, .11), vec3(.045, .055, .07) * max(0., k - .3) * 1.4)); h = max(h, gap(p, vec3(-.06, .36, -.20), vec3(.05, .09, .09) * k));`,
+      h = max(h, gap(p, vec3(.09, .470, .16), vec3(.055, .085, .10) * k)); h = max(h, gap(p, vec3(-.13, .640, .11), vec3(.045, .055, .07) * max(0., k - .3) * 1.4)); h = max(h, gap(p, vec3(-.06, .36, -.20), vec3(.05, .09, .09) * k)); if (p.z > .02) { float up = .33 + .40 * k; h = max(h, slit((up - p.y) / (up - .26), p.x + .055 + sin(p.y * 23.) * .006, .046 * k)); }`,
     displace: 'transformed.y += uTaut * .045 * smoothstep(.95, .40, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
   },
   trousers: {
@@ -43,6 +44,9 @@ export const FABRICS: Record<string, Fabric> = {
   skirt: {
     fray: .013,
     hole: `${side} float top = .585 + .24 * k * (p.x < 0. ? .62 : 1.); float h = m.x > .06 ? slit((top - p.y) / (top - .555), p.z - .035, .045 * k) : -.05;
+      // The front gives way from the hem upward over her thighs, and later at the waist.
+      if (p.z > .02) { float up = .575 + .23 * k; h = max(h, slit((up - p.y) / (up - .545), p.x + .058 + sin(p.y * 31.) * .004, .034 * k)); float up2 = .565 + .15 * max(0., k - .3) * 1.4; h = max(h, slit((up2 - p.y) / (up2 - .545), p.x - .118, .026 * k)); }
+      h = max(h, gap(p, vec3(.095, .925, .10), vec3(.030, .040, .06) * max(0., k - .4) * 1.6));
       h = max(h, gap(p, vec3(-.115, .655, .11), vec3(.040, .045, .06) * max(0., k - .35) * 1.4));`,
     displace: 'transformed.y += uTaut * .040 * smoothstep(.95, .56, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
   },
@@ -50,10 +54,10 @@ export const FABRICS: Record<string, Fabric> = {
     when: 'true', fray: .006,
     hole: `${side} vec2 q = m.xz - vec2(mix(.150, .086, smoothstep(.05, .75, p.y)), mix(.02, .045, smoothstep(.05, .5, p.y))); float an = atan(q.x, q.y), run = -.05;
       // Ladders: irregular rungs, tapering at both ends, and different on each leg.
-      float left = step(0., p.x), rung = step(.36, fract(p.y * 64. + sin(p.y * 97.) * .33));
+      float left = step(0., p.x), rung = step(.17 + .10 * sin(p.y * 41.), fract(p.y * 46. + sin(p.y * 61.) * .55 + an * .5)), loose_ = .72 + .28 * sin(p.y * 38. + left * 2.) + .22 * sin(p.y * 87.);
       vec3 c1 = mix(vec3(.36, -.45, .22), vec3(.55, .50, .29), left), c2 = mix(vec3(.62, 2.5, .13), vec3(.27, -2.2, .20), left);      // height, angle, reach
       float t1 = 1. - pow((p.y - c1.x) / (c1.z * k + .001), 2.), t2 = 1. - pow((p.y - c2.x) / (c2.z * k + .001), 2.);
-      if (t1 > 0.) run = max(run, (.012 * k) * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0.) run = max(run, (.010 * k) * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
+      if (t1 > 0.) run = max(run, (.013 * k) * loose_ * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0.) run = max(run, (.011 * k) * loose_ * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
       float h = max(run, gap(p, mix(vec3(-.120, .665, .100), vec3(.098, .575, .115), left), mix(vec3(.026, .036, .05), vec3(.036, .050, .05), left) * k)); h = max(h, gap(p, mix(vec3(-.105, .445, .095), vec3(.130, .380, .080), left), mix(vec3(.036, .046, .05), vec3(.020, .030, .05) * max(0., k - .3) * 1.4, left) * k));
       h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
       h = max(h, p.y - .790);      // the shorts take over from here

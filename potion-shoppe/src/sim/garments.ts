@@ -30,7 +30,7 @@ export const toeStrain = (side: 'L' | 'R', s: Shape) => s.scale * s.feet * s[`le
 /** Size of the body under a garment, relative to the size it was sewn for. The outfit takes itself in when she shrinks, but does not let itself out. */
 export function strainOn(g: GarmentId, s: Shape): number {
   // Each number follows how much that part of her really gains: a full balloon is three times as wide, muscle goes to the arms and legs first.
-  const fat = Math.max(0, s.heft), round = s.inflate + .8 * s.plump, m = s.muscle, back = Math.min(1, s.wings), wool = Math.max(0, s.fur - .5), torso = 1 + 1.9 * round + .42 * m + .36 * fat + 1.0 * wool + .24 * s.glassTop + .16 * back, half = (v: number) => 1 + (v - 1) * .5;
+  const fat = Math.max(0, s.heft), round = s.inflate + .8 * s.plump, m = s.muscle, back = Math.min(1, s.wings), wool = Math.max(0, s.fur - .5), torso = 1 + 1.9 * round + .42 * m + .36 * fat + 1.0 * wool + .24 * s.glassTop + .40 * back, half = (v: number) => 1 + (v - 1) * .5;
   switch (g) {
     case 'hat': return s.scale * s.head;
     case 'capelet': return s.scale * torso;

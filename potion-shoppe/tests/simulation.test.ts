@@ -247,6 +247,17 @@ describe('the sandbox', () => {
   });
 });
 
+describe('clothes answer every change of shape', () => {
+  const after = (id: string, bottles: number) => { const s = new Simulation(4); for (let i = 0; i < bottles; i++) { s.drink(id, 1); s.advance(9); } return s; }, hurt = (s: Simulation) => s.damaged();
+  it('two bottles of anything that reshapes her body damage something', () => { for (const id of ['01', '03', '05', '07', '09', '10', '11', '12', '13', '14', '15', '16', '19', '34', '51', '52', '54', '55', '56', '57']) expect(hurt(after(id, 2)).length, id).toBeGreaterThan(0); });
+  it('a full balloon bursts everything but the hat, and two bottles of muscle burst knit, skirt and boots', () => {
+    const round = after('19', 1).garments; for (const g of ['capelet', 'belt', 'turtleneck', 'skirt', 'tights', 'bootL', 'bootR'] as const) expect(round[g].broken, g).toBe(true); expect(round.hat.tear).toBe(0);
+    const once = after('14', 1).garments; expect(once.turtleneck.tear).toBeGreaterThan(.4); expect(once.turtleneck.broken).toBe(false); expect(once.bootL.tear).toBeGreaterThan(0); const twice = after('14', 2).garments; for (const g of ['turtleneck', 'skirt', 'tights', 'bootL'] as const) expect(twice[g].broken, g).toBe(true);
+  });
+  it('wings tear the back of her knit', () => { const g = after('34', 1).garments; expect(g.turtleneck.tear).toBeGreaterThan(.2); expect(g.turtleneck.broken).toBe(false); });
+  it('her feet never rise past her legs, however many bottles', () => { let last = 0; for (let n = 1; n <= 6; n++) { const s = after('10', n), up = s.height() - 1.6256; expect(up).toBeGreaterThan(last); last = up; } expect(last).toBeLessThan(1.6256); });
+});
+
 describe('leaving and coming back', () => {
   it('goes on exactly where it stopped, for every potion and brew', () => {
     for (const id of [...CATALOG.map((p) => p.id), 'nothing']) {
