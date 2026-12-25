@@ -268,12 +268,12 @@ fb_, fl_ = even(body, f_bra(body.v, body.w), 2), even(body, f_shorts(body.v, bod
 bra = body.copy(); bra = bra.clip(np.minimum(bra.v[:, 1] - 1.05, .5 - arm_w(bra.w))); bra = halve(halve(bra)); bra = bra.clip(even(bra, f_bra(bra.v, bra.w), 6))
 # bridge the bust so the fabric reads as one modest, fitted panel
 front = smooth(.0, .05, bra.v[:, 2]) * (1 - smooth(.06, .095, np.abs(bra.v[:, 0]))) * smooth(1.115, 1.15, bra.v[:, 1]) * (1 - smooth(1.25, 1.285, bra.v[:, 1]))
-bra.relax(22, .5, front); bra.normals(); bra = offset(bra, .0045); low_ = bra.v[:, 1] < 1.123; bra.v[low_, 1] = 1.117; bra.normals()
+bra.relax(22, .5, front); bra.normals(); bra = offset(bra, .0045); low_ = bra.v[:, 1] < 1.123; bra.v[low_, 1] = 1.117; bra.normals(); bra.soft_normals(16)      # cut edges have noisy normals, which would show as a ragged hem once she swells
 out['bra'] = (bra, 'indigo')
 
 sh_ = body.copy(); sh_ = sh_.clip(np.minimum(np.minimum(1.03 - sh_.v[:, 1], sh_.v[:, 1] - .635), .4 - arm_w(sh_.w))); sh_ = halve(sh_); sh_ = sh_.clip(f_shorts(sh_.v, sh_.w)); sh_.normals()
 # Close-fitting, with a slightly raised band at the waist and each hem.
-sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.687, .691, sh_.v[:, 1]))).normals()
+sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.687, .691, sh_.v[:, 1]))).normals(); sh_.soft_normals(16)
 out['shorts'] = (sh_, 'indigo')
 # A fuller version that only sets how much room the skirt and belt leave around the hips.
 bl = body.copy(); bl = bl.clip(f_shorts(bl.v, bl.w, 1.030, .660)); bl.normals()

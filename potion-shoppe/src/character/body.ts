@@ -114,7 +114,7 @@ export class BodyShape {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
       if (!whole && mesh !== 'hair') {
-        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .74, .95)) * (1 - sm(y, 1.335, 1.395));
+        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = mesh !== 'bra' && x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .74, .95)) * (1 - sm(y, 1.335, 1.395));
         let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .44) ball = -Math.max(f, 1e-3);
       }
       out.set([w, layer, ball], i * 3);

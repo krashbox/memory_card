@@ -93,6 +93,7 @@ export class Tessa {
   private look: OutfitId = 'witch';
   private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
   /** How far hair is drawn in front of the cape it lies on, in world metres. */ readonly nearer = { value: .024 };
+  /** The same for the crop top and shorts once nothing covers them, so that skin swelling beneath never shows through along an edge. */ readonly under: Record<string, { value: number }> = { bra: { value: 0 }, shorts: { value: 0 } };
   /** Where her arms are, filled in by the cloth. */ readonly arms: Record<string, THREE.IUniform> = {};
   private pressed = { value: 1 }; /** Feet inside boots, so a stocking never pokes out of one. */ private shod = { value: new THREE.Vector2(1, 1) };
   private tuck = { torso: { value: 0 }, legs: { value: 0 } };
@@ -137,7 +138,7 @@ export class Tessa {
       this.group.add(mesh); this.meshes[name] = mesh;
       if (name === 'face') { const head = skeleton.bones.find((b) => b.name === 'head')!; mesh.onBeforeRender = () => head.matrixWorld.extractBasis(this.headX.value, scratch, this.headZ.value); }
       if (ink) {
-        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : undefined, arms: name === 'hair' ? this.arms : undefined }, name === 'skin_hands' ? .15 : 1));
+        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : this.under[name], arms: name === 'hair' ? this.arms : undefined }, name === 'skin_hands' ? .15 : 1));
         o.bind(skeleton, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false;
         this.group.add(o); this.outlines[name] = o;
       }
@@ -220,7 +221,7 @@ export class Tessa {
         mat: T({ color: '#3b363f', shade: [.62, .60, .68], vertexColors: true, post: 'if (vToonUv.y < 9.) { vec3 bn = normalize(vToonN); float hl = smoothstep(.952, .962, dot(bn, normalize(vec3(.36, .52, .74)))) * (1. - smoothstep(.950, .962, dot(bn, normalize(vec3(.50, .40, .77))))) * smoothstep(.030, .046, vRest.y), hs = smoothstep(.90, .93, dot(bn, normalize(vec3(.52, .02, .85)))) * smoothstep(.085, .10, vRest.y) * .45; outgoingLight += max(hl, hs) * vec3(.115, .108, .135); }' }),
         ink: '#0d0b10',
       }),
-      indigo: () => ({ mat: T({ color: '#3f3568', uniforms: { uRound: this.body.uniforms.uBallA }, fragment: `{ float ly = ${mesh === 'bra' ? 'abs(vRest.y - 1.1285)' : 'min(abs(vRest.y - .9790), abs(vRest.y - .6860))'}, lw = max(fwidth(vRest.y), 1e-5); diffuseColor.rgb *= 1. - .34 * (1. - smoothstep(.7, 1.5, ly / lw));      // stitched hems
+      indigo: () => ({ mat: T({ color: '#3f3568', nearer: this.under[mesh], uniforms: { uRound: this.body.uniforms.uBallA }, fragment: `{ float ly = ${mesh === 'bra' ? 'abs(vRest.y - 1.1285)' : 'min(abs(vRest.y - .9790), abs(vRest.y - .6860))'}, lw = max(fwidth(vRest.y), 1e-5); diffuseColor.rgb *= 1. - .34 * (1. - smoothstep(.7, 1.5, ly / lw));      // stitched hems
           ${mesh === 'bra' ? 'if (uRound.x > .02 && vRest.z > -.03) { vec2 cd = vec2(.134 - abs(vRest.x), 1.205 - vRest.y); float cr = length(cd), ca = atan(cd.y, cd.x) * 2.3 + (vRest.x < 0. ? .35 : .1), cs = abs(fract(ca) - .5), cn = fract(sin(floor(ca) * 7.3 + 2.) * 91.7); diffuseColor.rgb *= 1. - .22 * uRound.x * (1. - smoothstep(-.02, .02, cs - .17 * (1. - cr / (.05 + .05 * cn)))); }' : ''} }` }), ink: '#17122c' }),
       fur: () => ({ mat: T({ color: '#ffffff', vertexColors: true, shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' }),
       earinner: () => ({ mat: T({ color: '#f3a9a0' }) }),
