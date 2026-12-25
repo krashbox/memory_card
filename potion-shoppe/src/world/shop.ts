@@ -180,7 +180,9 @@ export class Shop {
       this.flap(inner, new THREE.Vector3(s * OPEN_X, yAt(OPEN_X), zc), s, 'roof');
     }
     const gable = new THREE.Shape(); gable.moveTo(-HALF_W, y0); gable.lineTo(HALF_W, y0); gable.lineTo(0, peak - .1); gable.closePath();
-    const g = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshBasicMaterial({ color: '#b98556', side: THREE.DoubleSide })); g.position.z = WALL_Z; this.back.group.add(g); const g2 = g.clone(); g2.position.z = FRONT_Z; this.front.group.add(g2);
+    const g = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshBasicMaterial({ color: '#e6bb8b', side: THREE.DoubleSide })); g.position.z = WALL_Z; this.back.group.add(g);
+    { const c = new Carpenter(true), H = peak - .1 - y0, bar = (x0: number, y1: number, x1: number, y2: number, w: number) => c.add(new THREE.BoxGeometry(Math.hypot(x1 - x0, y2 - y1), w, .12), TONE.beam, new THREE.Matrix4().makeRotationZ(Math.atan2(y2 - y1, x1 - x0)).setPosition((x0 + x1) / 2, (y1 + y2) / 2, WALL_Z)); for (const s of [-1, 1]) { bar(0, y0 + H - .10, s * HALF_W, y0 - .06, .20); bar(s * HALF_W * .5, y0, s * HALF_W * .18, y0 + H * .74, .16); } c.board(0, y0 + H / 2, WALL_Z, .20, H, .14, TONE.beam, 'y'); this.back.group.add(c.build(this.wood, this.ink)); }
+    const g2 = g.clone(); g2.position.z = FRONT_Z; this.front.group.add(g2);
   }
 
   private door() {

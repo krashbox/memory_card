@@ -78,7 +78,7 @@ const SMOOTH = new Set(['round', 'flask', 'gourd', 'cone', 'pumpkin', 'crescent'
 const CUT = new LineMaterial({ color: '#ffffff', linewidth: 1.3, transparent: true, opacity: .62, depthWrite: false });
 /** An even white line around the silhouette, however near or far the bottle is. */
 const RIM = new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, uniforms: { uResolution: toonGlobals.uResolution },
-  vertexShader: `uniform vec2 uResolution; void main(){ vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); vec2 n = (projectionMatrix * vec4(normalMatrix * normal, 0.)).xy; n /= max(length(n), 1e-5); p.xy += n * max(1.2, uResolution.y / 640.) * 2. / uResolution * p.w; gl_Position = p; }`,
+  vertexShader: `uniform vec2 uResolution; void main(){ vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); vec2 n = (projectionMatrix * vec4(normalMatrix * normal, 0.)).xy; n /= max(length(n), 1e-5); p.xy += n * min(max(1.2, uResolution.y / 640.), uResolution.y * projectionMatrix[1][1] / p.w * .0022) * 2. / uResolution * p.w; gl_Position = p; }`,
   fragmentShader: 'void main(){ gl_FragColor = vec4(1., .995, .97, .92); }' });
 
 export class Bottle {

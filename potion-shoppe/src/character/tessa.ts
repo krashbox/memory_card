@@ -30,7 +30,7 @@ const COSTUMES: Record<'gothic' | 'summer', Record<string, [string, string?]>> =
 const LIFT = 'outgoingLight *= 1. + .15 * smoothstep(.80, .84, dot(normalize(vToonN), normalize(vec3(.42, .58, .70)))) * litK;';
 /** A worn hat presses the hair flat, so none of it stands through the crown. Same place and turn as in tools/build_tessa.py. */
 const PRESS = `if (uHat > 0.) { mat3 ht = mat3(.98877, -.146, -.03188, .14944, .96601, .21095, 0., -.21335, .97698); vec3 hp = (transformed - vec3(0., 1.563, .02)) * transpose(ht); float up = smoothstep(-.030, .004, hp.y), hk = length(hp.xz / vec2(.0985, .1095)), hm = .93 * mix(1., .52, clamp(hp.y / .170, 0., 1.)); if (hk > hm) hp.xz *= mix(1., (hm - .02 * smoothstep(1.35, 1., hk)) / hk, up * uHat); transformed = vec3(0., 1.563, .02) + hp * ht; }`;
-const TUCK = 'transformed -= normal * uTuck;', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
+const TUCK = 'transformed -= normal * uTuck * (uShort > .5 && abs(position.x) > .15 ? smoothstep(.350, .325, dot(vec2(abs(position.x), position.y) - vec2(.135, 1.284), vec2(1.660, -1.817))) * 1.7 : 1.);', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
 const SEAMS = 'if (uGloss > 0.) { float sm = min(abs(vRest.x), abs(abs(vRest.x) - .105 - .02 * vRest.y)), sw = .0011 + fwidth(vRest.x) * .5, st = step(.35, fract(vRest.y * 70.)); diffuseColor.rgb *= 1. - .38 * uGloss * st * (1. - smoothstep(sw, sw * 2., sm)); }';
 /** Lines between the stomach muscles. */
 const ABS = 'if (uAbs.x > 0. && vRest.z > .03 && vRest.y > .95 && vRest.y < 1.17) { float ax = abs(vRest.x), aw = .0016, row = min(min(abs(vRest.y - 1.120 - ax * .25), abs(vRest.y - 1.072 - ax * .12)), abs(vRest.y - 1.022)), l = max(1. - smoothstep(aw, aw * 2., ax), (1. - smoothstep(aw, aw * 2., row)) * step(ax, .046)); l = max(l, (1. - smoothstep(aw, aw * 2.4, abs(ax - .052 - (vRest.y - 1.05) * .12)))); diffuseColor.rgb *= 1. - .30 * min(uAbs.x, 1.) * l; }';
@@ -55,9 +55,11 @@ let bytes: Promise<ArrayBuffer> | null = null;
 /** Meshes that hang and swing. */
 const HANGING = ['capelet', 'skirt', 'skirt_lining', 'skirt_long', 'skirt_long_lining'];
 
+const scratch = new THREE.Vector3();
 export class Tessa {
   readonly group = new THREE.Group();
   readonly face = new FacePainter();
+  /** The head's own directions, so drawn face shadows follow the light. */ readonly headX = { value: new THREE.Vector3(1, 0, 0) }; readonly headZ = { value: new THREE.Vector3(0, 0, 1) };
   readonly meshes: Record<string, THREE.SkinnedMesh> = {};
   readonly outlines: Record<string, THREE.SkinnedMesh> = {};
   readonly hairColor = { value: new THREE.Color('#3444ac') };
@@ -118,6 +120,7 @@ export class Tessa {
       mesh.name = name; mesh.bind(skeleton, new THREE.Matrix4()); mesh.bindMode = 'detached';
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = !['face', 'ears', 'hair', 'earrings'].includes(name);
       this.group.add(mesh); this.meshes[name] = mesh;
+      if (name === 'face') { const head = skeleton.bones.find((b) => b.name === 'head')!; mesh.onBeforeRender = () => head.matrixWorld.extractBasis(this.headX.value, scratch, this.headZ.value); }
       if (ink) {
         const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : undefined }));
         o.bind(skeleton, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false;
@@ -134,20 +137,32 @@ export class Tessa {
     const tint = (this.tint[mesh] = { alt: { value: new THREE.Color() }, altBack: { value: new THREE.Color() } }), fabric = g && FABRICS[FABRIC_OF[mesh]];
     const shineUniforms: Record<string, THREE.IUniform> = { uGlow: this.glow, uGel: this.form.gel, uCrystal: this.form.crystal, uStone: this.form.stone, uAlt: tint.alt, uAltBack: tint.altBack, uAltMix: this.outfitMix, uGloss: this.gloss, uAbs: this.body.uniforms.uBuild, uGothic: this.gothic };
     const clothUniforms: Record<string, THREE.IUniform> = g ? { uTear: this.cloth[g].tear, uTaut: this.cloth[g].taut, uShort: this.short, uPuff: this.puff, uToes: this.toes, uShod: this.shod } : {}, cloth0 = fabric ? { fabric, uniforms: clothUniforms } : undefined;
-    const tucked = mesh === 'skin_torso' ? this.tuck.torso : mesh === 'skin_legs' ? this.tuck.legs : null, cloth = tucked ? { fabric: { hole: 'float h = -1.;', displace: mesh === 'skin_legs' ? TUCK_LEGS : TUCK }, uniforms: { uTuck: tucked, uToes: this.toes, uTear: { value: 0 } } } : mesh === 'hair' ? { fabric: { hole: 'float h = -1.;', displace: PRESS }, uniforms: { uHat: this.pressed, uTear: { value: 0 } } } : cloth0;
+    const tucked = mesh === 'skin_torso' ? this.tuck.torso : mesh === 'skin_legs' ? this.tuck.legs : null, cloth = tucked ? { fabric: { hole: 'float h = -1.;', displace: mesh === 'skin_legs' ? TUCK_LEGS : TUCK }, uniforms: { uTuck: tucked, uToes: this.toes, uShort: this.short, uTear: { value: 0 } } } : mesh === 'hair' ? { fabric: { hole: 'float h = -1.;', displace: PRESS }, uniforms: { uHat: this.pressed, uTear: { value: 0 } } } : cloth0;
     const rim = 'outgoingLight += uGlow * vec3(.62,.72,.95) * (.09 + pow(1. - abs(dot(normalize(vToonN), normalize(vToonV))), 2.) * .9);';
     const gloss = 'if (uGloss > 0.) { vec3 bn = normalize(vToonN); float hi = smoothstep(.976, .984, dot(bn, normalize(vec3(-.42, .60, .68)))) + .7 * smoothstep(.992, .996, dot(bn, normalize(vec3(-.62, .34, .70)))); outgoingLight += uGloss * hi * (vec3(.09) + diffuseColor.rgb * .28); }';
     const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
     const pat = (this.pattern[mesh] = { kind: { value: 0 }, color: { value: new THREE.Color() }, count: { value: 1 } }), patUniforms: Record<string, THREE.IUniform> = fabric ? { uPat: pat.kind, uPatA: pat.color, uPatN: pat.count, uTrimW: this.trim.width, uTrimC: this.trim.color } : {};
     const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, ' + (mesh === 'turtleneck' ? 'vToonUv.x / .7226' : 'around(vRest)') + ');' : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
-    const T = (o: ToonOptions) => toonMaterial({ ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : o.displace, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
+    const T = (o: ToonOptions) => toonMaterial({ ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : o.displace, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';
     const all: Record<string, () => { mat: THREE.Material; ink?: string; inkScale?: number }> = {
-      skin: () => ({ mat: T({ color: SKIN, shade: [1.16, 1.0, .92], bias: mesh === 'ears' ? .55 : 0 }), ink: '#7a3d33', inkScale: .85 }),
+      skin: () => ({ mat: T({ color: mesh === 'ears' ? '#f3bd9f' : SKIN, shade: [1.16, 1.0, .92], bias: mesh === 'ears' ? .55 : 0,
+        // the jaw always throws a drawn shadow down the neck, deeper on the side away from the window
+        post: mesh === 'skin_neck' ? 'float nj = vRest.y - (1.391 + .16 * vRest.x + 2.6 * vRest.x * vRest.x), nl = clamp(reflectedLight.directDiffuse.g / max(diffuseColor.g * .30, 1e-3), 0., 1.); outgoingLight *= mix(vec3(1.), vec3(.905, .800, .752), clamp(.5 + nj / max(fwidth(nj), 1e-5), 0., 1.) * nl);' : undefined }), ink: '#7a3d33', inkScale: .85 }),
       face: () => ({
-        mat: T({ color: SKIN, shade: [1.16, 1.0, .92], bias: .55, uniforms: { uFace: { value: this.face.texture } }, fragment: 'vec4 fp = texture2D(uFace, vToonUv); if (vToonUv.y > 0.) diffuseColor.rgb = fp.rgb;' }),
+        // The face is never shaded by its own bumps: its shadows are drawn shapes that follow the light.
+        mat: T({ color: SKIN, flat: true, vertexColors: true, uniforms: { uFace: { value: this.face.texture }, uHeadX: this.headX, uHeadZ: this.headZ, uHat: this.pressed },
+          fragment: 'vec4 fp = texture2D(uFace, vToonUv); diffuseColor.rgb = vToonUv.y > 0. ? fp.rgb : diffuse;',
+          post: `{ float fk = 0.;
+            #if NUM_DIR_LIGHTS > 0
+            vec3 fl = directionalLights[0].direction; float fx = dot(fl, normalize((viewMatrix * vec4(uHeadX, 0.)).xyz)), fz = dot(fl, normalize((viewMatrix * vec4(uHeadZ, 0.)).xyz)), fa = degrees(atan(fx, fz));
+            float ft = (fa - vColor.g * 180.) / 180.; fk = clamp(.5 + ft / max(fwidth(ft), 1e-4), 0., 1.);
+            #endif
+            float fh = vColor.r - .5; fk = max(fk, clamp(.5 + fh / max(fwidth(fh), 1e-4), 0., 1.));
+            float fb = vRest.y - 1.4100 - .142 + 5.5 * vRest.x * vRest.x; fk = max(fk, uHat * clamp(.5 + fb / max(fwidth(fb), 1e-5), 0., 1.));
+            outgoingLight *= mix(vec3(1.), vec3(.905, .800, .752), fk); }` }),
         ink: '#7a3d33', inkScale: .85,
       }),
       hair: () => ({
@@ -172,7 +187,7 @@ export class Tessa {
       lining: () => ({ mat: T({ color: '#241d2b', side: THREE.DoubleSide }) }),
       ribbon: () => ({ mat: T({ color: '#3148c6', shade: [.74, .74, .84], post: LIFT }), ink: '#121a52' }),
       knit: () => ({
-        mat: T({ color: '#2f2b34', fragment: 'float ru = (arm(vRest).y < .075 && abs(vRest.x) > .10 ? vToonUv.x : atan(vRest.x, vRest.z - .01) * .115) * 165., rib = abs(fract(ru) - .5)*2.; float aa = clamp(min(fwidth(vToonUv.x), .02)*165.*1.2,0.,1.); diffuseColor.rgb *= mix(mix(.62,1.12, smoothstep(.12,.5,rib)), .95, aa);' }),
+        mat: T({ color: '#2f2b34', fragment: 'vec2 rs = vec2(abs(vRest.x), vRest.y) - vec2(.135, 1.284); float rt = dot(rs, vec2(1.660, -1.817)), ru = (vToonUv.y < .5 || abs(vRest.x) < .150 + .55 * max(0., 1.23 - vRest.y) ? atan(vRest.x, vRest.z - .01) * .115 : arm(vRest).y < .085 ? atan(dot(rs, vec2(.738, .674)), vRest.z - .020 - .26 * max(0., rt - .52)) * .042 : atan(vRest.x, vRest.z - .01) * .115) * 165., rib = abs(fract(ru) - .5)*2.; float aa = clamp(min(fwidth(vToonUv.x), .02)*165.*1.2,0.,1.); diffuseColor.rgb *= mix(mix(.62,1.12, smoothstep(.12,.5,rib)), .95, aa);' }),
         ink: '#0d0b11',
       }),
       tights: () => ({ mat: T({ color: '#8d6860', fragment: 'if (uGothic * uAltMix > 0.) diffuseColor.rgb *= mix(1., mix(.32, 1.5, smoothstep(.48, .52, tri(vRest.y * 9.))), uAltMix);', post: `${fresnel} outgoingLight *= mix(1.06, .56, smoothstep(.25,.95,fres));` }), ink: '#2f1d20', inkScale: .85 }),

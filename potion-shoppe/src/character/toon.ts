@@ -26,6 +26,8 @@ export interface ToonOptions {
   uniforms?: Record<string, THREE.IUniform>;
   /** Multiplier applied to the shadowed tone, for warm skin or cool cloth shadows. */
   shade?: [number, number, number];
+  /** Takes no computed light or shadow: `post` draws it. */
+  flat?: boolean;
   /** Shifts the light/shadow boundary. */
   bias?: number;
   /** Damage recipe for clothing. `uTear` and `uTaut` must be among the uniforms. */
@@ -62,6 +64,9 @@ const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position;
 /** Shadows cast by one part on another keep a clean, drawn edge, however softly they fall on the room. */
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap([^;]*?)vDirectionalShadowCoord\[ i \] \)/, 'smoothstep(.36, .64, getShadow( directionalShadowMap$1vDirectionalShadowCoord[ i ] ))').replace('directionalLightShadow.shadowRadius', 'min(directionalLightShadow.shadowRadius, 1.6)');
 
+/** Smooths cut-out edges by coverage, while the picture itself stays opaque. Otherwise the page shows through as a pale rim. */
+export function softEdges<M extends THREE.Material>(m: M): M { m.alphaToCoverage = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; return m; }
+
 export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({
     color: o.color, side: o.side ?? THREE.FrontSide, vertexColors: o.vertexColors ?? false,
@@ -89,20 +94,20 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <gradientmap_pars_fragment>', `
         vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
           float d = dot( normal, lightDirection ) + uBias;
-          return vec3( smoothstep( -0.015, 0.035, d ) );
+          return vec3( ${o.flat ? '1.' : 'smoothstep( -0.015, 0.035, d )'} );
         }`)
       .replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
-        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(143., 231., 97.)), loose = ${(o.fabric.fray ?? 0).toFixed(4)} * step(.80, fract(fy)) * (.35 + .65 * fract(sin(floor(fy) * 12.9) * 43.7)); float cover = clamp(.5 - (th - loose) / max(fwidth(th), 1e-5), 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= 1.35; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
+        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(143., 231., 97.)), loose = ${(o.fabric.fray ?? 0).toFixed(4)} * min(1., uTear * 30.) * step(.80, fract(fy)) * (.35 + .65 * fract(sin(floor(fy) * 12.9) * 43.7)); float cover = clamp(.5 - (th - loose) / max(fwidth(th), 1e-5), 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= 1.35; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
         ${o.fabric?.crease ? `if (uTaut > 0.) { vec2 cq = vec2(abs(vRest.x) - ${o.fabric.crease[0].toFixed(3)}, vRest.y - ${o.fabric.crease[1].toFixed(3)}); float cl = sin(cq.y * 210. + cq.x * 120. + sin(vRest.x * 60. + vRest.z * 50.) * 1.3); diffuseColor.rgb *= 1. - .42 * uTaut * smoothstep(.62, .80, cl) * exp(-dot(cq, cq) / ${(o.fabric.crease[2] ** 2 * 1.6).toFixed(5)}); }` : ''}`)
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
-  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, !!o.drop, !!o.cage, !!o.nearer, o.lib?.length, Object.keys(o.uniforms ?? {})]);
+  const key = JSON.stringify([o.shade, o.flat, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, !!o.drop, !!o.cage, !!o.nearer, o.lib?.length, Object.keys(o.uniforms ?? {})]);
   m.customProgramCacheKey = () => key;
-  if (o.fabric) m.alphaToCoverage = true;      // smooth edges on tears
+  if (o.fabric) softEdges(m);
   m.userData.outline = o.outline; m.userData.back = back;
   return m;
 }

@@ -135,6 +135,10 @@ export class Animator {
       // Too round to fold her arms: they stick out and paddle.
       const stuck = Math.max(THREE.MathUtils.smoothstep(shape.inflate, .22, .60), Math.min(1, plump * 1.2)) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
       if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
+      // Arms longer than she is tall: the elbows rest out to the sides and the forearms lie along the floor.
+      { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], B = by['forearm' + S], U = A.P.distanceTo(B.P), F = B.P.distanceTo(by['hand' + S].P), h = A.P.y, r = .035 + .03 * handSize(shape.hands) * limb[`arm${S}`] - lift, long = (U + F) / Math.max(h, .1), w = THREE.MathUtils.smoothstep(long, .95, 1.5) * (1 - stuck) * (1 - ball.blend) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
+        if (w > 0) { const c = Math.min(lerp(.92, .42, THREE.MathUtils.smoothstep(long, 1.1, 3)), (h - r) / U), n = Math.sqrt(1 - c * c), E = V(o * n * .98, -c, -n * .18).multiplyScalar(U).add(A.P), drop = Math.min(F, Math.max(0, E.y - r)), run = Math.sqrt(F * F - drop * drop), to = V(-o * .94, 0, .34).normalize(), P = E.clone().addScaledVector(to, run).add(V(0, -drop, 0));
+          g.p.lerp(P, w); g.pole.lerp(E.sub(A.P.clone().add(P).multiplyScalar(.5)).normalize(), w); g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
@@ -151,9 +155,9 @@ export class Animator {
     // -------------------------------------------------- hair, hat, tail: secondary motion
     rig.solve();
     this.lastHead.copy(by.head.P);
-    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift), piled = Math.max(0, shape.hair / growHair - 1) * .22;
+    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift), piled = Math.max(0, shape.hair / growHair - 1) * .22, short = clamp((by.hairB1.P.y + lift) * .92 / (.62 * shape.head), .12, 1);      // a giant head does not drag its hair along the floor
     for (const nm of ['hairB', 'hairL', 'hairR']) for (let k = 1; k <= 4; k++) {
-      const j = by[nm + k]; j.length = k < 3 ? 1 : growHair; j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07 + piled;   // only the free-hanging part lengthens, then it thickens
+      const j = by[nm + k]; j.length = (k < 3 ? 1 : growHair) * (k > 1 ? short : 1); j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07 + piled;   // only the free-hanging part lengthens, then it thickens
       const w = (k - 1) * still, ph = nm === 'hairB' ? 0 : nm === 'hairL' ? 1.4 : 2.7;
       const over = k === 2 && nm !== 'hairB' ? this.capeLift[nm === 'hairL' ? 'L' : 'R'] * .42 : 0;       // front locks ride over a lifted capelet
       E(j, -over + Math.sin(t * 1.1 + ph - k * .5) * .010 * w, 0, Math.sin(t * .9 + ph - k * .6) * .013 * w);
@@ -166,7 +170,7 @@ export class Animator {
   }
 
   /** Room overhead squashes the hat instead of letting it pass through a sound beam. `room` is in character units. */
-  fitHat(room: number) { const h = this.tessa.rig.by.hat; h.length = clamp((room - h.P.y - .02) / .235, .55, 1); }
+  fitHat(room: number) { const h = this.tessa.rig.by.hat; h.length = clamp((room - h.P.y - .02) / .30, .50, 1); }
 
   private hairStretch(shape: Shape, lift: number) {
     const top = 1.26 + this.tessa.rig.hipShift.y, floorAt = (top - .03 + lift) / .28;     // hair stops at the floor
