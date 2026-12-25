@@ -84,6 +84,12 @@ const DRAWN = `
   #endif`;
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap/, 'drawnShadow( directionalShadowMap');
 
+/** The same clean shadow for a floor or wall. */
+export function drawnReceiver<M extends THREE.Material>(m: M): M {
+  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + DRAWN).replace('#include <shadowmask_pars_fragment>', THREE.ShaderChunk.shadowmask_pars_fragment.replace('getShadow( directionalShadowMap', 'drawnShadow( directionalShadowMap')); };
+  m.customProgramCacheKey = () => 'drawn-receiver'; return m;
+}
+
 /** Smooths cut-out edges by coverage, while the picture itself stays opaque. Otherwise the page shows through as a pale rim. */
 export function softEdges<M extends THREE.Material>(m: M): M { m.alphaToCoverage = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; return m; }
 
@@ -115,7 +121,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <gradientmap_pars_fragment>', `
         vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
           float d = dot( normal, lightDirection ) + uBias;
-          return vec3( ${o.flat ? '1.' : 'smoothstep( -0.015, 0.035, d )'} );
+          ${o.flat ? 'return vec3( 1. );' : 'float w = clamp( fwidth( d ) * .9, .003, .025 ); return vec3( smoothstep( .010 - w, .010 + w, d ) );'}
         }`)
       .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + DRAWN)
       .replace('#include <lights_fragment_begin>', LIGHTS)

@@ -40,6 +40,8 @@ async function start() {
   const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(214,226,255,.75)', 'rgba(170,196,255,0)'), transparent: true, depthWrite: false, opacity: 0 })); scene.add(aura);
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(255,255,255,1)', 'rgba(235,244,255,0)'), transparent: true, depthWrite: false, depthTest: false, opacity: 0 })); flash.renderOrder = 10; scene.add(flash);
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial('rgba(60,20,8,.62)', 'rgba(60,20,8,0)'), transparent: true, depthWrite: false })); contact.position.y = .006; contact.renderOrder = 1; scene.add(contact);
+  /** Where each foot meets the floor. */
+  const soles = (['L', 'R'] as const).map((S) => { const m = new THREE.Mesh(contact.geometry, new THREE.MeshBasicMaterial({ map: radial('rgba(36,10,6,.95)', 'rgba(36,10,6,0)'), transparent: true, depthWrite: false })); m.position.y = .007; m.renderOrder = 1; m.name = S; scene.add(m); return m; });
   const crack = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cracks(), transparent: true, depthWrite: false, opacity: 0 })); crack.position.y = .008; crack.renderOrder = 1; scene.add(crack);
   /** Double Trouble: a second Tessa who keeps the shape she had when she appeared and makes up her own mind. */
   let twin: { figure: Figure; shape: Shape; wardrobe: Wardrobe; dir: Direction; next: number; born: number } | null = null, spare: Figure | null = null, calling = false;
@@ -288,6 +290,7 @@ async function start() {
     shop.update(dt, sim.damage, solid3, calm());
     if (shop.ring.visible) { const p = calm() ? 1 : 1 + Math.sin(clock * 2.6) * .025; shop.ring.scale.setScalar(p); }
     const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (footSize(shape.feet) - 1) * .16) * S, 1, (.52 + (footSize(shape.feet) - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;
+    for (const m of soles) { const j = tessa.rig.by['foot' + m.name], q = footSize(shape.feet) * (m.name === 'L' ? shape.legL : shape.legR), at = tessa.group.localToWorld(new THREE.Vector3().copy(j.P)), way = new THREE.Vector3(0, 0, 1).applyQuaternion(j.R), up = Math.max(0, at.y - .075 * q * S) / S; m.position.x = at.x + way.x * .055 * q * S; m.position.z = at.z + way.z * .055 * q * S; m.rotation.y = Math.atan2(way.x, way.z); m.scale.set(.155 * q * S, 1, .36 * q * S); m.material.opacity = clamp(1 - up * 9, 0, 1) * solidity(shape) * (1 - turn) * (1 - animator.low); m.visible = m.material.opacity > .01; }
     const heavy = clamp((-shape.buoyancy - .2) * 1.3, 0, 1); crack.visible = heavy > .01 && turn < .5; crack.material.opacity = heavy; crack.scale.setScalar((.9 + heavy * .8 + Math.max(0, -shape.buoyancy - 1) * .25) * S);
     sun.target.position.set(0, .8 * S, 0); sun.position.set(2.3, 3.9, 3.5).multiplyScalar(S).add(sun.target.position); const sc = sun.shadow.camera, r = 1.9 * S; if (sc.right !== r) { sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = .1 * S; sc.far = 12 * S; sc.updateProjectionMatrix(); }
 

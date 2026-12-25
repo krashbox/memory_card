@@ -34,6 +34,7 @@ export class Cauldron {
     this.fire = sprite('#ff8a2a', .05, .75, .34); this.glow = sprite('#8dffc0', .68, 1.2, .9);
     const logs = toonMaterial({ color: '#7a4a2c', shade: [.72, .60, .62], post: '{ float a = atan(vRest.z, vRest.y); outgoingLight *= 1. - .22 * step(.55, fract(a * 2.2 + sin(vRest.x * 31. + a * 3.) * .35)); outgoingLight += vec3(.30, .10, .01) * smoothstep(.0, .035, vRest.y) * .35; }' }); for (const a of [-.5, .55]) for (const o of put(new THREE.CylinderGeometry(.034, .038, .50, 9).rotateZ(Math.PI / 2), logs, 0, .036, a * .12)) o.rotation.y = a;
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(1.15, .95).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial('rgba(60,20,8,.6)', 'rgba(60,20,8,0)'), transparent: true, depthWrite: false })); shade.position.y = .007; shade.renderOrder = 1; this.group.add(shade);
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + .5, foot = new THREE.Mesh(new THREE.PlaneGeometry(.17, .11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial('rgba(38,10,6,.95)', 'rgba(38,10,6,0)'), transparent: true, depthWrite: false })); foot.position.set(Math.sin(a) * .255 - .012, .008, Math.cos(a) * .255); foot.renderOrder = 1; this.group.add(foot); }
     this.hit = new THREE.Mesh(new THREE.BoxGeometry(.86, .82, .8).translate(0, .40, 0), new THREE.MeshBasicMaterial({ visible: false })); this.group.add(this.hit);
   }
   get busy() { return this.t >= 0; }

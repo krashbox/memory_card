@@ -8,6 +8,7 @@ import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import type { Body } from 'cannon-es';
 import { Countryside } from './countryside';
+import { drawnReceiver } from '../character/toon';
 import { Cauldron } from './cauldron';
 import { goldBall, moonChart, orb, radial, shingles } from './paint';
 import { Carpenter, makeFloor, makePlaster, makeTimber, roomGlobals, shadePlane, type Block } from './timber';
@@ -103,8 +104,8 @@ export class Shop {
     const back = shadePlane(new THREE.PlaneGeometry(HALF_W * 2, H, 120, 46).translate(0, H / 2, WALL_Z), [...still, ends[0], ends[2], ends[3]], [...stay, ends[0], ends[2], ends[3]]); this.back.group.add(new THREE.Mesh(back, makePlaster()));
     const oak = makeFloor(), boards = (a: number, b: number, rows: number, blocks: boolean) => { const near = [ends[1], ends[2], ends[3]]; return new THREE.Mesh(shadePlane(new THREE.PlaneGeometry(HALF_W * 2, b - a, blocks ? 110 : 1, rows).rotateX(-Math.PI / 2).translate(0, 0, (a + b) / 2), blocks ? [...near, ...this.rackBlocks] : [], blocks ? near : []), oak); };
     this.inside.add(boards(WALL_Z, FRONT_Z, 60, true)); this.apron.group.add(boards(FRONT_Z, APRON_Z, 1, false));
-    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.inside.add(receiver); this.cast = receiver.material as THREE.ShadowMaterial;
-    const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
+    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), drawnReceiver(new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 }))); receiver.receiveShadow = true; receiver.renderOrder = .5; this.inside.add(receiver); this.cast = receiver.material as THREE.ShadowMaterial;
+    const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), drawnReceiver(new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 }))); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
     const c = new Carpenter(true);
     const L = DOOR_X - .535, R = DOOR_X + .535; // baseboard, interrupted by the door
     c.board((L - HALF_W) / 2, .075, WALL_Z + .02, HALF_W + L, .15, .04, TONE.trim).board((HALF_W + R) / 2, .075, WALL_Z + .02, HALF_W - R, .15, .04, TONE.trim);
@@ -117,7 +118,7 @@ export class Shop {
   }
   private cast!: THREE.ShadowMaterial;
   /** Indoors the light is soft, so her shadow is too; once the roof is off, the sky casts a firm one. */
-  shadow(firm: number) { this.cast.opacity = .10 + .24 * firm; }
+  shadow(firm: number) { this.cast.opacity = .24 + .12 * firm; }
 
   /** The two side walls and the shop front. The front only exists while the camera is inside or behind the shop. */
   private walls() {
