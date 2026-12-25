@@ -18,7 +18,7 @@ export class Tessa {
   readonly face = new FacePainter();
   readonly meshes: Record<string, THREE.SkinnedMesh> = {};
   readonly outlines: Record<string, THREE.SkinnedMesh> = {};
-  readonly hairColor = { value: new THREE.Color('#3a4ed2') };
+  readonly hairColor = { value: new THREE.Color('#3444ac') };
   readonly glow = { value: 0 };
   readonly worn: Record<GarmentId, boolean> = { hat: true, capelet: true, turtleneck: true, belt: true, skirt: true, tights: true, bootL: true, bootR: true };
   rig!: Rig;
@@ -63,6 +63,7 @@ export class Tessa {
     const rim = 'outgoingLight += uGlow * vec3(.62,.72,.95) * (.09 + pow(1. - abs(dot(normalize(vToonN), normalize(vToonV))), 2.) * .9);';
     const T = (o: Parameters<typeof toonMaterial>[0]) => toonMaterial({ ...o, uniforms: { ...o.uniforms, ...shineUniforms }, post: (o.post ?? '') + rim });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
+    const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     return {
       skin: { mat: T({ color: SKIN, shade: [1.16, 1.0, .92] }), ink: '#7a3d33', inkScale: .85 },
       face: {
@@ -71,17 +72,23 @@ export class Tessa {
       },
       hair: {
         mat: T({
-          color: '#ffffff', shade: [.78, .80, .92], vertexColors: true, uniforms: { uHair: this.hairColor },
-          fragment: 'diffuseColor.rgb *= uHair;',
-          post: `${fresnel}
-            float band = smoothstep(.42,.5, sin(vToonUv.y*9. + 1.1)) ;
-            vec3 vn = normalize(vToonN);
-            float sheen = smoothstep(.80,.86, vn.y*.45 + vn.z*.86) * band;
-            outgoingLight += sheen * mix(uHair, vec3(.55,.68,1.), .55) * .34;`,
-        }), ink: '#141a52',
+          color: '#ffffff', shade: [.60, .60, .74], vertexColors: true, uniforms: { uHair: this.hairColor },
+          // uv.x is the position across a lock (-1..1) plus 4 x lock number; uv.y runs root to tip.
+          fragment: `float hid = floor((vToonUv.x + 2.) * .25), hx = vToonUv.x - 4. * hid, hr = fract(sin(hid * 12.99) * 437.5);
+            diffuseColor.rgb *= uHair;
+            float taper = smoothstep(0., .18, vToonUv.y) * (1. - smoothstep(.80, 1., vToonUv.y));
+            float s1 = abs(hx - (hr - .5) * 1.0 - sin(vToonUv.y * 5. + hr * 6.) * .10), s2 = abs(hx + .42 - hr * .3), hw = max(fwidth(hx), .001);
+            float line = (1. - smoothstep(.02 + .035 * taper, .02 + .035 * taper + hw, s1)) * taper + (1. - smoothstep(.015, .015 + hw, s2)) * smoothstep(.35, .6, vToonUv.y) * (1. - smoothstep(.7, .95, vToonUv.y));
+            diffuseColor.rgb *= 1. - .42 * clamp(line, 0., 1.) * (1. - smoothstep(.10, .5, hw));`,
+          post: `vec3 vn = normalize(vToonN);
+            float strand = sin(hx * 5. + hr * 20.) * .060 + sin(hx * 11. + hr * 9.) * .025;
+            float ring = 1. - smoothstep(.035, .055, abs(vn.y * .62 + vn.z * .30 + strand - .56 - hr * .05));
+            ring *= 1. - smoothstep(.30, .38, vToonUv.y) * (1. - smoothstep(.56, .66, vToonUv.y));
+            outgoingLight += ring * mix(uHair, vec3(.45, .60, 1.), .5) * .26 * litK;`,
+        }), ink: '#0f1440',
       },
-      cloth: { mat: T({ color: '#62556d', side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' },
-      capelet: { mat: T({ color: '#62556d', side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' },
+      cloth: { mat: T({ color: '#62556d', fragment: fold, side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' },
+      capelet: { mat: T({ color: '#62556d', fragment: `if (gl_FrontFacing) { ${fold} }`, side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' },
       lining: { mat: T({ color: '#241d2b', side: THREE.DoubleSide }) },
       ribbon: { mat: T({ color: '#2743c8' }), ink: '#121a52' },
       knit: {
@@ -91,10 +98,11 @@ export class Tessa {
       tights: { mat: T({ color: '#8d6860', post: `${fresnel} outgoingLight *= mix(1.06, .56, smoothstep(.25,.95,fres));` }), ink: '#2f1d20', inkScale: .85 },
       leather: { mat: T({ color: '#38313d' }), ink: '#100d14' },
       boot: {
-        mat: T({ color: '#3b363f', vertexColors: true, post: 'vec3 bn = normalize(vToonN); float hl = smoothstep(.90,.93, dot(bn, normalize(vec3(.35,.55,.75)))); outgoingLight += hl*vec3(.20,.19,.23);' }),
+        mat: T({ color: '#3b363f', vertexColors: true, post: 'vec3 bn = normalize(vToonN); float hl = smoothstep(.955,.970, dot(bn, normalize(vec3(.35,.62,.70)))); outgoingLight += hl*vec3(.16,.15,.19);' }),
         ink: '#0d0b10',
       },
       indigo: { mat: T({ color: '#3f3568' }), ink: '#17122c' },
+      gathered: { mat: T({ color: '#3f3568', fragment: fold }), ink: '#17122c' },
       fur: { mat: T({ color: '#ffffff', shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' },
       earinner: { mat: T({ color: '#f3a9a0' }) },
       gold: { mat: T({ color: '#d9962a', post: 'vec3 gn = normalize(vToonN); outgoingLight += smoothstep(.80,.88, dot(gn, normalize(vec3(-.3,.6,.7))))*vec3(.35,.32,.18);' }), ink: '#5a3208', inkScale: .8 },
@@ -109,7 +117,7 @@ export class Tessa {
     for (const id of Object.keys(w) as GarmentId[]) for (const n of GARMENT_MESHES[id]) this.show(n, w[id]);
     this.show('skin_torso', !w.turtleneck);
     this.show('skin_legs', !w.tights);
-    this.show('skin_neck', true); this.show('bra', true); this.show('bloomers', true);
+    this.show('skin_neck', true); this.show('bra', true); this.show('bloomers', true); this.show('bloomers_full', !w.skirt);
   }
   private show(n: string, v: boolean) {
     if (this.meshes[n]) this.meshes[n].visible = v;

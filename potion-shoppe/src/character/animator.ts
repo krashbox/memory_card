@@ -101,7 +101,7 @@ export class Animator {
       const g: ArmGoal = { p: V(), pole: V(), fingers: V(), palm: V(), curl: 0, index: 0 };
       for (const [name] of this.poses) { const w = W(name), a = this.goal(name, S, shape); g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
       // Wrists slide around the hips and skirt instead of cutting through them while poses blend.
-      const e = (g.p.x / .235) ** 2 + (g.p.z / .205) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
+      const e = (g.p.x / .205) ** 2 + (g.p.z / .185) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));

@@ -14,7 +14,7 @@ import { StageCamera } from './world/stage-camera';
 
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const NATURAL_HAIR = new THREE.Color('#3a4ed2'), NATURAL_EYES = new THREE.Color('#e79a1c');
+const NATURAL_HAIR = new THREE.Color('#3444ac'), NATURAL_EYES = new THREE.Color('#e79a1c');
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 
 async function start() {
