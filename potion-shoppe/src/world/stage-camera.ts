@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * with lens shift, not pitch. The player can swing it all the way around her and raise it, never lower it.
  * It holds its distance until Tessa would leave the frame, then eases straight back; it never cuts.
  */
-const FOV = 36, BASE_VIEW = 2.28, BASE_DIST = 3.67, EYE = .252;
+const FOV = 24.4, BASE_VIEW = 2.20, BASE_DIST = 5.09, EYE = .330;
 export const MAX_RISE = .56, ZOOM: [number, number] = [.08, 16];
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { outlineMaterial, toonMaterial } from '../character/toon';
 import { Bottle, type BottleDesign } from './bottles';
-import { radial } from './paint';
+import { goldBall, radial } from './paint';
 
 const { smoothstep, clamp } = THREE.MathUtils;
 export const COOKING = 3.2;
@@ -13,7 +13,9 @@ export class Cauldron {
   private pour: Bottle[] = []; private streams: THREE.Mesh[] = []; private t = -1; private boil = .15; private clock = 0; private froth = new THREE.MeshBasicMaterial({ color: '#7be0a0' }); private fire: THREE.Sprite; private glow: THREE.Sprite;
 
   constructor() {
-    const iron = toonMaterial({ color: '#4a4160', shade: [.62, .56, .72] }), brass = toonMaterial({ color: '#d79a38', shade: [.78, .64, .58] }), ink = outlineMaterial('#1d1220');
+    const iron = toonMaterial({ color: '#453c59', shade: [.60, .54, .72], post: `{ vec3 n = normalize(vToonN), v = normalize(vToonV); float up = n.y * .5 + .5, rim = pow(1. - max(dot(n, v), 0.), 3.);
+      outgoingLight *= mix(.72, 1.14, smoothstep(.05, .85, up)); outgoingLight += vec3(.115, .085, .13) * smoothstep(.55, .95, dot(n, normalize(vec3(-.45, .62, .64)))) ; outgoingLight += vec3(.10, .07, .045) * rim * smoothstep(.0, .6, n.x);
+      outgoingLight += vec3(.34, .12, .02) * smoothstep(.34, .10, vRest.y) * smoothstep(.1, -.75, n.y) * step(vRest.y, .4); outgoingLight *= 1. - .10 * sin(vRest.y * 90. + sin(vRest.x * 23.) * 2.) * smoothstep(.6, .2, abs(n.y)) * .35; }` }), brass = new THREE.MeshMatcapMaterial({ matcap: goldBall() }), ink = outlineMaterial('#1d1220');
     const put = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; const l = new THREE.Mesh(g, ink); l.position.copy(o.position); this.group.add(o, l); return [o, l]; };
     put(new THREE.LatheGeometry(new THREE.SplineCurve([[0, .13], [.16, .14], [.315, .25], [.345, .40], [.29, .55], [.262, .60]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(28).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 44), iron);
     put(new THREE.TorusGeometry(.285, .030, 12, 48).rotateX(Math.PI / 2), iron, 0, .615); put(new THREE.TorusGeometry(.338, .013, 8, 48).rotateX(Math.PI / 2), brass, 0, .455);
@@ -30,7 +32,7 @@ export class Cauldron {
     const puff = radial('rgba(255,250,240,.55)'); for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0 })); this.steam.push({ s, at: i / 6 }); this.group.add(s); }
     const sprite = (color: string, y: number, w: number, h: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(255,255,255,.8)'), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .5 })); s.position.set(0, y, .02); s.scale.set(w, h, 1); this.group.add(s); return s; };
     this.fire = sprite('#ff8a2a', .05, .75, .34); this.glow = sprite('#8dffc0', .68, 1.2, .9);
-    const logs = toonMaterial({ color: '#7a4a2c', shade: [.72, .60, .62] }); for (const a of [-.5, .55]) for (const o of put(new THREE.CylinderGeometry(.034, .038, .50, 9).rotateZ(Math.PI / 2), logs, 0, .036, a * .12)) o.rotation.y = a;
+    const logs = toonMaterial({ color: '#7a4a2c', shade: [.72, .60, .62], post: '{ float a = atan(vRest.z, vRest.y); outgoingLight *= 1. - .22 * step(.55, fract(a * 2.2 + sin(vRest.x * 31. + a * 3.) * .35)); outgoingLight += vec3(.30, .10, .01) * smoothstep(.0, .035, vRest.y) * .35; }' }); for (const a of [-.5, .55]) for (const o of put(new THREE.CylinderGeometry(.034, .038, .50, 9).rotateZ(Math.PI / 2), logs, 0, .036, a * .12)) o.rotation.y = a;
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(1.15, .95).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial('rgba(60,20,8,.6)', 'rgba(60,20,8,0)'), transparent: true, depthWrite: false })); shade.position.y = .007; shade.renderOrder = 1; this.group.add(shade);
     this.hit = new THREE.Mesh(new THREE.BoxGeometry(.86, .82, .8).translate(0, .40, 0), new THREE.MeshBasicMaterial({ visible: false })); this.group.add(this.hit);
   }

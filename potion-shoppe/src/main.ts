@@ -29,7 +29,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 
 async function start() {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ stencil: true, canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   const [tessa] = await Promise.all([Tessa.load(), document.fonts?.ready]);
 
@@ -211,6 +211,7 @@ async function start() {
   const dir: Direction = { pose: 'rest', mood: 'neutral', look: V(0, 1.4, 5), talking: false, tip: 0, wobble: 0, calm: false, duck: 0 };
   const holdPos = V(), holdQ = new THREE.Quaternion(), rootM = new THREE.Matrix4(); let talkUntil = 0, lastW = 0, lastH = 0;
 
+  let firm = 0;
   function frame(dt: number, draw = true) {
     clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents(); if (clock > keptAt + 4) keepScene();
     if (cooking && clock >= cooking.at && !sim.drinking) {
@@ -296,6 +297,7 @@ async function start() {
     const above = turn > .02 ? 0 : Math.max(0, lift - 2.2 * (head - lift));      // follow her up once the floor is far below
     stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.10 + .11 * footSize(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * handSize(shape.hands) * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
+    firm += ((sim.damage.roof ? 1 : 0) - firm) * (1 - Math.exp(-2 * dt)); shop.shadow(firm); sun.shadow.radius = 9 - 7 * firm;
     shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null); ui.turned(stage.turned); ui.pose(sim.stance, sim.ducking);
     const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.copy(stage.toward).multiplyScalar(.6 * S).setY(.9 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
 
@@ -338,7 +340,7 @@ async function start() {
 
 /** Photographs each bottle once so the interface shows exactly what stands on the shelf. */
 function renderIcons(renderer: THREE.WebGLRenderer, slots: number[]): [string[], string] {
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 160, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 160, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, stencilBuffer: true, colorSpace: THREE.SRGBColorSpace });
   cam.position.set(0, .24, 1.62); cam.lookAt(0, .195, 0);
   const buf = new Uint8Array(size * .8 * size * 4), c = document.createElement('canvas'); c.width = size * .8; c.height = size; const g = c.getContext('2d')!;
   // Bottles share compiled shaders, which would be thrown away and rebuilt each time if every one were disposed straight after its picture.

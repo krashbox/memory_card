@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { toonGlobals } from '../character/toon';
+import { orb } from './paint';
 
 export interface BottleDesign { shape: string; color: string; label: string }
 const COLORS: [string, string][] = [['red', '#e0182f'], ['blue', '#1d4fe8'], ['green', '#0f9a3c'], ['yellow', '#ffc61a'], ['purple', '#7a2fe0'], ['teal', '#1fc4c8'], ['magenta', '#c81fd0'], ['orange', '#ff8a14'], ['violet', '#6a35ee'], ['lime', '#9bd81e'], ['pink', '#f0257e'], ['sky blue', '#1ea6e0']];
@@ -17,8 +22,8 @@ interface Parts { body: THREE.BufferGeometry; neck: [number, number, number]; fi
 type P2 = [number, number];
 const lathe = (pts: P2[], seg = 32) => new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(48).map((p) => new THREE.Vector2(Math.max(p.x, 0), p.y)), seg);
 const facet = (pts: P2[], seg: number) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg).toNonIndexed();
-function extrude(s: THREE.Shape, depth: number, bevel: number) {
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 24 });
+function extrude(s: THREE.Shape, depth: number, bevel: number, round = false) {
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: round ? 5 : 1, curveSegments: 24 });
   return g.translate(0, 0, -depth / 2);
 }
 function poly(n: number, r: number | ((i: number) => number), rot: number, cy: number) {
@@ -43,10 +48,10 @@ function shapeOf(name: string): Parts {
     }
     case 'crescent': {
       const s = new THREE.Shape(); s.absarc(0, .135, .118, Math.PI * .42, Math.PI * 1.98, false); s.absarc(.052, .172, .092, Math.PI * 1.86, Math.PI * .56, true); s.closePath();
-      return { body: extrude(s, .045, .016), neck: [.028, .235, .325], fill: .20, center: .13, half: .13 };
+      return { body: extrude(s, .045, .016, true), neck: [.028, .235, .325], fill: .20, center: .13, half: .13 };
     }
     case 'hexagon': return { body: extrude(poly(6, .118, 0, .115), .07, .018), neck: [.036, .215, .295], fill: .165, center: .11, half: .11 };
-    case 'heart': { const s = new THREE.Shape(); s.moveTo(0, .015); s.bezierCurveTo(-.05, .06, -.128, .11, -.118, .175); s.bezierCurveTo(-.108, .232, -.03, .235, 0, .19); s.bezierCurveTo(.03, .235, .108, .232, .118, .175); s.bezierCurveTo(.128, .11, .05, .06, 0, .015); return { body: extrude(s, .055, .018), neck: [.034, .195, .29], fill: .175, center: .12, half: .12 }; }
+    case 'heart': { const s = new THREE.Shape(); s.moveTo(0, .015); s.bezierCurveTo(-.05, .06, -.128, .11, -.118, .175); s.bezierCurveTo(-.108, .232, -.03, .235, 0, .19); s.bezierCurveTo(.03, .235, .108, .232, .118, .175); s.bezierCurveTo(.128, .11, .05, .06, 0, .015); return { body: extrude(s, .055, .018, true), neck: [.034, .195, .29], fill: .175, center: .12, half: .12 }; }
     case 'teardrop': return { body: lathe([[0, 0], [.05, 0], [.118, .065], [.100, .125], [.050, .20], [.030, .27]]), neck: [.030, .255, .335], fill: .145, center: .115, half: .115 };
     case 'barrel': return { body: lathe([[0, 0], [.085, 0], [.096, .012], [.118, .10], [.096, .19], [.080, .205], [.036, .23]]), neck: [.036, .22, .295], fill: .155, center: .11, half: .11 };
     case 'bell': return { body: lathe([[0, 0], [.125, 0], [.130, .015], [.100, .07], [.082, .15], [.055, .205], [.030, .228]]), neck: [.030, .215, .315], fill: .15, center: .11, half: .11 };
@@ -56,7 +61,7 @@ function shapeOf(name: string): Parts {
     case 'mushroom': return { body: lathe([[0, 0], [.055, 0], [.052, .080], [.125, .105], [.122, .160], [.070, .210], [.030, .228]]), neck: [.030, .218, .30], fill: .165, center: .12, half: .11 };
     case 'hourglass': return { body: lathe([[0, 0], [.100, 0], [.104, .035], [.040, .112], [.098, .185], [.092, .215], [.034, .238]]), neck: [.034, .226, .30], fill: .185, center: .12, half: .12 };
     case 'triangle': return { body: extrude(poly(3, .140, Math.PI / 2, .090), .055, .018), neck: [.028, .205, .305], fill: .125, center: .09, half: .10 };
-    case 'clover': return { body: extrude(poly(72, (i) => .092 + .028 * Math.cos(i / 72 * Math.PI * 6), Math.PI / 2, .118), .05, .018), neck: [.030, .225, .305], fill: .16, center: .118, half: .11 };
+    case 'clover': return { body: extrude(poly(72, (i) => .092 + .028 * Math.cos(i / 72 * Math.PI * 6), Math.PI / 2, .118), .05, .018, true), neck: [.030, .225, .305], fill: .16, center: .118, half: .11 };
     case 'octagon': return { body: extrude(poly(8, .118, Math.PI / 8, .125), .06, .016), neck: [.032, .22, .30], fill: .165, center: .12, half: .11 };
     case 'crystal': return { body: flatN(facet([[0, 0], [.080, 0], [.112, .065], [.092, .185], [.030, .245]], 5)), neck: [.028, .23, .31], fill: .165, center: .12, half: .12 };
     case 'neutralizer': return { body: lathe([[0, 0], [.075, 0], [.12, .045], [.122, .10], [.075, .17], [.036, .215], [.03, .27]]), neck: [.03, .26, .325], fill: .15, center: .11, half: .11 };
@@ -67,7 +72,17 @@ function shapeOf(name: string): Parts {
 const VERT = `varying vec3 vN; varying vec3 vV; varying vec3 vL;
   void main(){ vL = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = -mv.xyz; gl_Position = projectionMatrix*mv; }`;
 
+let CORK: THREE.Texture | undefined;
+/** Shapes with no cut edges. */
+const SMOOTH = new Set(['round', 'flask', 'gourd', 'cone', 'pumpkin', 'crescent', 'heart', 'teardrop', 'barrel', 'bell', 'onion', 'spindle', 'tower', 'mushroom', 'hourglass', 'clover', 'neutralizer', 'longneck']);
+const CUT = new LineMaterial({ color: '#ffffff', linewidth: 1.3, transparent: true, opacity: .62, depthWrite: false });
+/** An even white line around the silhouette, however near or far the bottle is. */
+const RIM = new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, uniforms: { uResolution: toonGlobals.uResolution },
+  vertexShader: `uniform vec2 uResolution; void main(){ vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); vec2 n = (projectionMatrix * vec4(normalMatrix * normal, 0.)).xy; n /= max(length(n), 1e-5); p.xy += n * max(1.6, uResolution.y / 640.) * 2. / uResolution * p.w; gl_Position = p; }`,
+  fragmentShader: 'void main(){ gl_FragColor = vec4(1., .995, .97, .92); }' });
+
 export class Bottle {
+  private static made = 0;
   readonly group = new THREE.Group();
   readonly height: number;
   private liquid: THREE.ShaderMaterial;
@@ -86,12 +101,15 @@ export class Bottle {
         float h(vec3 p){ return fract(sin(dot(floor(p), vec3(12.9,78.2,37.7)))*43758.5); }
         void main(){
           float d = dot(vL - vec3(0.,uC,0.), uUp); if (d > uLevel) discard;
-          float t = clamp((d + uH)/(2.*uH), 0., 1.); vec3 n = normalize(vN); float nv = abs(dot(n, normalize(vV)));
-          vec3 c = mix(uColor*.42, uColor*1.08, smoothstep(.0,.9,t*.6+nv*.5));
-          c = mix(c, uColor*.55, smoothstep(.45,.12,nv)*.6);
-          c += uColor*smoothstep(uLevel-.012, uLevel, d)*.55 + .08*smoothstep(uLevel-.012, uLevel, d);
-          float sp = step(.986, h(vL*150.)); c += sp*.35;
-          if (!gl_FrontFacing) c = mix(uColor, vec3(1.), .38);
+          float t = clamp((d + uH)/max(uLevel + uH, 1e-3), 0., 1.); vec3 n = normalize(vN), e = normalize(vV); float nv = abs(dot(n, e));
+          // Light gathers low and to the far side, the way it does in colored glass; the rim stays deep.
+          vec3 deep = uColor * uColor * .42 + uColor * .10, glow = min(uColor * 1.18 + .02, vec3(1.));
+          float pool = smoothstep(-.6, .9, dot(n, normalize(vec3(.45, -.55, .6)))) * .75 + .25 * (1. - t);
+          vec3 c = mix(deep, uColor, smoothstep(.08, .62, nv)); c = mix(c, glow, pool * smoothstep(.25, .8, nv) * .55);
+          c = mix(c, uColor * .62, smoothstep(.30, .95, t) * .55);
+          c += (uColor * .5 + .16) * smoothstep(uLevel - .009, uLevel - .003, d);
+          vec3 cell = vL * 95.; float sp = h(cell); vec3 f = fract(cell) - .5; c += step(.965, sp) * smoothstep(.30, .08, length(f)) * (.25 + .35 * fract(sp * 91.));
+          if (!gl_FrontFacing) c = mix(uColor, vec3(1.), .30);
           gl_FragColor = vec4(c,1.);
 #include <colorspace_fragment>
 
@@ -100,9 +118,11 @@ export class Bottle {
     const glass = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, vertexShader: VERT, uniforms: { uColor: { value: color } },
       fragmentShader: `uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec3 vL;
-        void main(){ vec3 n = normalize(vN); float e = 1.-abs(dot(n, normalize(vV))); float rim = smoothstep(.55,.92,e);
-          float hl = smoothstep(.93,.97,dot(n, normalize(vec3(-.5,.45,.75)))) + .7*smoothstep(.955,.98,dot(n, normalize(vec3(.62,.2,.75))));
-          vec3 c = mix(mix(uColor,vec3(1.),.72), vec3(1.), rim); gl_FragColor = vec4(c, clamp(.13+rim*.72+hl*.85,0.,.95));
+        void main(){ vec3 n = normalize(vN), v = normalize(vV); float e = 1.-abs(dot(n, v)); float rim = smoothstep(.62,.90,e), inner = smoothstep(.30,.62,e) * (1. - rim);
+          vec3 r = reflect(-v, n); vec2 w = r.xy / max(.25, 1. + r.z) * 2.;      // a window's reflection, with its glazing bar
+          float pane = smoothstep(.0,.05,.26-abs(w.x+.92)) * smoothstep(.0,.05,.34-abs(w.y-.78)); float small = smoothstep(.0,.05,.10-abs(w.x-1.12)) * smoothstep(.0,.08,.42-abs(w.y+.25));
+          float hl = pane * .82 + small * .38;
+          vec3 c = mix(mix(uColor,vec3(1.),.62), vec3(1.), max(rim, hl)); gl_FragColor = vec4(c, clamp(.045 + inner*.13 + rim*.55 + hl,0.,.96));
 #include <colorspace_fragment>
  }`,
     });
@@ -111,12 +131,17 @@ export class Bottle {
     const plain = (g: THREE.BufferGeometry) => { const q = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k); return q; };
     const shell = new THREE.Mesh(mergeGeometries([plain(s.body.clone()), plain(tube), plain(lip)]), glass); shell.renderOrder = 3;
     const silver = design.shape === 'neutralizer';
-    this.cork = new THREE.Mesh(new THREE.CylinderGeometry(nr * 1.02, nr * .84, .052, 16).translate(0, n1 + .012, 0), new THREE.MeshBasicMaterial({ color: silver ? '#c9ced8' : '#c98a52' }));
+    // A white rim all the way round, and a line along every cut edge.
+    const id = 1 + Bottle.made++ % 254, mask = { stencilWrite: true, stencilRef: id }, joined = plain(shell.geometry.clone()); joined.deleteAttribute('normal'); const smooth = mergeVertices(joined, 1e-4); smooth.computeVertexNormals();
+    Object.assign(glass, { ...mask, stencilZPass: THREE.ReplaceStencilOp }); shell.renderOrder = 3; const rim = RIM.clone(); rim.uniforms.uResolution = toonGlobals.uResolution; Object.assign(rim, { ...mask, stencilFunc: THREE.NotEqualStencilFunc });
+    const hull = new THREE.Mesh(smooth, rim); hull.renderOrder = 3.5; this.group.add(hull);
+    if (!SMOOTH.has(design.shape)) { const e = new THREE.EdgesGeometry(s.body.index ? s.body.toNonIndexed() : s.body, 30), l = new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(e), CUT); l.renderOrder = 4; this.group.add(l); }
+    this.cork = new THREE.Mesh(new THREE.CylinderGeometry(nr * 1.02, nr * .84, .052, 16).translate(0, n1 + .012, 0), silver ? new THREE.MeshBasicMaterial({ color: '#c9ced8' }) : new THREE.MeshMatcapMaterial({ matcap: CORK ??= orb('#e9b57c', '#c4854c', '#7e4a24') }));
     const top = new THREE.Mesh(new THREE.CylinderGeometry(nr * 1.02, nr * 1.02, .002, 16).translate(0, n1 + .039, 0), new THREE.MeshBasicMaterial({ color: silver ? '#f3f5fa' : '#e2ac74' })); this.cork.add(top);
     this.group.add(new THREE.Mesh(liquidGeo, this.liquid), shell, this.cork);
     this.height = n1 + .038;
   }
-  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }
+  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (m as unknown as { isLineSegments2?: boolean }).isLineSegments2) { m.geometry.dispose(); if (m.material !== CUT) (m.material as THREE.Material).dispose(); } }); }
   setOpen(open: boolean) { this.cork.visible = !open; }
   /** Keeps the liquid surface level however the bottle is tipped. fill: 1 = full. */
   settle(fill: number) {
