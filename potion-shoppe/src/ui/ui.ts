@@ -14,6 +14,8 @@ import { BOTTLE_DESIGNS } from '../world/bottles';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
   select(slot: number): void; drink(): void; brew(a: string, b: string, finish: Finish): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  /** Called with every line she says. */
+  spoken(line: string): void;
   /** Magnifies the view by a factor. */
   zoom(k: number): void;
   /** Swings the camera by radians; both zero returns it to the front. */
@@ -41,7 +43,7 @@ export class Interface {
       d.querySelector<HTMLButtonElement>('.close')!.onclick = () => d.close();
       d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
     }
-    for (const [id, key] of [['optMeasure', 'measure'], ['optCalm', 'calm']] as const) {
+    for (const [id, key] of [['optMeasure', 'measure'], ['optCalm', 'calm'], ['optSound', 'sound'], ['optVoice', 'voice']] as const) {
       const box = $<HTMLInputElement>(id); box.checked = save.data.settings[key];
       box.onchange = () => { save.data.settings[key] = box.checked; save.write(); act.settingsChanged(); };
     }
@@ -107,6 +109,7 @@ export class Interface {
     else if (k === 'd') this.act.drink();
     else if (k === 'j') $('openJournal').click();
     else if (k === 'b') this.openBrewing();
+    else if (k === 'm') { const box = $<HTMLInputElement>('optSound'); box.click(); this.notice(box.checked ? 'Sound on' : 'Sound off', 1400); }
     else if (k === '[') this.setDose(this.dose - 1);
     else if (k === ']') this.setDose(this.dose + 1);
     else if (k === 'q') this.act.turn(-.26, 0);
@@ -139,7 +142,7 @@ export class Interface {
   setBusy(drinking: boolean, changing: boolean) { document.body.classList.toggle('busy', drinking || changing); const d = $<HTMLButtonElement>('drink'); if (d.disabled !== drinking) d.disabled = drinking; }
   turned(on: boolean) { const f = $('front'); if (f.hidden === on) f.hidden = !on; }
   measure(text: string | null) { const m = $('measure'); m.hidden = text === null; if (text !== null && m.textContent !== text) m.textContent = text; }
-  say(line: string) { const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), 1900 + line.length * 52); }
+  say(line: string) { this.act.spoken(line); const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), 1900 + line.length * 52); }
   /** Keeps the bubble level with her head on wide screens. `y` is a fraction of the screen height. */
   speechAt(y: number) { $('speech').style.setProperty('--head', `${Math.round(Math.min(.62, Math.max(.16, y)) * 200) / 2}%`); }
   hush() { $('speech').classList.remove('on'); }

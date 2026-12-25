@@ -34,6 +34,8 @@ Her clothes have limits. They pull tight, split and break as she outgrows them, 
 
 Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discoveries, up to all 57; the shelf switcher at the bottom left changes the bottles on the racks. Some pairs do something extra together.
 
+Sound effects are made in code and start after the first tap or key press; `M` or the menu turns them off. The menu can also have her lines read aloud by a voice built into the device, if there is one that works offline.
+
 Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
 
 The journal, bottle assignments and settings are kept in the browser's local storage. Active effects and damage are deliberately not saved; reloading finds Tessa at her normal size with her clothes and shop whole.
@@ -48,7 +50,7 @@ The journal, bottle assignments and settings are kept in the browser's local sto
 | `src/sim/garments.ts` | How far each garment stretches before it strains, splits and breaks |
 | `src/sim/save.ts` | Versioned local save, unlocks |
 | `src/character/` | Rig solver, animation, painted face, toon materials, torn cloth (`fabric.ts`), fallen pieces (`debris.ts`), body shapes (`body.ts`), moving hair and cloth (`soft.ts`), fur, whole-body effects (`figure.ts`), reactions and dialogue |
-| `src/world/` | Shop geometry, broken timber (`rubble.ts`, using cannon-es), cauldron, bottles, painted textures, camera |
+| `src/world/` | Shop geometry, broken timber (`rubble.ts`, using cannon-es), cauldron, bottles, sound (`sound.ts`), painted textures, camera, and `quality.ts`, which lowers the resolution while a device cannot keep up |
 | `src/ui/` | Interface; talks to the game only through actions |
 | `tools/build_tessa.py` | Generates `src/character/tessa.glb` |
 

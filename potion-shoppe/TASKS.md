@@ -33,6 +33,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Limits raised as far as the numbers hold (see the table)
 - Pinch, wheel and key zoom
 - Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
+- Sound effects made in code, optional reading aloud, and a resolution that adjusts itself on slow devices
 - Brewing: two bottles and a method, 24 brews that behave like no ordinary potion, recipes, hunches, a cauldron in the shop
 
 ## Active
@@ -44,7 +45,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
-**Milestone 5: polish.** Final character art, lighting, photo mode, sound (there is none yet; Tessa speaks only in bubbles), performance on real phones.
+**Milestone 5: polish.** Final character art, lighting, photo mode, a recorded voice (she speaks in bubbles, or through the device's own voice), performance on real phones.
 
 ## Blocked
 

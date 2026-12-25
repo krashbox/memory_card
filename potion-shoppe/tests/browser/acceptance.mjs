@@ -229,6 +229,16 @@ async function brews(from, to) {
   check(`brews ${from + 1} to ${to}: finite, covered and fully undone`, !bad.length && !p.errors.length, [...bad, ...p.errors.slice(0, 2)].join('; ')); await ctx.close();
 }
 
+/** Listens to every sound by rendering it to a buffer, then checks that the game asks for them at the right moments. */
+async function sound() {
+  const ctx = await browser.newContext({ viewport: { width: 700, height: 500 } }), p = await open(ctx); await step(p, 1);
+  const heard = await p.evaluate(async () => { const { EFFECTS } = window.__shoppe.audio, out = []; for (const [name, make] of Object.entries(EFFECTS)) for (const pitch of [.28, 1, 2.2]) { const a = new OfflineAudioContext(1, 44100 * 3, 44100); make(a, a.destination, .01, pitch); const d = (await a.startRendering()).getChannelData(0); let peak = 0, sum = 0, tail = 0, bad = false; for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (!Number.isFinite(v)) bad = true; if (v > peak) peak = v; sum += v * v; if (i > 44100 * 2.8 && v > tail) tail = v; } out.push({ name, pitch, peak, rms: Math.sqrt(sum / d.length), tail, bad }); } return out; });
+  const odd = heard.filter((h) => h.bad || h.peak < .015 || h.peak > .98 || h.tail > .002); check('every sound is audible, never clips, and ends', heard.length === 69 && !odd.length, odd.map((h) => `${h.name} at ${h.pitch}: peak ${h.peak.toFixed(3)}, tail ${h.tail.toFixed(4)}`).join('; ') || `${heard.length / 3} sounds at three sizes`);
+  const asked = await p.evaluate(() => { const s = window.__shoppe, log = []; s.sound.play = (n) => log.push(n); s.sim.drink('01', 1); s.step(9, false); s.sim.drink('01', 1); s.step(9, false); s.sim.drink('26', 1); s.step(5, false); s.ui.act.neutralize(); s.step(1, false); return [...new Set(log)]; });
+  check('drinking, tearing, breaking and curing all make themselves heard', ['cork', 'gulp', 'chime', 'rip', 'snap', 'buckle', 'crack', 'thud', 'boing', 'sparkle'].every((n) => asked.includes(n)), asked.join(', '));
+  await p.click('#stage', { position: { x: 350, y: 60 } }); await p.keyboard.press('m'); const off = await p.evaluate(() => [window.__shoppe.sound.on, window.__shoppe.save.data.settings.sound]); await p.keyboard.press('m'); check('M turns sound off and on, and the choice is saved', !off[0] && !off[1] && await p.evaluate(() => window.__shoppe.sound.on && window.__shoppe.save.data.settings.sound)); check('sound: no errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
+}
+
 /** What she wears must be drawn, at every stage of damage. Compares each garment's pixels with the same garment undamaged. */
 async function fabric() {
   const ctx = await browser.newContext({ viewport: { width: 700, height: 500 } }), p = await open(ctx); await step(p, 2); const bad = [];
@@ -266,7 +276,7 @@ async function layout(name, width, height, touch) {
   if (p.errors.length) check(`${name} errors`, false, p.errors[0]); await ctx.close();
 }
 
-const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { sound, brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
 const queue = Object.entries(jobs).filter(([n]) => !only || only.includes(n)).sort(([a], [b]) => ['wardrobe', 'first', 'second', 'gameplay'].indexOf(b) - ['wardrobe', 'first', 'second', 'gameplay'].indexOf(a));
 await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = queue.shift());) { const t = Date.now(); try { await j[1](); } catch (e) { check(`${j[0]} ran to completion`, false, e.stack.slice(0, 600)); } console.log(`      ${j[0]} took ${((Date.now() - t) / 1000).toFixed(0)} s`); } }));
 console.log(`\n${passed} passed, ${failed} failed`); await browser.close(); await server.close(); process.exit(failed ? 1 : 0);

@@ -19,6 +19,8 @@ import { BOTTLE_DESIGNS, Bottle } from './world/bottles';
 import { cracks, radial } from './world/paint';
 import { COOKING } from './world/cauldron';
 import { CAULDRON, SHELF_SCALE, Shop } from './world/shop';
+import { EFFECTS, Sound, hushVoice, localVoice, speakAloud, type Effect } from './world/sound';
+import { Quality } from './world/quality';
 import { StageCamera } from './world/stage-camera';
 
 const { clamp, smoothstep, lerp, damp } = THREE.MathUtils;
@@ -56,17 +58,24 @@ async function start() {
   const play = (beats: Beat[], replace = true) => { if (replace) queue = []; for (const b of beats) queue.push({ ...b, at: clock + b.after }); idleAt = clock + 9; };
   const quip = (line: string, mood: Mood, pose?: PoseName, look: LookAt = 'player', hold = 2.6) => play([{ after: 0, hold, mood, pose, look, line }]);
 
+  const sound = new Sound(); sound.on = save.data.settings.sound; let heard: { size: number; fill: number } | null = null;
+  for (const t of ['pointerup', 'keydown', 'touchend'] as const) addEventListener(t, () => sound.wake(), { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hushVoice(); });
+  /** What each kind of change sounds like as it begins. */
+  const ONSET: Partial<Record<string, Effect>> = { buoyancy: 'whoosh', gravity: 'whoosh', spring: 'boing', rubber: 'boing', stone: 'stone', crystal: 'crystal', glow: 'crystal', wings: 'flutter', fur: 'rustle', hair: 'rustle', cat: 'pop', double: 'pop', gel: 'splash', flat: 'page', fade: 'warp', tempo: 'warp', room: 'warp' };
+
   const ui = new Interface(save, {
+    spoken(line) { if (save.data.settings.voice && save.data.settings.sound) speakAloud(line, sim.shape().scale); },
     select(slot) {
       if (slot === ui.slot) return;
-      const page = ui.page; ui.slot = slot; if (ui.page !== page) { if (sim.drinking) { ui.slot = fetched ?? slot; return; } stockPage(); } ui.refresh(); shop.select(slot % PER_SHELF); idleAt = clock + 9;
+      const page = ui.page; ui.slot = slot; if (ui.page !== page) { if (sim.drinking) { ui.slot = fetched ?? slot; return; } stockPage(); } ui.refresh(); shop.select(slot % PER_SHELF); sound.play('clink'); idleAt = clock + 9;
       if (!sim.drinking && !sim.isChanging()) quip(pick(save.isKnown(save.potionAt(slot)!) ? LINES.selectKnown : LINES.selectUnknown), 'curious', 'think', 'bottle', 3);
       if (Math.random() < .55) ui.hush();
     },
     drink() { if (sim.drink(save.potionAt(ui.slot)!, save.doses[ui.dose].amount)) { fetched = ui.slot; recover = null; } },
     brew(a, b, finish) {
       if (cooking) return; const made = save.brew(a, b, finish), slot = save.slotOf(made.id); cooking = { ...made, at: clock + COOKING };
-      shop.cauldron.brew(BOTTLE_DESIGNS[save.slotOf(a)], BOTTLE_DESIGNS[save.slotOf(b)], BOTTLE_DESIGNS[slot]); ui.brewing(true); if (stage.turned) { if (calm()) stage.front(); else stage.recenter(); }
+      shop.cauldron.brew(BOTTLE_DESIGNS[save.slotOf(a)], BOTTLE_DESIGNS[save.slotOf(b)], BOTTLE_DESIGNS[slot]); ui.brewing(true); sound.play('pour', { delay: .55 }); sound.play('splash', { delay: 1.1 }); if (stage.turned) { if (calm()) stage.front(); else stage.recenter(); }
       if (!sim.drinking) quip(pick(LINES.brewing), 'curious', 'guard', 'cauldron', COOKING);
     },
     neutralize() {
@@ -89,7 +98,9 @@ async function start() {
     },
     resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
     newJournal() { cooking = null; ui.brewing(false); save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
-    settingsChanged() {},
+    settingsChanged() {
+      sound.set(save.data.settings.sound); if (!save.data.settings.voice) hushVoice(); else if (!localVoice()) document.getElementById('menuNote')!.textContent = 'This browser has no voice of its own to read with, so her lines stay on screen.'; else speakAloud('Is this me? Do I sound like this?', sim.shape().scale);
+    },
     // Keys zoom toward her face; pinches and wheels zoom wherever the pointer is.
     zoom(k) { const h = her.head.clone().project(stage.camera), t = k > 1 ? .5 : 0; stage.pinch(k, h.x, h.y, -h.x * t, (.02 - h.y) * t); },
     turn(yaw, rise) { if (yaw || rise) { stage.grab(); stage.drag(yaw, rise, 1); stage.release(false); } else if (calm()) stage.front(); else stage.recenter(); },
@@ -134,36 +145,37 @@ async function start() {
     for (const e of sim.drainEvents()) {
       const shape = sim.shape(), known = 'potion' in e && save.isKnown(e.potion), ctx = { first: !known, shape, height: sim.height(shape), dose: 'dose' in e ? e.dose : 0, pick };
       switch (e.type) {
-        case 'drinkStart': queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
+        case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
         case 'swallow':
           save.recordSwallow(e.potion);
           if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? 'Lit the fuse. Next one waits.' : LINES.hush[0] }]);
           else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? 'That’s the next one doubled. Choose kindly.' : LINES.hush[0] }]);
           else if (e.delayed > 0) play([{ after: .9, hold: 2.2, mood: 'suspicious', pose: 'think', look: 'self', line: LINES.hush[0] }, { after: 4.6, hold: 3, mood: 'concerned', pose: 'guard', look: 'side', line: LINES.late[1] }, { after: 9, hold: 3, mood: 'suspicious', pose: 'guard', look: 'self', line: LINES.late[0] }]);
           break;
-        case 'onset': wobble = ['01', '02', '03', '04', '05', '07', '08', '10', '11', '13', '15', '16', '21', '26', '36'].includes(e.potion) ? 1 : .4; play(onOnset(e.potion, { ...ctx, height: sim.height(shape) * (e.potion === '01' ? 1 + e.dose : 1) })); break;
+        case 'onset': { const c = touches(byId[e.potion].effect).find((x) => ONSET[x]); if (c) sound.play(ONSET[c]!, { size: shape.scale }); }
+          wobble = ['01', '02', '03', '04', '05', '07', '08', '10', '11', '13', '15', '16', '21', '26', '36'].includes(e.potion) ? 1 : .4; play(onOnset(e.potion, { ...ctx, height: sim.height(shape) * (e.potion === '01' ? 1 + e.dose : 1) })); break;
         case 'observed':
           if (save.discover(e.potion, e.dose)) {
-            firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
+            sound.play('chime'); firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
             if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'surprised', 'clasp', 'shelf'); }
             ui.refresh();
           }
           break;
-        case 'burst': wobble = 1; if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.1, mood: pick(['surprised', 'concerned', 'embarrassed'] as Mood[]), pose: 'balance', look: 'self', line: ['', '', 'Again?', 'I had just gotten used to that!', 'Stop. Stop. Please.'][e.index] }]); break;
+        case 'burst': wobble = 1; sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.1, mood: pick(['surprised', 'concerned', 'embarrassed'] as Mood[]), pose: 'balance', look: 'self', line: ['', '', 'Again?', 'I had just gotten used to that!', 'Stop. Stop. Please.'][e.index] }]); break;
         case 'settled': wobble = Math.max(wobble, .3); play(onSettled(e.potion, { ...ctx, first: firstSeen.has(e.uid) }), true); break;
         case 'capped': ui.notice(cappedNote(e.channel), 5200); break;
         case 'combo': { const c = COMBOS.find((x) => x.id === e.id)!; if (save.combine(e.id)) ui.notice(`Secret combination: ${c.name}`, 4600); play([{ after: .3, hold: 2.6, mood: 'surprised', pose: 'guard', look: 'self', line: pick(LINES.combo) }], false); break; }
-        case 'noTarget': ui.notice(e.reason, 5200); play([{ after: .4, hold: 2.8, mood: 'confused', pose: 'think', look: 'self', line: pick(LINES.noTarget) }]); break;
-        case 'cured': firstSeen.clear(); fetched = ui.slot; debris.clear(); shedding.length = 0; wobble = .3; flashAt = clock; play([{ after: .1, hold: 3, mood: 'relieved', pose: 'clasp', look: 'self', line: LINES.cured[0] }]); break;
+        case 'noTarget': sound.play('nothing'); ui.notice(e.reason, 5200); play([{ after: .4, hold: 2.8, mood: 'confused', pose: 'think', look: 'self', line: pick(LINES.noTarget) }]); break;
+        case 'cured': sound.play('sparkle'); firstSeen.clear(); fetched = ui.slot; debris.clear(); shedding.length = 0; wobble = .3; flashAt = clock; play([{ after: .1, hold: 3, mood: 'relieved', pose: 'clasp', look: 'self', line: LINES.cured[0] }]); break;
         case 'garment': {
-          if (e.stage === 'broken') shedding.push(e.id);
+          if (e.stage === 'broken') shedding.push(e.id); sound.play(e.stage !== 'broken' || !['belt', 'bootL', 'bootR', 'capelet'].includes(e.id) ? 'rip' : 'snap', { size: shape.scale, gain: e.stage === 'broken' ? 1 : .55 }); if (e.stage === 'broken' && e.id === 'belt') sound.play('buckle', { delay: .12 });
           if (clock > garmentTalk + (e.stage === 'broken' ? 1.3 : 2.6)) { garmentTalk = clock; const l = e.id === 'tights' && outfitById[sim.outfit].bareToes ? { toes: undefined, ...TROUSER_LINES } : GARMENT_LINES[e.id]; play([{ after: .05, hold: 2.1, mood: e.stage === 'broken' ? 'mortified' : 'embarrassed', pose: e.id === 'skirt' || e.id === 'tights' ? 'holdSkirt' : e.id.startsWith('boot') ? 'balance' : 'guard', look: e.id.startsWith('boot') || e.stage === 'toes' ? 'floor' : e.id === 'hat' ? 'up' : 'self', line: e.stage === 'broken' ? pick(l.broken) : e.stage === 'toes' ? l.toes : l.split }], false); }
           break;
         }
-        case 'damage':
+        case 'damage': sound.play('crack', { gain: e.part === 'beam' ? .8 : 1.1, size: 2 }); for (let i = 0; i < (e.part === 'beam' ? 3 : 8); i++) sound.play('thud', { delay: .55 + i * .19 + Math.random() * .12, size: 1.2 + Math.random() * 3, gain: .9 - i * .07 });
           if (e.part !== 'roof') play([{ after: 0, hold: 1.6, mood: 'panicked', pose: 'guard', look: 'up', line: e.part === 'beam' ? LINES.beam[0] : LINES.ceiling[0] }]);
           break;
-        case 'neutralized': firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
+        case 'neutralized': sound.play('sparkle'); firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
           if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'curious', undefined, 'player', 2.2);
       }
     }
@@ -171,13 +183,14 @@ async function start() {
   const firstSeen = new Set<number>(); let flashAt = -9;
 
   // ---------------------------------------------------------------- frame
+  const quality = new Quality();
   const dir: Direction = { pose: 'rest', mood: 'neutral', look: V(0, 1.4, 5), talking: false, tip: 0, wobble: 0, calm: false, duck: 0 };
   const holdPos = V(), holdQ = new THREE.Quaternion(), rootM = new THREE.Matrix4(); let talkUntil = 0, lastW = 0, lastH = 0;
 
   function frame(dt: number, draw = true) {
     clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents();
     if (cooking && clock >= cooking.at && !sim.drinking) {
-      const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
+      const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; sound.play('puff'); if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
       ui.notice(save.isKnown(id) ? `${byId[id].name} again. Recipe added to the journal.` : fresh ? 'A new brew. It is on your own shelf, ready to try.' : 'The same mystery brew. It turns out there is more than one way to make it.', 4600); quip(pick(fresh ? LINES.brewed : LINES.rebrewed), fresh ? 'surprised' : 'curious', 'think', 'cauldron');
     }
     const exact = sim.shape(); let shape = exact, lift = sim.lift(exact);
@@ -185,6 +198,7 @@ async function start() {
       const k = calm() ? 1 : smoothstep(clock - recover.at, 0, .55);
       if (k >= 1) recover = null; else { shape = { ...exact, hairColor: recover.from.hairColor, eyeColor: recover.from.eyeColor, colorMix: recover.from.colorMix * (1 - k) }; for (const c of MULTIPLIED) shape[c] = recover.from[c] * Math.pow(exact[c] / recover.from[c], k); for (const c of ADDED) shape[c] = recover.from[c] * (1 - k); shape.outfit = recover.from.outfit; shape.outfitMix = recover.from.outfitMix * (1 - k); lift = recover.lift * (1 - k); }
     }
+    { const size = shape.scale, fill = shape.inflate + shape.plump + shape.heft * .6 + shape.muscle * .5; if (dt > .001) { sound.update(dt, size, heard ? Math.log2(size / heard.size) / dt : 0, heard ? (fill - heard.fill) / dt : 0, shop.cauldron.busy ? 1 : 0); heard = { size, fill }; } }
     const S = shape.scale, bob = lift > 0 ? Math.sin(clock * 1.5) * Math.min(.035 * S, lift * .4) * (calm() ? .3 : 1) : 0;
 
     // direction: drinking overrides reaction beats, which override idling
@@ -250,7 +264,7 @@ async function start() {
     const heavy = clamp((-shape.buoyancy - .2) * 1.3, 0, 1); crack.visible = heavy > .01 && turn < .5; crack.material.opacity = heavy; crack.scale.setScalar((.9 + heavy * .8 + Math.max(0, -shape.buoyancy - 1) * .25) * S);
     sun.target.position.set(0, .8 * S, 0); sun.position.set(2.3, 3.9, 3.5).multiplyScalar(S).add(sun.target.position); const sc = sun.shadow.camera, r = 1.9 * S; if (sc.right !== r) { sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = .1 * S; sc.far = 12 * S; sc.updateProjectionMatrix(); }
 
-    const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); for (const k of shop.inks) k.resolution.copy(toonGlobals.uResolution.value); }
+    const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * quality.scale); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); for (const k of shop.inks) k.resolution.copy(toonGlobals.uResolution.value); }
     const dockTop = document.getElementById('controls')!.getBoundingClientRect().top, inv = document.getElementById('inventory')!, portrait = h >= w;
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
     const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = tray ? inv.getBoundingClientRect().top : dockTop;
@@ -284,11 +298,11 @@ async function start() {
   let twinLook: LookAt = 'player';
 
   // ---------------------------------------------------------------- loop
-  let last = performance.now(), manual = new URLSearchParams(location.search).has('manual');
+  let last = performance.now(), before = last, manual = new URLSearchParams(location.search).has('manual');
   const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min(Math.max(0, now - last) / 1000, .1);      // a frame may be stamped before the page finished loading
-    last = now; if (!manual) frame(dt); };
+    last = now; if (manual) return; if (quality.frame(now - before)) lastW = 0; before = now; frame(dt); };
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-    (window as unknown as Record<string, unknown>).__shoppe = { bodyGLSL: { lib: BODY_LIB, skin: BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
+    (window as unknown as Record<string, unknown>).__shoppe = { sound, quality, audio: { EFFECTS }, bodyGLSL: { lib: BODY_LIB, skin: BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
   }
   frame(1 / 60); document.getElementById('loading')!.remove(); document.title = 'Potion Shoppe'; document.body.dataset.ready = '1'; requestAnimationFrame(loop);
 }

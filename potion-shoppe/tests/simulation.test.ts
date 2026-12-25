@@ -1,3 +1,4 @@
+import { Quality, STEPS } from '../src/world/quality';
 import { BREWS, FINISHES, brewOf, touches } from '../src/sim/brews';
 import { describe, expect, it } from 'vitest';
 import { ADDED, CATALOG, MULTIPLIED, OPENING_ROSTER, WAVES } from '../src/sim/catalog';
@@ -216,4 +217,12 @@ describe('the cauldron', () => {
     const first = f.brew('29', '01', 'shake'); expect(first.fresh).toBe(true); expect(f.brew('01', '29', 'shake').fresh).toBe(false); expect(f.known).toBe(0); expect(f.discover(first.id, 1)).toBe(true); expect(f.discover(first.id, 1)).toBe(false); expect(f.known).toBe(0);
     const g = new SaveFile(store); expect(g.tried('01', '29', 'shake')).toBe(first.id); expect(g.isKnown(first.id)).toBe(true); expect(g.potionAt(60)).toBe(first.id); g.discover('01', 1); expect(g.hunches().length).toBeGreaterThan(0);
   });
+});
+
+describe('picture quality', () => {
+  const run = (q: Quality, ms: number, seconds: number) => { let n = 0; for (let t = 0; t < seconds * 1000; t += ms) if (q.frame(ms)) n++; return n; };
+  it('stays sharp at a normal pace, through single hiccups and after a pause', () => { const q = new Quality(); run(q, 16.7, 60); q.frame(300); q.frame(9000); q.frame(-3); run(q, 16.7, 20); expect(q.scale).toBe(1); });
+  it('steps down while that helps, as far as it goes and no further', () => { const q = new Quality(); for (let t = 0; t < 40_000;) { const ms = 30 + 60 * q.scale * q.scale; t += ms; q.frame(ms); } expect(q.scale).toBe(STEPS[STEPS.length - 1]); });
+  it('puts the sharpness back when fewer pixels make no difference', () => { const q = new Quality(); let blurred = 0; for (let t = 0; t < 300_000; t += 33.3) { q.frame(33.3); if (q.scale < 1) blurred += 33.3; } expect(q.scale).toBe(1); expect(blurred / 300_000).toBeLessThan(.07); });
+  it('recovers, but tries less and less often on a device that cannot keep it up', () => { const q = new Quality(); let changes = 0; for (let t = 0; t < 600_000;) { const ms = q.scale > .7 ? 40 : 16.7; t += ms; if (q.frame(ms)) changes++; } expect(changes).toBeLessThan(18); expect(changes).toBeGreaterThan(2); });
 });
