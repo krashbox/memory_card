@@ -7,6 +7,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
+import { Countryside } from './countryside';
 import { Cauldron } from './cauldron';
 import { floorboards, garden, moonChart, plaster, radial, shingles, windowLight, woodGrain } from './paint';
 
@@ -70,7 +71,7 @@ export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; hit:
 export class Shop {
   readonly group = new THREE.Group();
   /** Everything that belongs to the building. Room-scale potions resize this and nothing else. */
-  private inside = new THREE.Group(); private garden = new THREE.Group(); room = 1;
+  private inside = new THREE.Group(); private outside = new Countryside(APRON_Z); private garden = this.outside.group; room = 1;
   readonly slots: Slot[] = [];
   readonly cauldron = new Cauldron();
   private ink = new LineMaterial({ color: '#35170c', linewidth: 1.4 });
@@ -81,10 +82,8 @@ export class Shop {
   private sides = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3));
   private tops = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3 || (c.above && !c.roofGone && c.y > LANDMARKS.beam - .45)));
   private sections = [this.back, this.front, this.apron, ...this.sides, ...this.tops];
-  private trees: { g: THREE.Group; k: number }[] = [];
   private bottles = new THREE.Group();
   readonly ring: THREE.Mesh;
-  private sky!: THREE.Mesh; private grass!: THREE.Mesh;
   private wood = new THREE.MeshBasicMaterial({ map: woodGrain(), vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private gold = new THREE.MeshBasicMaterial({ color: '#dca03a' });
   private flaps: { pivot: THREE.Group; side: 1 | -1; kind: Part }[] = [];
@@ -103,7 +102,7 @@ export class Shop {
   private spawned = 0;
 
   constructor() {
-    this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof(); this.outside();
+    this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof();
     this.cauldron.group.position.set(CAULDRON[0], 0, CAULDRON[1]); this.inside.add(this.cauldron.group);
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(.225, .0075, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: true, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
     const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: true })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
@@ -258,27 +257,15 @@ export class Shop {
     g.position.set(2.5, 2.12, WALL_Z + .06); g.scale.setScalar(1.15); this.back.group.add(g);
   }
 
-  private outside() {
-    const sky = this.sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float h; void main(){ vec3 c = mix(vec3(1.,.86,.66), vec3(.50,.72,.93), smoothstep(-.02,.45,h)); gl_FragColor = vec4(c,1.); }' })); this.garden.add(sky);
-    const grass = this.grass = new THREE.Mesh(new THREE.CircleGeometry(170, 48).rotateX(-Math.PI / 2).translate(0, -.24, 0), new THREE.MeshBasicMaterial({ color: '#8fae5a' })); this.garden.add(grass);
-    const r = rng(77), leaf = ['#5f8a45', '#6f9a4c', '#527a3e'].map((c) => new THREE.MeshBasicMaterial({ color: c })), trunk = new THREE.MeshBasicMaterial({ color: '#6b432b' });
-    for (let i = 0; i < 54; i++) { // trees ring the garden for scale; about 4 to 7 m tall
-      const back = i < 26, a = -.25 + r() * (Math.PI + .5), d = 15 + r() * 26, x = Math.cos(a) * d * (back ? 1 : 1.1) + (back ? 0 : Math.sign(Math.cos(a)) * 3), z = back ? -Math.abs(Math.sin(a) * d) - 5 : Math.abs(Math.sin(a) * d) + 7, h = 4 + r() * 3, t = new THREE.Group(); t.position.set(x, -.24, z);
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(.14, .2, h * .45, 7).translate(0, h * .22, 0), trunk); t.add(tr);
-      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.garden.add(t); this.trees.push({ g: t, k: 1 });
-    }
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, APRON_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.garden.add(path);
-  }
-
   /** Clears whatever stands between the camera and Tessa. */
   see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null) {
     const k = this.room, v: View = { x: camera.x / k, y: camera.y / k, z: camera.z / k, above, roofGone };
     for (const s of this.sections) s.update(dt, v, calm);
     const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = s.filled && (shelf || s.index === held); this.ring.visible = shelf && this.selected; this.cauldron.group.visible = shelf;
-    for (const t of this.trees) { const near = t.g.position.x * toward.x + t.g.position.z * toward.z > 3; t.k = calm || dt === 0 ? +!near : THREE.MathUtils.damp(t.k, near ? 0 : 1, 9, dt); t.g.visible = t.k > .02; t.g.scale.setScalar(Math.max(t.k, .001)); }
+    this.outside.see(dt, toward, calm);
   }
   /** Pushes the horizon back so that however tall she grows, there is ground and sky around her. */
-  widen(size: number) { const k = Math.max(1, size / 14); if (this.sky.scale.x !== k) { this.sky.scale.setScalar(k); this.grass.scale.set(k, 1, k); } }
+  widen(size: number) { this.outside.widen(size); }
   setRoom(k: number) { if (k === this.room) return; this.room = k; this.inside.scale.setScalar(k); this.garden.position.y = .24 * (1 - k); }
 
   /** Swaps the twelve bottles on the racks. */

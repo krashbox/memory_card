@@ -5,7 +5,7 @@ import type { Ball } from '../character/soft';
 export type Part = 'beam' | 'ceiling' | 'roof';
 interface Chunk { part: Part; body: Body; mesh: THREE.Object3D; size: THREE.Vector3 }
 export interface Toss { v: THREE.Vector3; w: THREE.Vector3 }
-const STILL = 1, LOOSE = 2, HER = 4, FASTEST = 13;
+const STILL = 1, LOOSE = 2, HER = 4, FLOOR = 8, FASTEST = 13;
 
 /** Broken timber as real rigid bodies: it tumbles, knocks into the walls and into Tessa, and comes to rest in a pile. */
 export class Rubble {
@@ -15,7 +15,7 @@ export class Rubble {
   /** `fixed`: boxes that never move, as centre, size and roll about z. All measured in the shop's own metres. */
   constructor(fixed: { at: [number, number, number]; size: [number, number, number]; roll?: number }[]) {
     const w = this.world; w.broadphase = new SAPBroadphase(w); (w.solver as unknown as { iterations: number }).iterations = 8; w.defaultContactMaterial.friction = .5; w.defaultContactMaterial.restitution = .12; w.defaultContactMaterial.contactEquationStiffness = 5e6;
-    const floor = new Body({ type: BODY_TYPES.STATIC, shape: new Plane(), collisionFilterGroup: STILL, collisionFilterMask: LOOSE }); floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0); w.addBody(floor);
+    const floor = new Body({ type: BODY_TYPES.STATIC, shape: new Plane(), collisionFilterGroup: STILL | FLOOR, collisionFilterMask: LOOSE }); floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0); w.addBody(floor);
     for (const f of fixed) { const b = new Body({ type: BODY_TYPES.STATIC, shape: new Box(new Vec3(f.size[0] / 2, f.size[1] / 2, f.size[2] / 2)), position: new Vec3(...f.at), collisionFilterGroup: STILL, collisionFilterMask: LOOSE }); if (f.roll) b.quaternion.setFromEuler(0, 0, f.roll); w.addBody(b); }
   }
   get count() { return this.chunks.length; }
@@ -44,6 +44,8 @@ export class Rubble {
       for (const { body: b, size } of this.chunks) if (b.position.y > .9) for (const h of this.her) { const dx = b.position.x - h.position.x, dy = b.position.y - h.position.y, dz = b.position.z - h.position.z, far = Math.hypot(dx, dy, dz); if (dy > -.1 && far < (h.shapes[0] as Sphere).radius + size.length() * .5) { const a = Math.hypot(dx, dz) || 1, push = 16 / 60; b.wakeUp(); b.velocity.x += (dx / a) * push; b.velocity.z += (dz / a - .35) * push; this.calmFor = 0; break; } }
       for (const { body: b } of this.chunks) { const v = b.velocity.length(), w = b.angularVelocity.length(); if (v > FASTEST) b.velocity.scale(FASTEST / v, b.velocity); if (w > 12) b.angularVelocity.scale(12 / w, b.angularVelocity); if (b.position.y < -.5) { b.position.y = .2; b.velocity.setZero(); } }
     }
+    // Nothing is left hanging from the broken edge: a piece that has stopped up there lets go and drops to the floor.
+    if (this.age > 2.5) for (const { body: b } of this.chunks) if (b.position.y > 2.3 && b.velocity.length() < .5 && b.collisionFilterMask !== FLOOR) { b.collisionFilterMask = FLOOR; b.wakeUp(); b.velocity.set(0, -.5, 0); this.calmFor = 0; this.age = Math.min(this.age, 6); }
     // Friction takes over as the dust settles, so nothing rattles against her legs for ever.
     this.age += dt; for (const { body: b } of this.chunks) b.linearDamping = b.angularDamping = this.age > 4 && b.position.y < 5 ? Math.min(.95, .1 + (this.age - 4) * .2) : .1;
     let fast = 0; for (const { body: b } of this.chunks) if (b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * .3); this.calmFor = fast < .30 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if (this.calmFor > .7 || this.age > 10) this.frozen = true;
