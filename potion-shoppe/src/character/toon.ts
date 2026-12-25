@@ -126,7 +126,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
   const key = new THREE.Color(color).getHexString() + scale;
   const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
-  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth ? { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 } : {}) });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth || body ? { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 } : {}) });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body, soft.drop, soft.cage);
     if (body) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`);

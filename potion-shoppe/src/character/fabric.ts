@@ -81,7 +81,7 @@ export const FABRICS: Record<string, Fabric> = {
   },
 };
 /** Which recipe each garment mesh uses. */
-export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_lining: 'skirt', skirt_long: 'skirt_long', skirt_long_lining: 'skirt_long', trousers: 'trousers', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };
+export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_loops: 'skirt', skirt_lining: 'skirt', skirt_long: 'skirt_long', skirt_long_lining: 'skirt_long', trousers: 'trousers', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };
 
 /**
  * Folds and seams drawn like ink on paper, but in rest-pose metres, so they are as sharp up close as far away and move with the cloth.

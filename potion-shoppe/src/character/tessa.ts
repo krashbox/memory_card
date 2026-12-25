@@ -17,7 +17,7 @@ export type { GarmentId };
 /** Mesh names that make up each separately removable garment in her everyday outfit. Others are named in looks.ts. */
 export const GARMENT_MESHES: Record<GarmentId, string[]> = {
   hat: ['hat_cloth', 'hat_band'], capelet: ['capelet', 'clasp'], turtleneck: ['turtleneck'],
-  belt: ['belt', 'belt_buckle'], skirt: ['skirt', 'skirt_lining'], tights: ['tights'], bootL: ['bootL'], bootR: ['bootR'],
+  belt: ['belt', 'belt_buckle'], skirt: ['skirt', 'skirt_loops', 'skirt_lining'], tights: ['tights'], bootL: ['bootL'], bootR: ['bootR'],
 };
 export const SOLE = 0.024;
 
@@ -33,7 +33,13 @@ const PRESS = `if (uHat > 0.) { mat3 ht = mat3(.98877, -.146, -.03188, .14944, .
 const TUCK = 'transformed -= normal * uTuck * (uShort > .5 && abs(position.x) > .15 ? smoothstep(.350, .325, dot(vec2(abs(position.x), position.y) - vec2(.135, 1.284), vec2(1.660, -1.817))) * 1.7 : 1.);', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
 const SEAMS = 'if (uGloss > 0.) { float sm = min(abs(vRest.x), abs(abs(vRest.x) - .105 - .02 * vRest.y)), sw = .0011 + fwidth(vRest.x) * .5, st = step(.35, fract(vRest.y * 70.)); diffuseColor.rgb *= 1. - .38 * uGloss * st * (1. - smoothstep(sw, sw * 2., sm)); }';
 /** Lines between the stomach muscles. */
-const ABS = 'if (uAbs.x > 0. && vRest.z > .03 && vRest.y > .95 && vRest.y < 1.17) { float ax = abs(vRest.x), aw = .0016, row = min(min(abs(vRest.y - 1.120 - ax * .25), abs(vRest.y - 1.072 - ax * .12)), abs(vRest.y - 1.022)), l = max(1. - smoothstep(aw, aw * 2., ax), (1. - smoothstep(aw, aw * 2., row)) * step(ax, .046)); l = max(l, (1. - smoothstep(aw, aw * 2.4, abs(ax - .052 - (vRest.y - 1.05) * .12)))); diffuseColor.rgb *= 1. - .30 * min(uAbs.x, 1.) * l; }';
+/** Stomach muscles as drawn shade: three pairs of rounded blocks, each dark along its lower edge, a tapering centre line and a soft flank. */
+const ABS = `if (uAbs.x > 0. && vRest.z > .03 && vRest.y > .95 && vRest.y < 1.19) { float ak = min(uAbs.x, 1.), ax = abs(vRest.x), af = max(fwidth(vRest.y), 1e-5), l = 0.;
+  for (int i = 0; i < 3; i++) { float f = float(i); vec2 ac = vec2(.0265 - .0010 * f, 1.137 - .0475 * f + ax * .16), ar = vec2(.0235, .0225 + .0015 * f), a1 = abs((vec2(ax, vRest.y) - ac) / ar), a2 = abs((vec2(ax, vRest.y) - ac - vec2(.0022, .0025 + .0045 * ak)) / ar);
+    float e1 = pow(a1.x, 3.) + pow(a1.y, 3.), e2 = pow(a2.x, 3.) + pow(a2.y, 3.); l = max(l, clamp(.5 + (1. - e1) / max(fwidth(e1), 1e-4), 0., 1.) * clamp(.5 + (e2 - 1.) / max(fwidth(e2), 1e-4), 0., 1.)); }
+  float cw = .0024 * ak * smoothstep(1.175, 1.13, vRest.y) * smoothstep(.985, 1.03, vRest.y); l = max(l, clamp(.5 + (cw - ax) / af, 0., 1.) * step(.0002, cw));
+  float fw = .0050 * ak * smoothstep(1.165, 1.10, vRest.y) * smoothstep(.975, 1.04, vRest.y), fx = abs(ax - .0575 - (vRest.y - 1.05) * .16 + 2.2 * (vRest.y - 1.05) * (vRest.y - 1.05)); l = max(l, clamp(.5 + (fw - fx) / af, 0., 1.) * step(.0002, fw));
+  diffuseColor.rgb *= mix(vec3(1.), vec3(.905, .800, .752), l * smoothstep(0., .25, ak)); }`;
 const EXTRA = Object.values(LOOKS).flatMap((l) => Object.entries(l.meshes ?? {}) as [GarmentId, string[]][]);
 const SUMMER_OFF: GarmentId[] = ['capelet', 'tights', 'bootL', 'bootR'];
 /** Whole-body changes of substance, applied to skin, hair and clothes alike so she always reads as one figure. */
@@ -155,14 +161,19 @@ export class Tessa {
         // The face is never shaded by its own bumps: its shadows are drawn shapes that follow the light.
         mat: T({ color: SKIN, flat: true, vertexColors: true, uniforms: { uFace: { value: this.face.texture }, uHeadX: this.headX, uHeadZ: this.headZ, uHat: this.pressed },
           fragment: 'vec4 fp = texture2D(uFace, vToonUv); diffuseColor.rgb = vToonUv.y > 0. ? fp.rgb : diffuse;',
-          post: `{ float fk = 0.;
+          post: `{ float fk = 0., ft = -1.;
             #if NUM_DIR_LIGHTS > 0
             vec3 fl = directionalLights[0].direction; float fx = dot(fl, normalize((viewMatrix * vec4(uHeadX, 0.)).xyz)), fz = dot(fl, normalize((viewMatrix * vec4(uHeadZ, 0.)).xyz)), fa = degrees(atan(fx, fz));
-            float ft = (fa - vColor.g * 180.) / 180.; fk = clamp(.5 + ft / max(fwidth(ft), 1e-4), 0., 1.);
+            ft = (fa - vColor.g * 180.) / 180.; fk = clamp(.5 + ft / max(fwidth(ft), 1e-4), 0., 1.);
             #endif
             float fh = vColor.r - .5; fk = max(fk, clamp(.5 + fh / max(fwidth(fh), 1e-4), 0., 1.));
             float fb = vRest.y - 1.4100 - .142 + 5.5 * vRest.x * vRest.x; fk = max(fk, uHat * clamp(.5 + fb / max(fwidth(fb), 1e-5), 0., 1.));
-            outgoingLight *= mix(vec3(1.), vec3(.905, .800, .752), fk); }` }),
+            // skin glows a little where light gives way to shade
+            float fe = 0.;
+            #if NUM_DIR_LIGHTS > 0
+            fe = smoothstep(-.026, 0., ft) * (1. - fk);
+            #endif
+            outgoingLight *= mix(vec3(1.), vec3(.905, .800, .752), fk) * mix(vec3(1.), vec3(1.0, .905, .850), fe); }` }),
         ink: '#7a3d33', inkScale: .85,
       }),
       hair: () => ({
@@ -212,6 +223,7 @@ export class Tessa {
     this.visibleGarments = w; const short = summer || (!costume && !!LOOKS[this.look].short); this.short.value = +short;
     for (const [, l] of EXTRA) for (const n of l) this.show(n, false);
     for (const id of GARMENTS) { for (const n of GARMENT_MESHES[id]) this.show(n, false); for (const n of this.meshesOf(id)) this.show(n, w[id]); }
+    if (!w.belt) this.show('skirt_loops', false);
     // Skin shows through tears, tucked a few millimetres in so it never pokes out beside them.
     const open = (g: GarmentId) => this.cloth[g].tear.value > 0 || this.cloth[g].taut.value > .01;
     this.show('skin_torso', !w.turtleneck || short || open('turtleneck')); this.tuck.torso.value = w.turtleneck ? .0055 : 0;
@@ -225,7 +237,7 @@ export class Tessa {
     if (id === this.look) return; this.look = id; const look = LOOKS[id];
     for (const [n, m] of Object.entries(this.meshes)) {
       const mat = m.material as THREE.MeshToonMaterial, back = mat.userData.back as { value: THREE.Color } | undefined; if (!back || !this.pattern[n]) continue;
-      const own = (this.plain[n] ??= { front: mat.color.clone(), back: back.value.clone() }), c = look.color[n], p = look.pattern?.[n], u = this.pattern[n];
+      const own = (this.plain[n] ??= { front: mat.color.clone(), back: back.value.clone() }), as = n === 'skirt_loops' ? 'skirt' : n, c = look.color[as], p = look.pattern?.[as], u = this.pattern[n];
       if (c) { mat.color.set(c[0]); back.value.set(c[1] ?? c[0]); } else { mat.color.copy(own.front); back.value.copy(own.back); }
       u.kind.value = p?.[0] ?? 0; if (p) { u.color.value.set(p[1]); u.count.value = p[2]; }
     }

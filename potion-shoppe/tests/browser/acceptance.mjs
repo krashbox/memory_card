@@ -51,7 +51,7 @@ const probe = () => {
       s.renderer.setRenderTarget(rt); s.renderer.setClearColor(0, 1); s.renderer.clear(); s.renderer.render(s.scene, cam); s.renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf); for (let i = 0; i < buf.length; i += 4) { if (buf[i + 2] > 200 && buf[i] < 90) seen++; else if (buf[i + 1] > 200 && buf[i] < 60) under++; } }
     s.renderer.setRenderTarget(null); s.scene.background = bg; for (const [g, mat, vis] of keep) { g.material.dispose(); g.material = mat; g.visible = vis; } for (const o of hide) o.visible = true; rt.dispose(); return { seen, under, marked: blue.skin_torso + blue.skin_legs };
   };
-  window.door = () => { const o = []; s.shop.group.traverse((x) => { if (x.isMesh && x.geometry.type === 'BoxGeometry' && Math.abs(x.position.y - .38) < .001 && x.position.x < -1) o.push(...x.getWorldPosition(new V()).toArray()); }); return o; };
+  window.door = () => { const o = []; s.shop.group.traverse((x) => { if (x.isMesh && x.geometry.type === 'CylinderGeometry' && Math.abs(x.position.y - .38) < .001 && x.position.x < -1) o.push(...x.getWorldPosition(new V()).toArray()); }); return o; };
 };
 async function open(ctx) {
   const p = await ctx.newPage(); p.errors = [];

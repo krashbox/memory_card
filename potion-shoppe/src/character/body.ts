@@ -82,7 +82,7 @@ export const BODY_LIB = `
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
-const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1.16, turtleneck: 1.30, trousers: 1.30, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
+const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1.16, turtleneck: 1.30, trousers: 1.30, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_loops: 1.64, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
 /** Meshes that sit on the head or stand apart from the body, which never change shape this way. */
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 

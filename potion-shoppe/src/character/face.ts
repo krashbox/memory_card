@@ -103,7 +103,7 @@ export class FacePainter {
     const curve = (c: Pt[], t: number): Pt => { const m = 1 - t, a = m * m * m, b = 3 * m * m * t, d = 3 * m * t * t, e = t * t * t; return [a * c[0][0] + b * c[1][0] + d * c[2][0] + e * c[3][0], a * c[0][1] + b * c[1][1] + d * c[2][1] + e * c[3][1]]; };
     const line = (c: Pt[], off: (t: number) => number, t0 = 0, t1 = 1): Pt[] => Array.from({ length: 33 }, (_, i) => { const t = t0 + (t1 - t0) * i / 32, p = curve(c, t), q = curve(c, Math.min(1, t + .01)), r = curve(c, Math.max(0, t - .01)), dx = q[0] - r[0], dy = q[1] - r[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * off(t), p[1] + dx / l * off(t)]; });
     const path = (pts: Pt[], close = true) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p)))); if (close) g.closePath(); };
-    const ink = '#1c1430', opening = [...line(top, () => 0), ...line(low, () => 0).reverse()];
+    const ink = '#2a1428', opening = [...line(top, () => 0), ...line(low, () => 0).reverse()];
 
     // warm tone in the fold above the eye and at the outer corner
     path([...line(top, () => 0), ...line(top, (t) => 4.6 * Math.sin(Math.PI * Math.min(1, t * .8 + .15))).reverse()]); g.fillStyle = `rgba(222,112,98,${.24 * k})`; g.fill();
@@ -130,12 +130,13 @@ export class FacePainter {
       g.restore();
     }
     // upper lashes: one solid shape, fine at the nose, heavy at the temple, breaking into three swept points
-    const thick = (t: number) => (.8 + 4.0 * Math.pow(t, .75)) * (.70 + .30 * k), lift = .35 + .65 * k, wing: Pt[] = [[outer[0] + 6.4, outer[1] + 4.6 * lift], [outer[0] + 1.0, outer[1] - 1.4]];
+    if (open > .08) { g.lineCap = 'round'; g.strokeStyle = 'rgba(168,62,50,.75)'; g.lineWidth = 1.3 * mm; path(line(top, () => -.30, .16, .99), false); g.stroke(); }      // warm rim where the lid meets the eye
+    const thick = (t: number) => (.7 + 3.6 * Math.pow(t, .8)) * (.70 + .30 * k), lift = .35 + .65 * k, wing: Pt[] = [[outer[0] + 6.4, outer[1] + 4.6 * lift], [outer[0] + 1.0, outer[1] - 1.4]];
     path([...line(top, () => -.35), wing[1], [outer[0] + 3.2, outer[1] + 1.0 * lift], wing[0], ...line(top, thick).reverse()]); g.fillStyle = ink; g.fill();
     const flick = (t: number, du: number, dv: number, w: number) => { const p = curve(top, t), o = thick(t), a: Pt = [p[0] - w, p[1] + o * .7], b: Pt = [p[0] + w, p[1] + o * .5], tip: Pt = [p[0] + du, p[1] + o + dv * (1.6 * k - .6)]; g.beginPath(); g.moveTo(...P(...a)); g.quadraticCurveTo(...P(a[0] + du * .35, a[1] + dv * .55), ...P(...tip)); g.quadraticCurveTo(...P(b[0] + du * .30, b[1] + dv * .12), ...P(...b)); g.fill(); };
     flick(.90, 5.6, 2.2, 1.9); flick(.76, 3.6, 2.2, 1.7);
     if (open > .08) {
-      g.lineCap = 'round'; path([...line(low, () => 0, .52, 1), ...line(low, (t) => -1.5 * Math.sin(Math.PI * Math.min(1, (t - .52) / .62)), .52, 1).reverse()]); g.fillStyle = 'rgba(74,34,52,.92)'; g.fill();
+      g.lineCap = 'round'; path([...line(low, () => 0, .52, 1), ...line(low, (t) => -1.5 * Math.sin(Math.PI * Math.min(1, (t - .52) / .58)), .52, 1).reverse()]); g.fillStyle = 'rgba(128,48,46,.95)'; g.fill();
       g.strokeStyle = 'rgba(150,76,78,.45)'; g.lineWidth = .5 * mm; path(line(low, () => -.2, .16, .54), false); g.stroke();
       g.strokeStyle = 'rgba(150,72,66,.75)'; g.lineWidth = .7 * mm; path(line(top, (t) => 4.9 + 1.0 * Math.sin(Math.PI * t) - .6 * t, .16, .80), false); g.stroke();   // double eyelid
     }
@@ -145,7 +146,7 @@ export class FacePainter {
     const raise = f.browUp * 4.8 + f.wide * 2.6 + (s === 1 ? f.browCock * 5.4 : -f.browCock * 1.8);
     const b0: Pt = [-14.0 + f.browAngry * 2.5, 18.4 + raise + f.browSad * 8.6 - f.browAngry * 6.5], b1: Pt = [-3, 21.6 + raise + f.browSad * 4.4 - f.browAngry * 4.0], b2: Pt = [10, 24.6 + raise - f.browSad * 2.8 + f.browAngry * 1.2], b3: Pt = [23.5, 18.4 + raise - f.browSad * 7.0 + f.browAngry * 2.4], bc = [b0, b1, b2, b3];
     const full = (t: number) => Math.min(1, .30 + t * 5) * Math.pow(1 - t, .55);
-    path([...line(bc, (t) => 2.5 * full(t)), ...line(bc, (t) => -2.0 * full(t)).reverse()]); g.fillStyle = this.browColor; g.fill();
+    path([...line(bc, (t) => 1.9 * full(t)), ...line(bc, (t) => -1.6 * full(t)).reverse()]); g.fillStyle = this.browColor; g.fill();
     // the skin pinches between raised inner ends
     if (f.browSad > .45) { g.strokeStyle = `rgba(176,92,78,${.55 * clamp01((f.browSad - .45) / .5)})`; g.lineWidth = .9 * mm; g.lineCap = 'round'; g.beginPath(); g.moveTo(...P(-22.5, 21 + raise)); g.lineTo(...P(-21.2, 26 + raise)); g.stroke(); }
   }

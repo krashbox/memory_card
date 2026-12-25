@@ -433,7 +433,7 @@ for la in (-.50, .62, -1.25, 1.30, -2.25, 2.25):                 # belt loops, s
     l_ = grid(np.array(P)[::-1]); l_.uv = np.zeros((len(l_.v), 2)); l_.normals()
     if (l_.n * (l_.v - [0, 1.04, 0]) * [1, 0, 1]).sum() < 0: l_.t = l_.t[:, ::-1]
     loops.append(l_)
-sk_ = skirt_weights(merge([main, flap, lip])); lp_ = rigid(merge(loops), ('hips', .4), ('spine', .6)); lp_.c = None; sk_.n = lp_.n = None; out['skirt'] = (merge([sk_, lp_]).normals(), 'cloth')
+sk_ = skirt_weights(merge([main, flap, lip])); lp_ = rigid(merge(loops), ('hips', .4), ('spine', .6)); lp_.c = None; sk_.n = None; out['skirt'] = (sk_.normals(), 'cloth'); out['skirt_loops'] = (lp_.normals(), 'cloth')      # the loops only stand up round a belt
 # Closed dark lining: nothing under the skirt is visible from low cameras.
 ring = polar(th, hipR(th, np.full_like(th, .668)) + .010, np.full_like(th, .668))
 cap = grid(np.array([ring, ring * [.5, 1, .5] + [0, .012, 0], ring * [.02, 1, .02] + [0, .014, 0]]), closed=True)
@@ -752,9 +752,19 @@ cast = np.zeros_like(mk_)
 for k in np.linspace(0, 1, 7): cast |= np.roll(mk_, (-int(.0085 * k * S_), int(.0030 * k * S_)), (0, 1))
 sd = (distance_transform_edt(cast) - distance_transform_edt(~cast)) / S_; sd = gaussian_filter(sd, .0009 * S_)
 fv = out['face'][0]; q = fv.v - O; iy, ix = np.clip((q[:, 1] + .02) * S_, 0, RES - 1).astype(int), np.clip((q[:, 0] + .12) * S_, 0, RES - 1).astype(int)
-B_ = lambda x0, y0, rx, ry: np.exp(-((q[:, 0] - x0) / rx) ** 2 - ((q[:, 1] - y0) / ry) ** 2)
-az = np.degrees(np.arcsin(np.clip(q[:, 0] / np.maximum(wd(np.minimum(q[:, 1], .125)), .012), -1, 1)))
-swing = 84 + az * .92 - 16 * B_(-.0095, .074, .0070, .020) - 46 * B_(-.0045, .0500, .0062, .0042) + 20 * B_(-.031, .066, .012, .013) - 14 * B_(-.030, .034, .018, .012) - 10 * B_(0, .022, .012, .004)
+# One clean sweep from temple to chin, joined later by nose, inner eye socket and brow as a single shape, with a lit triangle left under the eye.
+def apart(pts):
+    """Signed distance (metres) from every face point to a polygon; negative inside."""
+    pts = np.array(pts, float); xy = q[:, :2]; d = np.full(len(xy), 9.)
+    for a_, b_ in zip(pts, np.roll(pts, -1, 0)): t = np.clip(((xy - a_) @ (b_ - a_)) / ((b_ - a_) @ (b_ - a_)), 0, 1); d = np.minimum(d, np.linalg.norm(xy - a_ - t[:, None] * (b_ - a_), axis=1))
+    return np.where(measure.points_in_poly(xy, pts), -d, d)
+u_ = np.clip(q[:, 0] / np.maximum(wd(np.clip(q[:, 1], .004, .125)), .010), -1, 1)
+swing = PchipInterpolator([-1, -.86, -.70, -.40, 0, .45, .80, 1], [16, 34, 54, 74, 90, 116, 146, 172])(u_)
+swing -= 5 * np.exp(-((q[:, 1] - .083) / .020) ** 2) * smooth(-.45, -.75, u_)                     # the socket hollows the edge a little at the eye
+tri = apart([(-.0165, .0770), (-.0400, .0760), (-.0215, .0520)]); swing += 26 * smooth(.0030, -.0030, tri)
+side = apart([(-.0035, .1010), (-.0290, .1060), (-.0125, .0940), (-.0125, .0790), (-.0125, .0600), (-.0140, .0545), (-.0040, .0490), (.0030, .0520), (-.0018, .0590), (-.0030, .0800)])
+swing = np.minimum(swing, 67 + np.maximum(side, -.002) * 9000)
+under = apart([(-.0085, .0545), (-.0060, .0490), (.0022, .0508), (-.0005, .0535)]); swing = np.minimum(swing, 40 + np.maximum(under, -.001) * 12000)
 fv.c = np.stack([np.clip(.5 + sd[iy, ix] * 40, 0, 1), np.clip(swing / 180, 0, 1), np.zeros(len(q))], 1)
 
 # ------------------------------------------------------------------ hat (local: origin at brim centre, slightly tipped back)
