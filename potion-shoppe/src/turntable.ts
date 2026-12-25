@@ -15,6 +15,9 @@ scene.add(new THREE.AmbientLight('#f3e6ee', Math.PI * .74));
 const sun = new THREE.DirectionalLight('#fff3dc', Math.PI * .36); sun.position.set(2.8, 3.4, 2.2); scene.add(sun);
 if (q.has('bare')) { for (const k in t.worn) t.worn[k as 'hat'] = false; t.applyGarments(); }
 for (const h of (q.get('hide') ?? '').split(',')) if (h in t.worn) { t.worn[h as 'hat'] = false; t.applyGarments(); }
+const tear = +(q.get('tear') ?? 0), taut = +(q.get('taut') ?? 0);
+if (tear || taut || q.has('outfit')) t.dress(Object.fromEntries(Object.keys(t.worn).map((k) => [k, { tear, taut, broken: !t.worn[k as 'hat'] }])) as Parameters<typeof t.dress>[0], q.get('outfit') as 'summer' | null, 1);
+for (const k of ['stone', 'gel', 'crystal'] as const) t.form[k].value = +(q.get(k) ?? 0);
 t.face.draw({ ...NEUTRAL_FACE, ...Object.fromEntries([...q].filter(([k]) => k in NEUTRAL_FACE).map(([k, v]) => [k, +v])) });
 const head = q.has('head');
 if (!q.has('rest')) {
@@ -32,7 +35,7 @@ if (!q.has('rest')) {
 }
 r.clear(); toonGlobals.uResolution.value.set(innerWidth / yaws.length, innerHeight); toonGlobals.uOutlinePx.value = head ? 1.6 : 1.1;
 yaws.forEach((y, i) => {
-  t.rig.root.makeRotationY(-y * Math.PI / 180); t.rig.write();
+  t.rig.root.makeRotationY(-y * Math.PI / 180); t.rig.write(); t.wings.update(.1, t.rig.by.upperChest.bone.matrixWorld, +(q.get('wings') ?? 0), 1);
   const w = innerWidth / yaws.length, cam = new THREE.PerspectiveCamera(head ? 12 : 20, w / innerHeight, .1, 50);
   const cy = head ? +(q.get('cy') ?? 1.52) : +(q.get('cy') ?? .88), d = head ? +(q.get('d') ?? 2.6) : +(q.get('d') ?? 5.8);
   cam.position.set(0, cy, d); cam.lookAt(0, cy, 0);

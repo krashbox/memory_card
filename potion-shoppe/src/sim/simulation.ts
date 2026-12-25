@@ -9,7 +9,7 @@ import { GARMENTS, STRAIN, freshOutfit, strainOn, type GarmentId } from './garme
  */
 export const BASE_HEIGHT = 1.6256;          // metres, 5 ft 4 in barefoot
 /** Share of standing height between hip joint and ankle, and below the ankle (measured on the rig). */
-export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.216;
+export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.161;
 export const FT = 0.3048;
 export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 13 * FT, peak: 20 * FT };
 
@@ -315,7 +315,7 @@ export class Simulation {
   }
 
   /** Barefoot standing height in metres, excluding hat. */
-  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + LEG_SPAN * (s.legs - 1) + ANKLE * (s.feet - 1) + HEAD_SPAN * (s.head - 1)); }
+  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + LEG_SPAN * (s.legs * Math.min(s.legL, s.legR) - 1) + ANKLE * (s.feet * Math.min(s.legL, s.legR) - 1) + HEAD_SPAN * (s.head - 1)); }
   /** Height of the soles above the floor caused by buoyancy, limited by whatever is overhead. */
   lift(s = this.shape()): number {
     const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;

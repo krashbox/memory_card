@@ -29,7 +29,7 @@ export function strainOn(g: GarmentId, s: Shape): number {
     case 'hat': return s.scale * s.head;
     case 'capelet': return s.scale * torso;
     case 'belt': return s.scale * (1 + .9 * s.inflate + .10 * s.muscle);
-    case 'skirt': return s.scale * (1 + .7 * s.inflate + .15 * s.muscle) * Math.max(1, half(Math.max(s.legL, s.legR)));
+    case 'skirt': return s.scale * (1 + .7 * s.inflate + .15 * s.muscle) * (1 + Math.max(0, Math.max(s.legL, s.legR) - 1) * 1.85);
     case 'turtleneck': return s.scale * Math.max(torso, half(s.arms), half(s.armL), half(s.armR), 1 + (s.hands - 1) * .2);
     case 'tights': return s.scale * Math.max(1, half(s.legs)) * Math.max(1, s.legL, s.legR, 1 + (s.feet - 1) * .3) * (1 + .35 * s.inflate + .2 * s.muscle);
     case 'bootL': return s.scale * s.feet * s.legL * (1 + .15 * s.inflate);

@@ -85,3 +85,8 @@ export const moonChart = () => canvas(420, 276, (g) => {
   for (let i = 0; i < 7; i++) { const x = 60 + i * 50, y = 138 - Math.sin(i / 6 * Math.PI) * 54, q = 19, p = i / 6; g.fillStyle = '#3a3358'; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); g.fillStyle = '#f0c763'; g.beginPath(); g.arc(x, y, q - 3, -Math.PI / 2, Math.PI / 2, p > .5); g.ellipse(x, y, Math.abs(Math.cos(p * Math.PI * 2 * .5 + (p > .5 ? 0 : 0))) * (q - 3), q - 3, 0, Math.PI / 2, -Math.PI / 2, p < .25 || p > .75 ? p < .5 : p > .5); g.fill(); }
   g.strokeStyle = '#7d5a34'; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(90, 186 + i * 16); g.lineTo(330 - i * 26, 186 + i * 16); g.stroke(); }
 }, 1, false);
+
+/** Splintered boards under something very heavy. */
+export const cracks = () => canvas(256, 256, (g, r) => {
+  g.lineCap = 'round'; for (let i = 0; i < 15; i++) { let a = i / 15 * 6.28 + r() * .3, x = 128 + Math.cos(a) * 16, y = 128 + Math.sin(a) * 12, w = 5; g.strokeStyle = 'rgba(48,16,5,.85)'; for (let k = 0; k < 6; k++) { g.lineWidth = w; g.beginPath(); g.moveTo(x, y); a += (r() - .5) * .9; x += Math.cos(a) * (9 + r() * 11); y += Math.sin(a) * (7 + r() * 8); g.lineTo(x, y); g.stroke(); w *= .72; } }
+}, 91, false);

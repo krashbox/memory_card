@@ -40,6 +40,7 @@ button.pill:hover, #strip button:hover { filter: brightness(1.18); }
 #drink:disabled { filter: grayscale(.55) brightness(.75); cursor: default; }
 #neutralizer { position: absolute; right: 0; min-height: 52px; height: 2.3em; padding-left: .7em; }
 #nicon { height: 1.85em; }
+#pager { padding: 0 .3em; gap: 0; min-height: 46px; height: 2.1em; } #pager .arrow { margin: 0; width: 40px; } #shelfNo { min-height: 44px; font-size: .92em; font-variant-numeric: tabular-nums; }
 #left { position: absolute; left: 0; bottom: 0; display: flex; gap: 8px; align-items: center; }
 .secondary { transition: opacity .35s; }
 .busy .secondary:not(:hover):not(:focus-within):not(:focus-visible) { opacity: .42; }
@@ -62,6 +63,8 @@ dialog label { display: flex; align-items: center; gap: .6em; min-height: 44px; 
 .entry { display: grid; grid-template-columns: 58px 1fr; gap: .2rem 1rem; padding: .9rem 0; border-top: 1.5px solid #dcbf8c; }
 .entry img { width: 58px; height: 74px; object-fit: contain; } .entry p { margin: .15rem 0; } .entry .note { font-style: italic; }
 .entry dl { margin: .3rem 0 0; display: grid; grid-template-columns: auto 1fr; gap: 0 .8rem; font-size: 1.02rem; } dt { color: #7a4f2c; } dd { margin: 0; }
+.part { padding: .8rem 0 .2rem; color: #7a4f2c; } .pair { display: flex; } .pair img { width: 29px !important; height: 46px !important; }
+#wardrobe { list-style: none; margin: .3rem 0; padding: 0; } #wardrobe li { display: flex; justify-content: space-between; align-items: center; min-height: 48px; } #wardrobe em { color: #7a4f2c; } #wardrobe em::before { content: '· '; }
 .entry.unknown { color: #6a4a34; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; font-size: 1.5rem; background: #1c1630; }
 

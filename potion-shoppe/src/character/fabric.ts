@@ -1,0 +1,54 @@
+/**
+ * GLSL for damaged and pulled clothing. Everything is written in rest-pose metres (`p`), so tears stay put on the cloth
+ * however she moves or grows. `hole` returns metres inside a tear (positive = gone); `k` is damage from 0 to 1.
+ */
+export const FABRIC_LIB = `
+  float tri(float x) { return abs(fract(x) - .5) * 2.; }
+  float jag(vec3 p) { return (tri(p.y * 47. + p.x * 21.) - .5) * .010 + (tri(p.y * 113. - p.z * 60.) - .5) * .005; }
+  float gap(vec3 p, vec3 c, vec3 r) { vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
+  float slit(float along, float across, float w) { return along <= 0. ? -.05 : w * sqrt(min(along, 1.)) - abs(across) + jag(vec3(across, along * .3, 0.)) * min(1., along * 6.); }
+  // Position along an arm (0 shoulder, 1 wrist) and distance from its axis.
+  vec2 arm(vec3 p) { vec2 d = vec2(.274, -.300), q = vec2(abs(p.x), p.y) - vec2(.135, 1.284); float t = dot(q, d) / dot(d, d); return vec2(t, length(q - d * t)); }
+  float armZ(float t) { return .021 + .145 * max(0., (t - .59) / .41); }`;
+
+export interface Fabric { /** mm-scale tears */ hole: string; /** moves `transformed` as the piece pulls tight (uTaut) */ displace?: string; /** where strain creases gather: |x|, y, spread */ crease?: [number, number, number] }
+
+const side = 'float s = p.x < 0. ? .78 : 1.; vec3 m = vec3(abs(p.x), p.yz);';
+export const FABRICS: Record<string, Fabric> = {
+  turtleneck: {
+    hole: `${side} vec2 a = arm(p); float h = gap(m, vec3(.142, 1.30, .055), vec3(.030, .055, .040) * k * s);
+      h = max(h, gap(m, vec3(.108, 1.145, .070), vec3(.045, .068, .034) * k * (1.75 - s)));
+      h = max(h, gap(p, vec3(-.045, 1.20, -.055), vec3(.030, .075, .05) * k));
+      if (a.y < .075) { h = max(h, slit((a.x - 1. + .55 * k * s) / (.55 * k * s + .001), p.z - armZ(a.x), .020 * k)); h = max(h, .03 * k * s - length(vec2((a.x - .50) * .36, (p.z - armZ(a.x) + .02) * 1.2)) + jag(p) * .6 - .008);
+        if (uShort > .5) h = max(h, (a.x - .34) * .4); }`,
+    displace: 'vec2 ta = arm(position); if (ta.y < .085) transformed -= vec3(sign(position.x) * .113, -.125, .141) * uTaut * .34 * smoothstep(.62, 1., ta.x);',
+    crease: [.112, 1.20, .05],
+  },
+  skirt: {
+    hole: `${side} float top = .585 + .24 * k * (p.x < 0. ? .62 : 1.); float h = m.x > .06 ? slit((top - p.y) / (top - .555), p.z - .035, .045 * k) : -.05;
+      h = max(h, gap(p, vec3(-.115, .655, .11), vec3(.040, .045, .06) * max(0., k - .35) * 1.4));`,
+    displace: 'transformed.y += uTaut * .040 * smoothstep(.95, .56, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
+  },
+  tights: {
+    hole: `${side} vec2 q = m.xz - vec2(mix(.150, .086, smoothstep(.05, .75, p.y)), mix(.02, .045, smoothstep(.05, .5, p.y))); float an = atan(q.x, q.y), run = -.05;
+      float rung = step(.30, fract(p.y * 88.));
+      float len = .30 * k; if (rung > 0.) { run = max(run, (.004 + .010 * k) * step(abs(p.y - .52), len) - abs(an - .55) * .055); run = max(run, (.003 + .009 * k) * step(abs(p.y - .30), len * .8 * s) - abs(an + 2.2) * .045); run = max(run, .010 * k * step(abs(p.y - .60), len * .5) - abs(an + .7) * .06); }
+      float h = max(run, gap(m, vec3(.098, .585, .115), vec3(.034, .050, .05) * k * s)); h = max(h, gap(m, vec3(.112, .425, .095), vec3(.032, .040, .05) * k * (1.75 - s)));
+      h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));`,
+    crease: [.09, .47, .03],
+  },
+  boot: {
+    hole: `${side} float h = gap(m, vec3(.170, .040, .190), vec3(.060, .034, .046) * k); h = max(h, gap(m, vec3(.205, .125, .010), vec3(.035, .075, .024) * k)); h = max(h, gap(m, vec3(.122, .07, .085), vec3(.03, .022, .05) * max(0., k - .3) * 1.4)); if (p.y < .004) h = -.05;`,
+    displace: 'transformed.y -= uTaut * .016 * smoothstep(.09, .16, position.y);', crease: [.165, .07, .03],
+  },
+  capelet: {
+    hole: `float an = atan(p.x, p.z), top = .97 + .32 * k; float al = (top - p.y) / (top - .95); float h = slit(al, (an - 1.25) * .20, .045 * k); h = max(h, slit((top - .06 - p.y) / (top - .95), (an + 1.05) * .20, .036 * k)); h = max(h, slit(al, (abs(an) - 2.85) * .20, .035 * k));`,
+    displace: 'transformed.y += uTaut * .030 * smoothstep(1.30, .97, position.y);', crease: [.14, 1.28, .05],
+  },
+  belt: { hole: `float h = gap(p, vec3(-.075, 1.058, .115), vec3(.016, .022, .05) * k); h = max(h, gap(p, vec3(.088, 1.027, .085), vec3(.05, .016, .016) * k)); h = max(h, gap(p, vec3(.04, 1.058, -.045), vec3(.016, .020, .05) * k));` },
+  hat: {
+    hole: `vec2 q = p.xz - vec2(0., .02); float r = length(q), an = atan(q.x, q.y); float h = p.y < 1.60 ? slit((r - .17) / .10, (an - 1.9) * .24, .050 * k) : -.05; if (p.y < 1.60) h = max(h, slit((r - .20) / .10, (an + .95) * .24, .030 * k)); h = max(h, gap(p, vec3(-.065, 1.665, .055), vec3(.030, .060, .045) * k));`,
+  },
+};
+/** Which recipe each garment mesh uses. */
+export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_lining: 'skirt', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };

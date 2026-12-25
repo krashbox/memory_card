@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+import { outlineMaterial, toonMaterial } from './toon';
+import type { GarmentId } from '../sim/garments';
+import { GARMENT_MESHES, type Tessa } from './tessa';
+
+interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; rest: boolean; floaty: number }
+/** How each garment comes apart. `split` sorts a rest-pose point into a piece number. */
+const BREAK: Record<GarmentId, { parts: number; split: (x: number, y: number, z: number) => number; throw: [number, number, number]; floaty: number }> = {
+  capelet: { parts: 1, split: () => 0, throw: [0, .3, -1.5], floaty: 2.6 },
+  belt: { parts: 1, split: () => 0, throw: [.5, .4, 1.1], floaty: .3 },
+  skirt: { parts: 2, split: (x) => (x > 0 ? 0 : 1), throw: [1.0, .5, .2], floaty: 1.8 },
+  hat: { parts: 1, split: () => 0, throw: [.35, 1.9, -1.2], floaty: 1.6 },
+  turtleneck: { parts: 4, split: (x, y, z) => (Math.abs(x) - .135 > (1.284 - y) * .25 - .02 && Math.abs(x) > .13 ? (x > 0 ? 0 : 1) : z > .04 ? 2 : 3), throw: [1.1, .7, .5], floaty: 1.6 },
+  tights: { parts: 4, split: (x, _y, z) => (x > 0 ? 0 : 1) + (z > .04 ? 2 : 0), throw: [.9, .5, .6], floaty: 1.9 },
+  bootL: { parts: 2, split: (_x, _y, z) => (z > .07 ? 0 : 1), throw: [.8, 1.0, .9], floaty: .2 }, bootR: { parts: 2, split: (_x, _y, z) => (z > .07 ? 0 : 1), throw: [-.8, 1.0, .9], floaty: .2 },
+};
+
+/** Pieces of broken clothing: cut from the garment exactly as it was worn, then left to fall and lie on the floor until mended. */
+export class Debris {
+  readonly group = new THREE.Group();
+  private pieces: Piece[] = [];
+
+  /** `scale` is Tessa's size, used for gravity-independent throw speeds. */
+  shed(tessa: Tessa, garment: GarmentId, scale: number, center: THREE.Vector3) {
+    this.clear(garment); const how = BREAK[garment], v = new THREE.Vector3();
+    const groups: Record<string, string[]> = { cloth: GARMENT_MESHES[garment].filter((n) => !/clasp|buckle|lining/.test(n)), metal: GARMENT_MESHES[garment].filter((n) => /clasp|buckle/.test(n)) };
+    for (const [kind, names] of Object.entries(groups)) if (names.length) {
+      const parts = kind === 'metal' ? 1 : how.parts, bins = Array.from({ length: parts }, () => ({ pos: [] as number[], nor: [] as number[], tone: [] as { from: number; count: number; color: THREE.Color; ink: string; side: THREE.Side }[] }));
+      for (const n of names) {
+        const mesh = tessa.meshes[n], g = mesh.geometry, p = g.attributes.position, idx = g.index!, world = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) { mesh.getVertexPosition(i, v); world.set([v.x, v.y, v.z], i * 3); }
+        const mat = mesh.material as THREE.MeshToonMaterial, color = tessa.colorOf(n), starts = bins.map((b) => b.pos.length / 3);
+        for (let t = 0; t < idx.count; t += 3) {
+          const a = idx.getX(t), b = bins[kind === 'metal' ? 0 : how.split(p.getX(a), p.getY(a), p.getZ(a))];
+          for (let k = 0; k < 3; k++) { const i = idx.getX(t + k) * 3; b.pos.push(world[i], world[i + 1], world[i + 2]); }
+        }
+        bins.forEach((b, i) => { const count = b.pos.length / 3 - starts[i]; if (count) b.tone.push({ from: starts[i], count, color, ink: '#17111c', side: mat.side }); });
+      }
+      bins.forEach((b, i) => {
+        if (!b.pos.length) return; const at = new THREE.Group(), turn = new THREE.Object3D(), all = new THREE.BufferGeometry(); all.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); all.computeBoundingBox();
+        const mid = all.boundingBox!.getCenter(new THREE.Vector3()), half = all.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(.5);
+        for (const q of b.tone) {
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
+          const m = new THREE.Mesh(g, toonMaterial({ color: q.color, side: THREE.DoubleSide, back: q.color.clone().multiplyScalar(.7), shade: [.86, .84, .92] })); m.castShadow = true; m.receiveShadow = true; turn.add(m, new THREE.Mesh(g, outlineMaterial(q.ink)));
+        }
+        at.position.copy(mid); at.add(turn); this.group.add(at);
+        const away = mid.clone().sub(center).setY(0); if (away.length() < .05 * scale) away.set(0, 0, kind === 'metal' ? 1 : 0); away.normalize();
+        const sp = Math.sqrt(scale), V = kind === 'metal' ? new THREE.Vector3(.5 + .3 * i, 1.6, 2.3) : new THREE.Vector3(away.x * Math.abs(how.throw[0]), how.throw[1], away.z * Math.abs(how.throw[0]) * .6 + how.throw[2]);
+        this.pieces.push({ garment, at, turn, v: V.multiplyScalar(sp), w: new THREE.Vector3((i % 2 ? 1 : -1) * (kind === 'metal' ? 9 : 1.6), kind === 'metal' ? 5 : .5, (i % 2 ? -1 : 1) * 1.3), size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
+      });
+    }
+  }
+  /** Once the magic lets go, loose cloth returns to the size it was sewn. */
+  release() { for (const p of this.pieces) p.released = true; }
+  update(dt: number) {
+    for (const p of this.pieces) {
+      const shrink = p.released && p.born !== 1 ? 1 / p.born : null;
+      if (shrink !== null && p.size !== shrink) { const s = THREE.MathUtils.damp(p.size, shrink, 5, dt), k = s / p.size; p.size = Math.abs(s - shrink) < .002 ? shrink : s; p.at.position.x *= k; p.at.position.z *= k; const r = Math.hypot(p.at.position.x, p.at.position.z); if (r < .42) { p.at.position.x *= .42 / Math.max(r, .05); p.at.position.z *= .42 / Math.max(r, .05); } p.rest = false; }
+      if (p.rest) continue;
+      const drag = Math.exp(-p.floaty * dt); p.v.y -= 9.8 * dt; p.v.multiplyScalar(drag); p.at.position.addScaledVector(p.v, dt); p.turn.rotation.x += p.w.x * dt; p.turn.rotation.y += p.w.y * dt; p.turn.rotation.z += p.w.z * dt;
+      // Cloth crumples as it lands; metal bounces.
+      const flat = p.metal ? 1 : .20, floor = p.half * p.squash * p.size * .92 + .004;
+      if (p.at.position.y < floor) {
+        p.at.position.y = floor; const slow = Math.exp(-9 * dt); p.v.x *= slow; p.v.z *= slow; p.w.multiplyScalar(slow); p.v.y = p.metal && p.v.y < -.8 ? -p.v.y * .42 : 0;
+        p.squash = THREE.MathUtils.damp(p.squash, flat, 7, dt); if (p.squash - flat < .005 && p.v.length() < .02 && (shrink === null || p.size === shrink)) p.rest = true;
+      }
+      p.at.scale.set(p.size * (1 + (1 - p.squash) * .12), p.size * p.squash, p.size * (1 + (1 - p.squash) * .12));
+    }
+  }
+  clear(garment?: GarmentId) {
+    this.pieces = this.pieces.filter((p) => { if (garment && p.garment !== garment) return true; this.group.remove(p.at); p.at.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((m.material as THREE.Material).type === 'MeshToonMaterial') (m.material as THREE.Material).dispose(); } }); return false; });
+  }
+  get count() { return this.pieces.length; }
+}
+
+/** Unindexed triangles share normals by position so cloth shades smoothly. */
+function smoothNormals(g: THREE.BufferGeometry) {
+  const p = g.attributes.position, sum = new Map<string, THREE.Vector3>(), key = (i: number) => `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), keys: string[] = [];
+  for (let i = 0; i < p.count; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a); b.cross(c); for (let k = 0; k < 3; k++) { const q = key(i + k); keys.push(q); const s = sum.get(q); if (s) s.add(b); else sum.set(q, b.clone()); } }
+  const n = new Float32Array(p.count * 3); keys.forEach((q, i) => { a.copy(sum.get(q)!).normalize(); n.set([a.x, a.y, a.z], i * 3); }); g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+}

@@ -2,16 +2,43 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FacePainter, SKIN } from './face';
 import { Rig } from './rig';
-import { outlineMaterial, toonMaterial } from './toon';
+import { FABRICS, FABRIC_OF } from './fabric';
+import { outlineMaterial, toonMaterial, type ToonOptions } from './toon';
+import { GARMENTS, type GarmentId } from '../sim/garments';
+import { Wings } from './wings';
 import glbUrl from './tessa.glb?url';
 
-export type GarmentId = 'hat' | 'capelet' | 'turtleneck' | 'belt' | 'skirt' | 'tights' | 'bootL' | 'bootR';
+export type { GarmentId };
 /** Mesh names that make up each separately removable garment. */
 export const GARMENT_MESHES: Record<GarmentId, string[]> = {
   hat: ['hat_cloth', 'hat_band'], capelet: ['capelet', 'clasp'], turtleneck: ['turtleneck'],
   belt: ['belt', 'belt_buckle'], skirt: ['skirt', 'skirt_lining'], tights: ['tights'], bootL: ['bootL'], bootR: ['bootR'],
 };
 export const SOLE = 0.024;
+
+/** Colours each garment mesh takes on in the two magical outfits: [front, back]. */
+const OUTFITS: Record<'gothic' | 'summer', Record<string, [string, string?]>> = {
+  gothic: { hat_cloth: ['#191420'], hat_band: ['#9e1734'], capelet: ['#191420', '#8f1531'], clasp: ['#c3c8d4'], turtleneck: ['#4a1022'], belt: ['#151018'], belt_buckle: ['#c3c8d4'], skirt: ['#191420', '#3a0c1a'], tights: ['#4a3644'], bootL: ['#1d1822'], bootR: ['#1d1822'], earrings: ['#c3c8d4'] },
+  summer: { hat_cloth: ['#ecd092', '#d9b873'], hat_band: ['#ef6f5c'], turtleneck: ['#fbf3e2'], belt: ['#b9824d'], belt_buckle: ['#e0ac45'], skirt: ['#4fb0c4', '#3a8ea3'] },
+};
+const TUCK = 'transformed -= normal * uTuck;';
+const SUMMER_OFF: GarmentId[] = ['capelet', 'tights', 'bootL', 'bootR'];
+/** Whole-body changes of substance, applied to skin, hair and clothes alike so she always reads as one figure. */
+const FORMS = `
+  if (uGel > .001) { vec3 gn = normalize(vToonN); float gf = 1. - abs(dot(gn, normalize(vToonV))), lum = dot(outgoingLight, vec3(.3, .6, .1));
+    vec3 gc = mix(vec3(.02, .25, .24), vec3(.46, .97, .74), clamp(sqrt(lum) * 1.05, 0., 1.)); gc = mix(gc, vec3(.70, 1., .88), smoothstep(.55, .95, gf));
+    float bub = length(fract(vRest * vec3(17., 15., 17.) - vec3(0., uTime * .35, 0.)) - .5); gc += .16 * smoothstep(.20, .15, bub) - .10 * smoothstep(.13, .10, bub);
+    gc += .55 * smoothstep(.93, .95, dot(gn, normalize(vec3(-.35, .6, .7)))); outgoingLight = mix(outgoingLight, gc, uGel * .92); }
+  if (uCrystal > .001) { vec3 cs = vec3(vRest.x + vRest.y * .62, vRest.y * .8 - vRest.x * .7, vRest.z + vRest.y * .2) * 13.; vec3 ci = floor(cs), cf = fract(cs); ci += step(1., cf.x + cf.y) * .37; vec3 ch = fract(sin(vec3(dot(ci, vec3(12.9, 78.2, 37.7)), dot(ci, vec3(39.3, 11.1, 83.1)), dot(ci, vec3(73.1, 52.2, 9.2)))) * 43758.5) - .5;
+    vec3 cn = normalize(normalize(vToonN) + ch * .8); float cd = max(0., dot(cn, normalize(vec3(.35, .6, .72)))), lum = dot(outgoingLight, vec3(.3, .6, .1));
+    vec3 cc = mix(vec3(.12, .27, .56), vec3(.72, .90, 1.), clamp(cd * .55 + lum * .55, 0., 1.)) + pow(cd, 16.) * .45; cc += .08 * vec3(sin(ch.x * 19. + vToonV.x * 9.), sin(ch.y * 19. + 2. + vToonV.y * 9.), sin(ch.z * 19. + 4.));
+    cc += step(.965, fract(ch.x * 7. + uTime * .23)) * .55; outgoingLight = mix(outgoingLight, cc, uCrystal * SOLID); }
+  if (uStone > .001) { float edge = uStone * 1.95 - .03 + sin(vRest.x * 37. + vRest.z * 23.) * .018 + sin(vRest.x * 91.) * .006, st = smoothstep(.004, -.004, vRest.y - edge), lum = dot(outgoingLight, vec3(.3, .6, .1));
+    vec3 sq = vRest * 9. + vec3(sin(vRest.y * 21.), sin(vRest.z * 17. + vRest.x * 13.), sin(vRest.x * 19.)) * .55; float vein = abs(sin(sq.x * 1.7 + sq.y * 1.1 + sq.z * 1.9));
+    float sl = smoothstep(.05, .75, dot(normalize(vToonN), normalize(vec3(.35, .6, .72)))); vec3 mc = mix(vec3(.40, .41, .47), vec3(.92, .91, .88), sl) * (.72 + .34 * min(lum * 1.6, 1.)); mc *= mix(.70, 1., smoothstep(.0, .13, vein)) * mix(.88, 1., smoothstep(.0, .05, abs(sin(sq.y * 2.3 - sq.x * 1.4)))); mc = mix(mc, vec3(1., .96, .86), .5 * (1. - smoothstep(.0, .012, abs(vRest.y - edge))) * step(uStone, .97));
+    outgoingLight = mix(outgoingLight, mc, st); }`;
+
+let bytes: Promise<ArrayBuffer> | null = null;
 
 export class Tessa {
   readonly group = new THREE.Group();
@@ -20,13 +47,23 @@ export class Tessa {
   readonly outlines: Record<string, THREE.SkinnedMesh> = {};
   readonly hairColor = { value: new THREE.Color('#3444ac') };
   readonly glow = { value: 0 };
+  /** Substance: 0..1 each. Stone climbs from the feet. */
+  readonly form = { stone: { value: 0 }, gel: { value: 0 }, crystal: { value: 0 } };
+  readonly wings = new Wings();
+  /** Per-garment damage and tension, read by the cloth shaders. */
+  readonly cloth = Object.fromEntries(GARMENTS.map((g) => [g, { tear: { value: 0 }, taut: { value: 0 } }])) as Record<GarmentId, { tear: { value: number }; taut: { value: number } }>;
+  private outfit: 'gothic' | 'summer' | null = null; private outfitMix = { value: 0 }; private gothic = { value: 0 }; private short = { value: 0 };
+  private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
+  private tuck = { torso: { value: 0 }, legs: { value: 0 } };
+  /** Lets the skirt out over a round middle, so nothing beneath pushes through it. */
+  readonly puff = { value: 0 };
   readonly worn: Record<GarmentId, boolean> = { hat: true, capelet: true, turtleneck: true, belt: true, skirt: true, tights: true, bootL: true, bootR: true };
   rig!: Rig;
 
   static async load(): Promise<Tessa> {
     const t = new Tessa();
-    const data = await fetchBytes(glbUrl);
-    const gltf = await new GLTFLoader().parseAsync(data, '');
+    const data = await (bytes ??= fetchBytes(glbUrl));
+    const gltf = await new GLTFLoader().parseAsync(data.slice(0), '');
     t.build(gltf.scene);
     return t;
   }
@@ -39,38 +76,44 @@ export class Tessa {
     this.group.add(root);
     root.updateMatrixWorld = () => {};       // Rig.write owns every bone matrix.
     this.rig = new Rig(skeleton);
-    const mats = this.materials();
+    const owner = (n: string) => GARMENTS.find((g) => GARMENT_MESHES[g].includes(n));
     for (const src of skinned) {
       const name = src.name, matName = (src.material as THREE.Material).name;
-      const { mat, ink, inkScale } = mats[matName];
+      const g = owner(name), { mat, ink, inkScale, cloth } = this.material(matName, name, g);
       if (src.geometry.attributes.uv) (mat as THREE.MeshToonMaterial).defines = { ...(mat as THREE.MeshToonMaterial).defines, TOON_UV: '', USE_UV: '' };
       const mesh = new THREE.SkinnedMesh(src.geometry, mat);
       mesh.name = name; mesh.bind(skeleton, new THREE.Matrix4()); mesh.bindMode = 'detached';
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = !['face', 'ears', 'hair', 'earrings'].includes(name);
       this.group.add(mesh); this.meshes[name] = mesh;
       if (ink) {
-        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1));
+        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth));
         o.bind(skeleton, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false;
         this.group.add(o); this.outlines[name] = o;
       }
     }
+    this.group.add(this.wings.group);
     for (const n of Object.values(GARMENT_MESHES).flat()) if (!this.meshes[n]) throw new Error(`Character model is missing "${n}"`);
     this.applyGarments(); this.setCat(false);
   }
 
-  private materials(): Record<string, { mat: THREE.Material; ink?: string; inkScale?: number }> {
-    const shineUniforms = { uGlow: this.glow };
+  private material(matName: string, mesh: string, g?: GarmentId): { mat: THREE.Material; ink?: string; inkScale?: number; cloth?: Parameters<typeof outlineMaterial>[2] } {
+    const tint = (this.tint[mesh] = { alt: { value: new THREE.Color() }, altBack: { value: new THREE.Color() } }), fabric = g && FABRICS[FABRIC_OF[mesh]];
+    const shineUniforms: Record<string, THREE.IUniform> = { uGlow: this.glow, uGel: this.form.gel, uCrystal: this.form.crystal, uStone: this.form.stone, uAlt: tint.alt, uAltBack: tint.altBack, uAltMix: this.outfitMix, uGothic: this.gothic };
+    const clothUniforms: Record<string, THREE.IUniform> = g ? { uTear: this.cloth[g].tear, uTaut: this.cloth[g].taut, uShort: this.short, uPuff: this.puff } : {}, cloth0 = fabric ? { fabric, uniforms: clothUniforms } : undefined;
+    const tucked = mesh === 'skin_torso' ? this.tuck.torso : mesh === 'skin_legs' ? this.tuck.legs : null, cloth = tucked ? { fabric: { hole: 'float h = -1.;', displace: TUCK }, uniforms: { uTuck: tucked, uTear: { value: 0 } } } : cloth0;
     const rim = 'outgoingLight += uGlow * vec3(.62,.72,.95) * (.09 + pow(1. - abs(dot(normalize(vToonN), normalize(vToonV))), 2.) * .9);';
-    const T = (o: Parameters<typeof toonMaterial>[0]) => toonMaterial({ ...o, uniforms: { ...o.uniforms, ...shineUniforms }, post: (o.post ?? '') + rim });
+    const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
+    const T = (o: ToonOptions) => toonMaterial({ ...o, fragment: dress + (o.fragment ?? ''), fabric, displace: tucked ? TUCK : undefined, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...(tucked ? { uTuck: tucked } : {}) }, post: (o.post ?? '') + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
-    return {
-      skin: { mat: T({ color: SKIN, shade: [1.16, 1.0, .92] }), ink: '#7a3d33', inkScale: .85 },
-      face: {
+    const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';
+    const all: Record<string, () => { mat: THREE.Material; ink?: string; inkScale?: number }> = {
+      skin: () => ({ mat: T({ color: SKIN, shade: [1.16, 1.0, .92] }), ink: '#7a3d33', inkScale: .85 }),
+      face: () => ({
         mat: T({ color: SKIN, shade: [1.16, 1.0, .92], bias: .55, uniforms: { uFace: { value: this.face.texture } }, fragment: 'vec4 fp = texture2D(uFace, vToonUv); if (vToonUv.y > 0.) diffuseColor.rgb = fp.rgb;' }),
         ink: '#7a3d33', inkScale: .85,
-      },
-      hair: {
+      }),
+      hair: () => ({
         mat: T({
           color: '#ffffff', shade: [.60, .60, .74], vertexColors: true, uniforms: { uHair: this.hairColor },
           // uv.x is the position across a lock (-1..1) plus 4 x lock number; uv.y runs root to tip.
@@ -86,38 +129,60 @@ export class Tessa {
             ring *= 1. - smoothstep(.30, .38, vToonUv.y) * (1. - smoothstep(.56, .66, vToonUv.y));
             outgoingLight += ring * mix(uHair, vec3(.45, .60, 1.), .5) * .26 * litK;`,
         }), ink: '#0f1440',
-      },
-      cloth: { mat: T({ color: '#62556d', fragment: fold, side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' },
-      capelet: { mat: T({ color: '#62556d', fragment: `if (gl_FrontFacing) { ${fold} }`, side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' },
-      lining: { mat: T({ color: '#241d2b', side: THREE.DoubleSide }) },
-      ribbon: { mat: T({ color: '#2743c8' }), ink: '#121a52' },
-      knit: {
+      }),
+      cloth: () => ({ mat: T({ color: '#62556d', fragment: mesh === 'skirt' ? fold + trim : fold, side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' }),
+      capelet: () => ({ mat: T({ color: '#62556d', fragment: `if (gl_FrontFacing) { ${fold} ${trim} }`, side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' }),
+      lining: () => ({ mat: T({ color: '#241d2b', side: THREE.DoubleSide }) }),
+      ribbon: () => ({ mat: T({ color: '#2743c8' }), ink: '#121a52' }),
+      knit: () => ({
         mat: T({ color: '#2f2b34', fragment: 'float rib = abs(fract(vToonUv.x*165.) - .5)*2.; float aa = clamp(fwidth(vToonUv.x*165.)*1.2,0.,1.); diffuseColor.rgb *= mix(mix(.62,1.12, smoothstep(.12,.5,rib)), .95, aa);' }),
         ink: '#0d0b11',
-      },
-      tights: { mat: T({ color: '#8d6860', post: `${fresnel} outgoingLight *= mix(1.06, .56, smoothstep(.25,.95,fres));` }), ink: '#2f1d20', inkScale: .85 },
-      leather: { mat: T({ color: '#38313d' }), ink: '#100d14' },
-      boot: {
+      }),
+      tights: () => ({ mat: T({ color: '#8d6860', fragment: 'if (uGothic * uAltMix > 0.) diffuseColor.rgb *= mix(1., mix(.32, 1.5, smoothstep(.48, .52, tri(vRest.y * 9.))), uAltMix);', post: `${fresnel} outgoingLight *= mix(1.06, .56, smoothstep(.25,.95,fres));` }), ink: '#2f1d20', inkScale: .85 }),
+      leather: () => ({ mat: T({ color: '#38313d' }), ink: '#100d14' }),
+      boot: () => ({
         mat: T({ color: '#3b363f', vertexColors: true, post: 'vec3 bn = normalize(vToonN); float hl = smoothstep(.955,.970, dot(bn, normalize(vec3(.35,.62,.70)))); outgoingLight += hl*vec3(.16,.15,.19);' }),
         ink: '#0d0b10',
-      },
-      indigo: { mat: T({ color: '#3f3568' }), ink: '#17122c' },
-      gathered: { mat: T({ color: '#3f3568', fragment: fold }), ink: '#17122c' },
-      fur: { mat: T({ color: '#ffffff', shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' },
-      earinner: { mat: T({ color: '#f3a9a0' }) },
-      gold: { mat: T({ color: '#d9962a', post: 'vec3 gn = normalize(vToonN); outgoingLight += smoothstep(.80,.88, dot(gn, normalize(vec3(-.3,.6,.7))))*vec3(.35,.32,.18);' }), ink: '#5a3208', inkScale: .8 },
+      }),
+      indigo: () => ({ mat: T({ color: '#3f3568' }), ink: '#17122c' }),
+      gathered: () => ({ mat: T({ color: '#3f3568', fragment: fold }), ink: '#17122c' }),
+      fur: () => ({ mat: T({ color: '#ffffff', shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' }),
+      earinner: () => ({ mat: T({ color: '#f3a9a0' }) }),
+      gold: () => ({ mat: T({ color: '#d9962a', post: 'vec3 gn = normalize(vToonN); outgoingLight += smoothstep(.80,.88, dot(gn, normalize(vec3(-.3,.6,.7))))*vec3(.35,.32,.18);' }), ink: '#5a3208', inkScale: .8 }),
     };
+    return { ...all[matName](), cloth };
   }
 
   setCat(on: boolean) { for (const n of ['cat_tail', 'cat_ears', 'cat_ears_inner']) this.show(n, on); }
 
   /** Shows garments and hides only the skin they fully cover, so nothing pokes through. */
   applyGarments() {
-    const w = this.worn;
-    for (const id of Object.keys(w) as GarmentId[]) for (const n of GARMENT_MESHES[id]) this.show(n, w[id]);
-    this.show('skin_torso', !w.turtleneck);
-    this.show('skin_legs', !w.tights);
+    const summer = this.outfit === 'summer' && this.outfitMix.value > .5, w = Object.fromEntries(GARMENTS.map((g) => [g, this.worn[g] && !(summer && SUMMER_OFF.includes(g))])) as Record<GarmentId, boolean>;
+    this.visibleGarments = w; this.short.value = +summer;
+    for (const id of GARMENTS) for (const n of GARMENT_MESHES[id]) this.show(n, w[id]);
+    // Skin shows through tears, tucked a few millimetres in so it never pokes out beside them.
+    const open = (g: GarmentId) => this.cloth[g].tear.value > 0 || this.cloth[g].taut.value > .01;
+    this.show('skin_torso', !w.turtleneck || summer || open('turtleneck')); this.tuck.torso.value = w.turtleneck ? .0055 : 0;
+    this.show('skin_legs', !w.tights || open('tights')); this.tuck.legs.value = w.tights ? .0050 : (w.bootL || w.bootR) ? .0030 : 0;
     this.show('skin_neck', true); this.show('bra', true); this.show('bloomers', true); this.show('bloomers_full', !w.skirt);
+  }
+  /** Colour a garment mesh is showing right now. */
+  colorOf(n: string) { return (this.meshes[n].material as THREE.MeshToonMaterial).color.clone().lerp(this.tint[n].alt.value, this.outfitMix.value); }
+
+  /** What is actually on screen, after damage and magical outfits. */
+  visibleGarments: Record<GarmentId, boolean> = { ...this.worn };
+
+  /** Takes the state of every garment for this frame. */
+  dress(state: Record<GarmentId, { tear: number; broken: boolean; taut: number }>, outfit: 'gothic' | 'summer' | null, mix: number) {
+    let changed = outfit !== this.outfit || (mix > .5) !== (this.outfitMix.value > .5);
+    for (const g of GARMENTS) {
+      const s = state[g], c = this.cloth[g], was = (c.tear.value > 0) !== (s.tear > 0) || (c.taut.value > .01) !== (s.taut > .01);
+      if (was || this.worn[g] === s.broken) changed = true;
+      c.tear.value = s.tear > 0 ? Math.pow(s.tear, .8) : 0; c.taut.value = s.taut; this.worn[g] = !s.broken;
+    }
+    if (outfit && outfit !== this.outfit) for (const [n, [a, b]] of Object.entries(OUTFITS[outfit])) { this.tint[n].alt.value.set(a); this.tint[n].altBack.value.set(b ?? a); }
+    this.outfit = outfit; this.outfitMix.value = outfit ? mix : 0; this.gothic.value = +(outfit === 'gothic');
+    if (changed) this.applyGarments();
   }
   private show(n: string, v: boolean) {
     if (this.meshes[n]) this.meshes[n].visible = v;

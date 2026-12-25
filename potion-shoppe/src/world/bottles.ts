@@ -1,22 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-/** One distinct silhouette and color per shelf slot, in slot order (left rack then right rack). */
 export interface BottleDesign { shape: string; color: string; label: string }
-export const BOTTLE_DESIGNS: BottleDesign[] = [
-  { shape: 'round', color: '#e0182f', label: 'round red bottle' },
-  { shape: 'diamond', color: '#1d4fe8', label: 'diamond blue bottle' },
-  { shape: 'flask', color: '#0f9a3c', label: 'long-necked green flask' },
-  { shape: 'star', color: '#ffc61a', label: 'star-shaped yellow bottle' },
-  { shape: 'square', color: '#7a2fe0', label: 'square purple bottle' },
-  { shape: 'gourd', color: '#1fc4c8', label: 'gourd-shaped teal bottle' },
-  { shape: 'cone', color: '#c81fd0', label: 'conical magenta bottle' },
-  { shape: 'pumpkin', color: '#ff8a14', label: 'pumpkin orange bottle' },
-  { shape: 'crescent', color: '#6a35ee', label: 'crescent violet bottle' },
-  { shape: 'hexagon', color: '#9bd81e', label: 'hexagonal lime bottle' },
-  { shape: 'heart', color: '#f0257e', label: 'heart-shaped pink bottle' },
-  { shape: 'longneck', color: '#1ea6e0', label: 'long-necked sky blue bottle' },
+const COLORS: [string, string][] = [['red', '#e0182f'], ['blue', '#1d4fe8'], ['green', '#0f9a3c'], ['yellow', '#ffc61a'], ['purple', '#7a2fe0'], ['teal', '#1fc4c8'], ['magenta', '#c81fd0'], ['orange', '#ff8a14'], ['violet', '#6a35ee'], ['lime', '#9bd81e'], ['pink', '#f0257e'], ['sky blue', '#1ea6e0']];
+const SHAPES: [string, string][][] = [
+  [['round', 'round'], ['diamond', 'diamond'], ['flask', 'long-necked flask,'], ['star', 'star-shaped'], ['square', 'square'], ['gourd', 'gourd-shaped'], ['cone', 'conical'], ['pumpkin', 'pumpkin-shaped'], ['crescent', 'crescent'], ['hexagon', 'hexagonal'], ['heart', 'heart-shaped'], ['longneck', 'long-necked']],
+  [['teardrop', 'teardrop'], ['barrel', 'barrel-shaped'], ['bell', 'bell-shaped'], ['clover', 'clover-shaped'], ['spindle', 'spindle-shaped'], ['tower', 'three-tiered'], ['triangle', 'triangular'], ['mushroom', 'mushroom-shaped'], ['hourglass', 'hourglass'], ['octagon', 'octagonal'], ['crystal', 'faceted'], ['onion', 'onion-shaped']],
 ];
+/** One look per shelf slot, twelve to a page. Pages alternate between two sets of silhouettes and shift the colors, so no two bottles share both. */
+export const BOTTLE_DESIGNS: BottleDesign[] = Array.from({ length: 50 }, (_, n) => {
+  const page = Math.floor(n / 12), i = n % 12, [shape, look] = SHAPES[page % 2][i], [name, color] = COLORS[(i + [0, 4, 7, 9, 2][page]) % 12];
+  return { shape, color, label: `${look} ${name} bottle`.replace('flask, green bottle', 'green flask').replace(/flask, (.*) bottle/, '$1 flask') };
+});
 
 interface Parts { body: THREE.BufferGeometry; neck: [number, number, number]; fill: number; center: number; half: number }
 type P2 = [number, number];
@@ -52,6 +47,18 @@ function shapeOf(name: string): Parts {
     }
     case 'hexagon': return { body: extrude(poly(6, .118, 0, .115), .07, .018), neck: [.036, .215, .295], fill: .165, center: .11, half: .11 };
     case 'heart': { const s = new THREE.Shape(); s.moveTo(0, .015); s.bezierCurveTo(-.05, .06, -.128, .11, -.118, .175); s.bezierCurveTo(-.108, .232, -.03, .235, 0, .19); s.bezierCurveTo(.03, .235, .108, .232, .118, .175); s.bezierCurveTo(.128, .11, .05, .06, 0, .015); return { body: extrude(s, .055, .018), neck: [.034, .195, .29], fill: .175, center: .12, half: .12 }; }
+    case 'teardrop': return { body: lathe([[0, 0], [.05, 0], [.118, .065], [.100, .125], [.050, .20], [.030, .27]]), neck: [.030, .255, .335], fill: .145, center: .115, half: .115 };
+    case 'barrel': return { body: lathe([[0, 0], [.085, 0], [.096, .012], [.118, .10], [.096, .19], [.080, .205], [.036, .23]]), neck: [.036, .22, .295], fill: .155, center: .11, half: .11 };
+    case 'bell': return { body: lathe([[0, 0], [.125, 0], [.130, .015], [.100, .07], [.082, .15], [.055, .205], [.030, .228]]), neck: [.030, .215, .315], fill: .15, center: .11, half: .11 };
+    case 'onion': return { body: lathe([[0, 0], [.045, 0], [.130, .060], [.122, .105], [.050, .155], [.026, .195], [.024, .30]]), neck: [.024, .29, .375], fill: .115, center: .11, half: .11 };
+    case 'spindle': return { body: lathe([[0, 0], [.065, 0], [.036, .022], [.055, .065], [.102, .15], [.050, .24], [.028, .285]]), neck: [.028, .27, .345], fill: .175, center: .14, half: .13 };
+    case 'tower': return { body: lathe([[0, 0], [.112, 0], [.116, .012], [.114, .075], [.082, .086], [.084, .15], [.054, .162], [.055, .22], [.030, .236]]), neck: [.030, .225, .31], fill: .165, center: .11, half: .11 };
+    case 'mushroom': return { body: lathe([[0, 0], [.055, 0], [.052, .080], [.125, .105], [.122, .160], [.070, .210], [.030, .228]]), neck: [.030, .218, .30], fill: .165, center: .12, half: .11 };
+    case 'hourglass': return { body: lathe([[0, 0], [.100, 0], [.104, .035], [.040, .112], [.098, .185], [.092, .215], [.034, .238]]), neck: [.034, .226, .30], fill: .185, center: .12, half: .12 };
+    case 'triangle': return { body: extrude(poly(3, .140, Math.PI / 2, .090), .055, .018), neck: [.028, .205, .305], fill: .125, center: .09, half: .10 };
+    case 'clover': return { body: extrude(poly(72, (i) => .092 + .028 * Math.cos(i / 72 * Math.PI * 6), Math.PI / 2, .118), .05, .018), neck: [.030, .225, .305], fill: .16, center: .118, half: .11 };
+    case 'octagon': return { body: extrude(poly(8, .118, Math.PI / 8, .125), .06, .016), neck: [.032, .22, .30], fill: .165, center: .12, half: .11 };
+    case 'crystal': return { body: flatN(facet([[0, 0], [.080, 0], [.112, .065], [.092, .185], [.030, .245]], 5)), neck: [.028, .23, .31], fill: .165, center: .12, half: .12 };
     case 'neutralizer': return { body: lathe([[0, 0], [.075, 0], [.12, .045], [.122, .10], [.075, .17], [.036, .215], [.03, .27]]), neck: [.03, .26, .325], fill: .15, center: .11, half: .11 };
     default: return { body: lathe([[0, 0], [.065, 0], [.112, .05], [.11, .11], [.06, .162], [.028, .185], [.025, .22], [.025, .30]]), neck: [.025, .29, .375], fill: .125, center: .12, half: .12 };
   }
@@ -109,6 +116,7 @@ export class Bottle {
     this.group.add(new THREE.Mesh(liquidGeo, this.liquid), shell, this.cork);
     this.height = n1 + .038;
   }
+  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }
   setOpen(open: boolean) { this.cork.visible = !open; }
   /** Keeps the liquid surface level however the bottle is tipped. fill: 1 = full. */
   settle(fill: number) {

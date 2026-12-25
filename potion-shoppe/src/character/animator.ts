@@ -57,17 +57,24 @@ export class Animator {
 
     // -------------------------------------------------- proportions
     rig.resetPose(); rig.resetShape();
-    for (const S of ['L', 'R']) { by['hand' + S].grow = shape.hands; by['foot' + S].grow = shape.feet; by['thigh' + S].length = by['shin' + S].length = shape.legs; }
+    const m = shape.muscle, f = shape.inflate, rub = shape.rubber, legs = shape.legs * (1 + rub * .07 * (1 + Math.sin(t * 2.6)) * still), limb = { armL: shape.armL, armR: shape.armR, legL: shape.legL, legR: shape.legR }, shortLeg = Math.min(limb.legL, limb.legR);
+    for (const S of ['L', 'R'] as const) {
+      const arm = limb[`arm${S}`], leg = limb[`leg${S}`], ph = S === 'L' ? 0 : 1.9;
+      by['hand' + S].grow = shape.hands; by['foot' + S].grow = shape.feet; by['thigh' + S].grow = leg; by['upperArm' + S].grow = arm;
+      by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
+      by['upperArm' + S].girth = 1 + .55 * m + .60 * f - .12 * Math.min(1, rub); by['forearm' + S].girth = 1 + .40 * m + .35 * f - .12 * Math.min(1, rub); by['thigh' + S].girth = 1 + .32 * m + .42 * f; by['shin' + S].girth = 1 + .30 * m + .26 * f; by['clavicle' + S].girth = 1 + .20 * m;
+    }
+    by.hips.girth = 1 + .10 * m + .62 * f; by.spine.girth = 1 + .05 * m + .86 * f; by.waist.girth = 1 + .06 * m + .96 * f; by.chest.girth = 1 + .20 * m + .72 * f; by.upperChest.girth = 1 + .24 * m + .40 * f; by.neck.girth = 1 + .22 * m + .12 * f; by.head.grow = shape.head;
     const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; this.tessa.setCat(shape.cat > .01);
 
     this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
 
     // -------------------------------------------------- stance: hips follow leg length and foot size, feet stay planted
-    const boots = this.tessa.worn.bootL, ankle0 = by.footL.rest.y, ankleY = ankle0 * shape.feet + (boots ? SOLE * shape.feet : 0);
-    const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, ball = .105 * shape.feet;
+    const on = this.tessa.visibleGarments, ankle0 = by.footL.rest.y, ankleOf = (S: 'L' | 'R') => (ankle0 + (on[`boot${S}`] ? SOLE : 0)) * shape.feet * limb[`leg${S}`], ankleY = shortLeg === limb.legL ? ankleOf('L') : ankleOf('R');
+    const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, ball = .105 * shape.feet, heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
     const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
-    const legRise = (by.thighL.rest.y - ankle0) * (shape.legs - 1), liftAnkle = ankleY * Math.cos(heel) + ball * Math.sin(heel);
-    rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise - .006 - duck * .42 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35);
+    const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + ball * Math.sin(heel);
+    rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35);
 
     // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
     const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead.lengthSq() ? this.lastHead : V(0, 1.5, 0));
@@ -86,13 +93,13 @@ export class Animator {
     rig.solve();
 
     // -------------------------------------------------- legs
-    const stance = Math.max(.086, .046 * shape.feet + .012) + W('balance') * .02;
+    const stance = Math.max(.086, .046 * shape.feet + .012) + W('balance') * .02 + .055 * f + .02 * m + heavy * .02;
     for (const S of ['L', 'R'] as const) {
       const s = S === 'L' ? 1 : -1, dangle = air * (.02 + Math.sin(t * 1.9 + s) * .012);
-      const p = V(s * lerp(stance, .07, air), liftAnkle - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * ball);
+      const p = V(s * lerp(stance * (.5 + .5 * limb[`leg${S}`]), .07, air), ankleOf(S) * Math.cos(heel) + ball * Math.sin(heel) - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * ball);
       rig.ik(by['thigh' + S], by['shin' + S], by['foot' + S], p, V(s * .14, 0, 1));
       rig.orient(by['foot' + S], new THREE.Quaternion().setFromEuler(new THREE.Euler(heel + air * .62, s * lerp(.13, .04, air), 0, 'YXZ')));
-      if (!boots) for (let i = 1; i <= 5; i++) by['toe' + i + S].q.setFromAxisAngle(X, -heel * .9 + air * .3);
+      if (!on[`boot${S}`]) for (let i = 1; i <= 5; i++) by['toe' + i + S].q.setFromAxisAngle(X, -heel * .9 + air * .3);
     }
 
     // -------------------------------------------------- bottle, then arms
@@ -101,7 +108,7 @@ export class Animator {
       const g: ArmGoal = { p: V(), pole: V(), fingers: V(), palm: V(), curl: 0, index: 0 };
       for (const [name] of this.poses) { const w = W(name), a = this.goal(name, S, shape); g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
       // Wrists slide around the hips and skirt instead of cutting through them while poses blend.
-      const e = (g.p.x / .205) ** 2 + (g.p.z / .185) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
+      const e = (g.p.x / (.205 * by.hips.girth)) ** 2 + (g.p.z / (.185 * by.hips.girth)) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
@@ -110,7 +117,7 @@ export class Animator {
         j.q.setFromAxisAngle(H.curl, c * [.75, 1.05, .8][k]);
       }));
       // The capelet lifts with the upper arm but lags behind it.
-      const dir = V().copy(by['forearm' + S].P).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13); dir.normalize();   // cloth never folds across the chest
+      const dir = V().copy(by['forearm' + S].P).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13 + .25 * f); dir.normalize();   // cloth never folds across the chest
       this.capeLift[S] = damp(this.capeLift[S], this.relaxed[S].angleTo(dir), 8, dt);
       by['cape' + S].q.slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(this.relaxed[S], dir), .80);
     }
@@ -151,12 +158,12 @@ export class Animator {
   }
 
   private goal(name: PoseName, S: 'L' | 'R', shape: Shape): ArmGoal {
-    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = shape.hands, k = G - 1;
+    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = shape.hands * (S === 'L' ? shape.armL : shape.armR), k = G - 1, f = shape.inflate, m = shape.muscle, reachOf = by['upperArm' + S].length * by['upperArm' + S].grow;
     const chest = (x: number, y: number, z: number) => rig.point(by.upperChest, V(x, y, z)), head = (x: number, y: number, z: number) => rig.point(by.head, V(x, y, z));
     const A = (p: THREE.Vector3, pole: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3, curl: number, index = curl): ArgT => ({ p, pole, fingers, palm, curl, index });
     // Enlarged hands need more clearance; every goal backs the wrist off along the fingers by the extra hand length.
     const reach = (g: ArgT, amount = .085) => { g.p.addScaledVector(g.fingers.clone().normalize(), -k * amount); return g; };
-    const rest = () => A(sh.clone().add(V(s * (.062 + k * .055), -.478, .035 + k * .02)), V(s * .35, 0, -1), V(s * .05, -1, .10), V(-s, 0, -.28), .34, .22);
+    const rest = () => A(sh.clone().add(V(s * (.062 + k * .055 + f * .20 + m * .05), -.478 * reachOf, .035 + k * .02)), V(s * .35, 0, -1), V(s * .05, -1, .10), V(-s, 0, -.28), .34, .22);
     switch (name) {
       case 'think': return S === 'R' ? reach(A(head(-.052 - k * .02, -.105, .100), V(-.55, -1, .12), V(.42, .86, -.10), V(.35, .12, -.93), 1.05, .16), .10) : A(sh.clone().add(V(-.04 + k * .06, -.33, .19 + k * .04)), V(1, -.45, -.35), V(-1, .12, .12), V(0, .2, -1), .45);
       case 'inspectHands': return reach(A(chest(s * (.125 + k * .075), -.085, .27 + k * .05), V(s * .8, -1, -.1), V(s * .10, 1, .22), V(-s * .18, .15, -1), .16 + .05 * Math.sin(this.t * 3)), .075);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FABRIC_LIB, type Fabric } from './fabric';
 
 /** Shared uniforms for every cel-shaded surface. */
 export const toonGlobals = {
@@ -24,7 +25,12 @@ export interface ToonOptions {
   shade?: [number, number, number];
   /** Shifts the light/shadow boundary. */
   bias?: number;
+  /** Damage recipe for clothing. `uTear` and `uTaut` must be among the uniforms. */
+  fabric?: Fabric;
+  /** GLSL that may modify `transformed`, in rest-pose metres. */
+  displace?: string;
 }
+const holeFn = (f: Fabric) => `${FABRIC_LIB}\nfloat tornAt(vec3 p, float k) { ${f.hole} return h; }`;
 
 export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({
@@ -34,14 +40,17 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const bias = { value: o.bias ?? 0 };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, o.uniforms, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
+    const decl = Object.entries(o.uniforms ?? {}).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n'), move = (o.fabric?.displace ?? '') + (o.displace ?? '');
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV;')
+      .replace('#include <common>', `#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;\n${move ? decl : ''}\n${o.fabric?.displace ? FABRIC_LIB : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = position; ${move}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvToonN = normalize(normalMatrix * objectNormal); vToonV = -mvPosition.xyz;\n#ifdef TOON_UV\nvToonUv = uv;\n#else\nvToonUv = vec2(0.);\n#endif');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV;
+        varying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;
         uniform vec3 uBack; uniform float uBias; uniform float uTime;
-        ${Object.entries(o.uniforms ?? {}).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n')}`)
+        ${decl}
+        ${o.fabric ? holeFn(o.fabric) : ''}`)
       .replace('#include <gradientmap_pars_fragment>', `
         vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
           float d = dot( normal, lightDirection ) + uBias;
@@ -49,11 +58,13 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
-        ${o.fragment ?? ''}`)
+        ${o.fragment ?? ''}
+        ${o.fabric ? `if (uTear > 0. ${o.fabric.hole.includes('uShort') ? '|| uShort > .5' : ''}) { float th = tornAt(vRest, uTear); if (th > 0.) discard; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
+        ${o.fabric?.crease ? `if (uTaut > 0.) { vec2 cq = vec2(abs(vRest.x) - ${o.fabric.crease[0].toFixed(3)}, vRest.y - ${o.fabric.crease[1].toFixed(3)}); float cl = sin(cq.y * 210. + cq.x * 120. + sin(vRest.x * 60. + vRest.z * 50.) * 1.3); diffuseColor.rgb *= 1. - .42 * uTaut * smoothstep(.62, .80, cl) * exp(-dot(cq, cq) / ${(o.fabric.crease[2] ** 2 * 1.6).toFixed(5)}); }` : ''}`)
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
-  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined]);
+  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, Object.keys(o.uniforms ?? {})]);
   m.customProgramCacheKey = () => key;
   m.userData.outline = o.outline;
   return m;
@@ -69,13 +80,18 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1): THREE.Material {
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }): THREE.Material {
   const key = new THREE.Color(color).getHexString() + scale;
-  const hit = outlineCache.get(key);
+  const hit = cloth ? undefined : outlineCache.get(key);
   if (hit) return hit;
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } });
+    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms);
+    if (cloth) {
+      const decl = Object.entries(cloth.uniforms).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n');
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${decl}\n${cloth.fabric.displace ? FABRIC_LIB : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = position; ${cloth.fabric.displace ?? ''}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${decl}\n${holeFn(cloth.fabric)}`).replace('#include <color_fragment>', `#include <color_fragment>\nif (uTear > 0. ${cloth.fabric.hole.includes('uShort') ? '|| uShort > .5' : ''}) { if (tornAt(vRest, uTear) > -.001) discard; }`);
+    }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec2 uResolution; uniform float uOutlinePx; uniform float uScale;')
       // MeshBasicMaterial skips normals unless an env map is used; compute them ourselves.
@@ -91,7 +107,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1): TH
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale * 2. / uResolution * gl_Position.w;`);
   };
-  m.customProgramCacheKey = () => 'outline';
-  outlineCache.set(key, m);
+  m.customProgramCacheKey = () => 'outline' + (cloth?.fabric.hole ?? '');
+  if (!cloth) outlineCache.set(key, m);
   return m;
 }

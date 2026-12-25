@@ -4,7 +4,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LANDMARKS, rng } from '../sim/simulation';
-import { BOTTLE_DESIGNS, Bottle } from './bottles';
+import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import { floorboards, garden, moonChart, plaster, radial, shingles, windowLight, woodGrain } from './paint';
 
 export const WALL_Z = -3.57;
@@ -59,10 +59,13 @@ class Section {
 /** Camera position in the room's own metres, plus whether it is looking down. */
 export interface View { x: number; y: number; z: number; above: boolean; roofGone: boolean }
 
-export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; hit: THREE.Mesh; glow: THREE.Sprite }
+/** `index` is the place on the racks, 0 to 11. `filled` is false where the current page has no bottle. */
+export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; hit: THREE.Mesh; glow: THREE.Sprite; filled: boolean; arrive: number }
 
 export class Shop {
   readonly group = new THREE.Group();
+  /** Everything that belongs to the building. Room-scale potions resize this and nothing else. */
+  private inside = new THREE.Group(); private garden = new THREE.Group(); room = 1;
   readonly slots: Slot[] = [];
   private ink = new LineMaterial({ color: '#35170c', linewidth: 1.4 });
   readonly inks: LineMaterial[] = [this.ink];
@@ -85,14 +88,14 @@ export class Shop {
     this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof(); this.outside();
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(.225, .0075, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: false, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
     const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: false })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
-    for (const s of this.sections) { s.seal(this.inks); this.group.add(s.group); } this.group.add(this.bottles);
+    for (const s of this.sections) { s.seal(this.inks); this.inside.add(s.group); } this.inside.add(this.bottles); this.group.add(this.inside, this.garden);
   }
 
   private surfaces() {
     const H = LANDMARKS.ceiling, wall = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z), new THREE.MeshBasicMaterial({ map: plaster() }));
     const ft = floorboards(); ft.repeat.set(HALF_W * 2 / 5.4, (APRON_Z - WALL_Z) / 2.7);
     const boards = (a: number, b: number) => { const g = new THREE.PlaneGeometry(HALF_W * 2, b - a).rotateX(-Math.PI / 2).translate(0, 0, (a + b) / 2), uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, (APRON_Z - p.getZ(i)) / (APRON_Z - WALL_Z)); return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: ft })); };
-    this.group.add(boards(WALL_Z, FRONT_Z)); this.apron.group.add(boards(FRONT_Z, APRON_Z)); this.back.group.add(wall);
+    this.inside.add(boards(WALL_Z, FRONT_Z)); this.apron.group.add(boards(FRONT_Z, APRON_Z)); this.back.group.add(wall);
     const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff', to: THREE.Group = this.group) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; to.add(m); return m; };
     decal(new THREE.PlaneGeometry(4.3, 3.0).translate(1.55, 1.28, WALL_Z + .002), windowLight(.62, 3, 3, '#fff0b8'), .62, 1, '#ffffff', this.back.group);
     decal(new THREE.PlaneGeometry(6.2, 3.1).rotateX(-Math.PI / 2).translate(.3, .002, -1.15), windowLight(.85, 3, 3, '#ffd98a'), .62, 1);
@@ -101,7 +104,7 @@ export class Shop {
     decal(new THREE.PlaneGeometry(HALF_W * 2, .7).rotateX(-Math.PI / 2).translate(0, .003, WALL_Z + .35), edge, .75, 2, '#ffffff', this.back.group);
     decal(new THREE.PlaneGeometry(HALF_W * 2, .55).translate(0, LANDMARKS.beam - .275, WALL_Z + .004), edge, .55, 2, '#ffffff', this.back.group);
     for (const s of [-1, 1]) decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3, '#ffffff', this.back.group);
-    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.group.add(receiver);
+    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.inside.add(receiver);
     const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
     const c = new Carpenter();
     const L = DOOR_X - .665, R = DOOR_X + .665; // baseboard, interrupted by the door
@@ -211,7 +214,7 @@ export class Shop {
       anchor.position.set(cx + s * .245, y + .004, zc + .09); bottle.group.scale.setScalar(SHELF_SCALE); anchor.add(bottle.group);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: design.color, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(0, .14, -.10); glow.scale.setScalar(.46); anchor.add(glow);
       const hit = new THREE.Mesh(new THREE.BoxGeometry(.46, .46, .4).translate(0, .2, .05), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.slot = index; anchor.add(hit);
-      this.bottles.add(anchor); this.slots[index] = { index, bottle, anchor, hit, glow };
+      this.bottles.add(anchor); this.slots[index] = { index, bottle, anchor, hit, glow, filled: true, arrive: 1 };
     }));
   }
 
@@ -228,23 +231,29 @@ export class Shop {
   }
 
   private outside() {
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float h; void main(){ vec3 c = mix(vec3(1.,.86,.66), vec3(.50,.72,.93), smoothstep(-.02,.45,h)); gl_FragColor = vec4(c,1.); }' })); this.group.add(sky);
-    const grass = new THREE.Mesh(new THREE.CircleGeometry(170, 48).rotateX(-Math.PI / 2).translate(0, -.24, 0), new THREE.MeshBasicMaterial({ color: '#8fae5a' })); this.group.add(grass);
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float h; void main(){ vec3 c = mix(vec3(1.,.86,.66), vec3(.50,.72,.93), smoothstep(-.02,.45,h)); gl_FragColor = vec4(c,1.); }' })); this.garden.add(sky);
+    const grass = new THREE.Mesh(new THREE.CircleGeometry(170, 48).rotateX(-Math.PI / 2).translate(0, -.24, 0), new THREE.MeshBasicMaterial({ color: '#8fae5a' })); this.garden.add(grass);
     const r = rng(77), leaf = ['#5f8a45', '#6f9a4c', '#527a3e'].map((c) => new THREE.MeshBasicMaterial({ color: c })), trunk = new THREE.MeshBasicMaterial({ color: '#6b432b' });
     for (let i = 0; i < 54; i++) { // trees ring the garden for scale; about 4 to 7 m tall
       const back = i < 26, a = -.25 + r() * (Math.PI + .5), d = 15 + r() * 26, x = Math.cos(a) * d * (back ? 1 : 1.1) + (back ? 0 : Math.sign(Math.cos(a)) * 3), z = back ? -Math.abs(Math.sin(a) * d) - 5 : Math.abs(Math.sin(a) * d) + 7, h = 4 + r() * 3, t = new THREE.Group(); t.position.set(x, -.24, z);
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(.14, .2, h * .45, 7).translate(0, h * .22, 0), trunk); t.add(tr);
-      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.group.add(t); this.trees.push({ g: t, k: 1 });
+      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.garden.add(t); this.trees.push({ g: t, k: 1 });
     }
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, APRON_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.group.add(path);
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, APRON_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.garden.add(path);
   }
 
   /** Clears whatever stands between the camera and Tessa. */
   see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null) {
-    const v: View = { x: camera.x, y: camera.y, z: camera.z, above, roofGone };
+    const k = this.room, v: View = { x: camera.x / k, y: camera.y / k, z: camera.z / k, above, roofGone };
     for (const s of this.sections) s.update(dt, v, calm);
-    const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = shelf || s.index === held; this.ring.visible = shelf && this.selected;
+    const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = s.filled && (shelf || s.index === held); this.ring.visible = shelf && this.selected;
     for (const t of this.trees) { const near = t.g.position.x * toward.x + t.g.position.z * toward.z > 3; t.k = calm || dt === 0 ? +!near : THREE.MathUtils.damp(t.k, near ? 0 : 1, 9, dt); t.g.visible = t.k > .02; t.g.scale.setScalar(Math.max(t.k, .001)); }
+  }
+  setRoom(k: number) { if (k === this.room) return; this.room = k; this.inside.scale.setScalar(k); this.garden.position.y = .24 * (1 - k); }
+
+  /** Swaps the twelve bottles on the racks. */
+  stock(designs: (BottleDesign | undefined)[]) {
+    this.slots.forEach((s, i) => { const d = designs[i]; s.filled = !!d; if (!d) return; s.bottle.dispose(); s.bottle = new Bottle(d); s.bottle.group.scale.setScalar(SHELF_SCALE); s.anchor.add(s.bottle.group); s.glow.material.color.set(d.color); s.arrive = 0; });
   }
   get shelvesShown() { return this.back.shown; }
 
@@ -256,6 +265,7 @@ export class Shop {
       const open = damage[f.kind] ? THREE.MathUtils.clamp(Math.max(.22, (reach + .3 - tip) / span), 0, f.kind === 'roof' ? 1.35 : 1.25) : 0;
       f.angle = calm ? open : THREE.MathUtils.damp(f.angle, open, 7, dt); f.pivot.rotation.z = -f.side * f.angle;
     }
+    this.slots.forEach((s, i) => { if (s.arrive < 1) s.arrive = calm ? 1 : Math.min(1, s.arrive + dt * 3.2 / (1 + (i % 6) * .16)); });
     for (const b of this.bits) if (b.life > 0) {
       b.life -= dt; b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += b.w.x * dt; b.m.rotation.z += b.w.z * dt;
       if (b.m.position.y < .03) { b.m.position.y = .03; b.v.set(b.v.x * .4, Math.abs(b.v.y) * .18, b.v.z * .4); b.w.multiplyScalar(.4); b.m.rotation.x *= .8; }
@@ -264,11 +274,11 @@ export class Shop {
   burst(y: number, count: number) {
     const r = rng(100 + this.spawned++), mat = new THREE.MeshBasicMaterial({ color: '#8a5030' });
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(.10 + r() * .32, .035, .06 + r() * .05), mat), a = r() * 6.28; m.position.set(Math.cos(a) * (.8 + r()), y, Math.sin(a) * (.8 + r())); this.group.add(m);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(.10 + r() * .32, .035, .06 + r() * .05), mat), a = r() * 6.28; m.position.set(Math.cos(a) * (.8 + r()), y, Math.sin(a) * (.8 + r())); this.inside.add(m);
       this.bits.push({ m, v: new THREE.Vector3(Math.cos(a) * (.8 + r() * 1.6), 1 + r() * 2.4, Math.sin(a) * (.8 + r() * 1.6)), w: new THREE.Vector3(r() * 9 - 4, 0, r() * 9 - 4), life: 6 });
     }
   }
-  restore() { for (const b of this.bits) { this.group.remove(b.m); b.m.geometry.dispose(); } this.bits = []; }
+  restore() { for (const b of this.bits) { this.inside.remove(b.m); b.m.geometry.dispose(); } this.bits = []; }
 
   private selected = false;
   select(index: number | null) { this.selected = this.ring.visible = index !== null; if (index !== null) { this.ring.position.copy(this.slots[index].anchor.position); this.ring.position.y += .175; } }
