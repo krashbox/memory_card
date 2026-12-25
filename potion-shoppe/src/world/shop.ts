@@ -5,7 +5,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle } from './bottles';
-import { floorboards, plaster, radial, shingles, windowLight, woodGrain } from './paint';
+import { floorboards, garden, moonChart, plaster, radial, shingles, windowLight, woodGrain } from './paint';
 
 export const WALL_Z = -3.57;
 const HALF_W = 5.45, FRONT_Z = 2.35, APRON_Z = 7, RACK_X = 3.23, DOOR_X = -2.07, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
@@ -40,12 +40,40 @@ class Carpenter {
   }
 }
 
+/** A part of the building that melts away while the camera is on its far side. Owns private copies of its materials. */
+class Section {
+  readonly group = new THREE.Group(); private mats: { m: THREE.Material; opacity: number; clear: boolean }[] = []; private k = 1;
+  constructor(readonly hidden: (c: View) => boolean) {}
+  /** Call once everything has been added. */
+  seal(inks: LineMaterial[]) {
+    const own = new Map<THREE.Material, THREE.Material>();
+    this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.material || Array.isArray(m.material)) return; let c = own.get(m.material); if (!c) { c = m.material.clone(); own.set(m.material, c); this.mats.push({ m: c, opacity: c.opacity, clear: c.transparent }); if ((c as LineMaterial).isLineMaterial) inks.push(c as LineMaterial); } m.material = c; });
+  }
+  get shown() { return this.k > .5; }
+  update(dt: number, view: View, calm: boolean) {
+    const want = this.hidden(view) ? 0 : 1, was = this.k; this.k = calm || dt === 0 ? want : THREE.MathUtils.clamp(this.k + Math.sign(want - this.k) * dt * 4.5, 0, 1); if (this.k === was) return;
+    this.group.visible = this.k > 0;
+    for (const s of this.mats) { s.m.opacity = s.opacity * this.k; const t = s.clear || this.k < 1; if (s.m.transparent !== t) { s.m.transparent = t; s.m.needsUpdate = true; } }
+  }
+}
+/** Camera position in the room's own metres, plus whether it is looking down. */
+export interface View { x: number; y: number; z: number; above: boolean; roofGone: boolean }
+
 export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; hit: THREE.Mesh; glow: THREE.Sprite }
 
 export class Shop {
   readonly group = new THREE.Group();
   readonly slots: Slot[] = [];
-  readonly ink = new LineMaterial({ color: '#35170c', linewidth: 1.4 });
+  private ink = new LineMaterial({ color: '#35170c', linewidth: 1.4 });
+  readonly inks: LineMaterial[] = [this.ink];
+  private back = new Section((c) => c.z < WALL_Z + .62);
+  private front = new Section((c) => c.z > FRONT_Z - .2);
+  private apron = new Section((c) => c.z <= FRONT_Z - .2);
+  private sides = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3));
+  private tops = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3 || (c.above && !c.roofGone && c.y > LANDMARKS.beam - .45)));
+  private sections = [this.back, this.front, this.apron, ...this.sides, ...this.tops];
+  private trees: { g: THREE.Group; k: number }[] = [];
+  private bottles = new THREE.Group();
   readonly ring: THREE.Mesh;
   private wood = new THREE.MeshBasicMaterial({ map: woodGrain(), vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private gold = new THREE.MeshBasicMaterial({ color: '#dca03a' });
@@ -54,65 +82,88 @@ export class Shop {
   private spawned = 0;
 
   constructor() {
-    this.surfaces(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof(); this.outside();
+    this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof(); this.outside();
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(.225, .0075, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: false, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: false })); halo.renderOrder = 5; this.ring.add(halo); this.group.add(this.ring);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: false })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
+    for (const s of this.sections) { s.seal(this.inks); this.group.add(s.group); } this.group.add(this.bottles);
   }
 
   private surfaces() {
     const H = LANDMARKS.ceiling, wall = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z), new THREE.MeshBasicMaterial({ map: plaster() }));
     const ft = floorboards(); ft.repeat.set(HALF_W * 2 / 5.4, (APRON_Z - WALL_Z) / 2.7);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, 0, (APRON_Z + WALL_Z) / 2), new THREE.MeshBasicMaterial({ map: ft }));
-    this.group.add(wall, floor);
-    const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff') => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; this.group.add(m); return m; };
-    decal(new THREE.PlaneGeometry(4.3, 3.0).translate(1.55, 1.28, WALL_Z + .002), windowLight(.62, 3, 3, '#fff0b8'), .62, 1);
+    const boards = (a: number, b: number) => { const g = new THREE.PlaneGeometry(HALF_W * 2, b - a).rotateX(-Math.PI / 2).translate(0, 0, (a + b) / 2), uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, (APRON_Z - p.getZ(i)) / (APRON_Z - WALL_Z)); return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: ft })); };
+    this.group.add(boards(WALL_Z, FRONT_Z)); this.apron.group.add(boards(FRONT_Z, APRON_Z)); this.back.group.add(wall);
+    const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff', to: THREE.Group = this.group) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; to.add(m); return m; };
+    decal(new THREE.PlaneGeometry(4.3, 3.0).translate(1.55, 1.28, WALL_Z + .002), windowLight(.62, 3, 3, '#fff0b8'), .62, 1, '#ffffff', this.back.group);
     decal(new THREE.PlaneGeometry(6.2, 3.1).rotateX(-Math.PI / 2).translate(.3, .002, -1.15), windowLight(.85, 3, 3, '#ffd98a'), .62, 1);
     // Soft darkening where the floor meets the wall and beneath the racks.
     const edge = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d')!, l = g.createLinearGradient(0, 0, 0, 64); l.addColorStop(0, 'rgba(70,24,8,.55)'); l.addColorStop(1, 'rgba(70,24,8,0)'); g.fillStyle = l; g.fillRect(0, 0, 4, 64); return c; })()); edge.colorSpace = THREE.SRGBColorSpace;
-    decal(new THREE.PlaneGeometry(HALF_W * 2, .7).rotateX(-Math.PI / 2).translate(0, .003, WALL_Z + .35), edge, .75, 2);
-    decal(new THREE.PlaneGeometry(HALF_W * 2, .55).translate(0, LANDMARKS.beam - .275, WALL_Z + .004), edge, .55, 2);
-    for (const s of [-1, 1]) decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3);
+    decal(new THREE.PlaneGeometry(HALF_W * 2, .7).rotateX(-Math.PI / 2).translate(0, .003, WALL_Z + .35), edge, .75, 2, '#ffffff', this.back.group);
+    decal(new THREE.PlaneGeometry(HALF_W * 2, .55).translate(0, LANDMARKS.beam - .275, WALL_Z + .004), edge, .55, 2, '#ffffff', this.back.group);
+    for (const s of [-1, 1]) decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3, '#ffffff', this.back.group);
     const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.group.add(receiver);
-    const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.group.add(wallShade);
+    const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
     const c = new Carpenter();
     const L = DOOR_X - .665, R = DOOR_X + .665; // baseboard, interrupted by the door
     c.board((L - HALF_W) / 2, .075, WALL_Z + .02, HALF_W + L, .15, .04, TONE.trim).board((HALF_W + R) / 2, .075, WALL_Z + .02, HALF_W - R, .15, .04, TONE.trim);
-    // cut-away side walls and foundation, seen only when the camera eases far back
-    const plain = new Carpenter();
-    for (const s of [-1, 1]) plain.board(s * (HALF_W + .09), H / 2, (FRONT_Z + WALL_Z) / 2, .18, H, FRONT_Z - WALL_Z, '#dcae7f');
-    plain.board(0, -.12, (APRON_Z + WALL_Z) / 2, HALF_W * 2 + .5, .22, APRON_Z - WALL_Z + .3, '#8a7c78');
-    this.group.add(plain.build(new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), this.ink));
-    this.group.add(c.build(this.wood, this.ink));
+    // thickness of the outer walls and the foundation, seen only when the camera eases far back
+    const stone = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    this.sides.forEach((sec, i) => { const p = new Carpenter(); p.board((i ? 1 : -1) * (HALF_W + .10), H / 2, (FRONT_Z + WALL_Z) / 2, .18, H, FRONT_Z - WALL_Z, '#dcae7f'); sec.group.add(p.build(stone, this.ink)); });
+    const slab = (z0: number, z1: number, to: THREE.Group) => to.add(new Carpenter().board(0, -.12, (z0 + z1) / 2, HALF_W * 2 + .5, .22, z1 - z0, '#8a7c78').build(stone, this.ink));
+    slab(WALL_Z - .15, FRONT_Z + .15, this.group); slab(FRONT_Z + .15, APRON_Z + .15, this.apron.group);
+    this.back.group.add(c.build(this.wood, this.ink));
+  }
+
+  /** The two side walls and the shop front. The front only exists while the camera is inside or behind the shop. */
+  private walls() {
+    const H = LANDMARKS.ceiling, depth = FRONT_Z - WALL_Z, map = plaster(), view = garden(), glass = new THREE.MeshBasicMaterial({ map: view });
+    const wall = (w: number, tint: string, windows: { x: number; w: number }[], to: THREE.Group, at: THREE.Vector3, turn: number) => {
+      const g = new THREE.Group(), c = new Carpenter(), geo = new THREE.PlaneGeometry(w, H).translate(0, H / 2, 0), uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / (HALF_W * 2));
+      g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, color: tint })));
+      c.board(0, .075, .02, w, .15, .04, TONE.trim).board(0, LANDMARKS.beam + .16, .10, w, .32, .20, TONE.beam);
+      for (const q of windows) {
+        const y0 = 1.0, y1 = 2.55, h = y1 - y0, f = .10; const pane = new THREE.Mesh(new THREE.PlaneGeometry(q.w, h).translate(q.x, (y0 + y1) / 2, .012), glass); g.add(pane);
+        for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 + f / 2), (y0 + y1) / 2, .04, f, h + f * 2, .08, TONE.frame, 'y');
+        c.board(q.x, y1 + f / 2, .04, q.w, f, .08, TONE.frame).board(q.x, y0 - f / 2, .07, q.w + .34, f * .8, .16, '#96502f');
+        for (let i = 1; i < 3; i++) c.board(q.x - q.w / 2 + q.w * i / 3, (y0 + y1) / 2, .028, .028, h, .03, TONE.frame, 'y'); for (let i = 1; i < 4; i++) c.board(q.x, y0 + h * i / 4, .026, q.w, .028, .026, TONE.frame, 'x');
+      }
+      g.add(c.build(this.wood, this.ink)); g.position.copy(at); g.rotation.y = turn; to.add(g); return g;
+    };
+    const zc = (FRONT_Z + WALL_Z) / 2;
+    wall(depth, '#f7ead9', [], this.sides[0].group, new THREE.Vector3(-HALF_W, 0, zc), Math.PI / 2);
+    wall(depth, '#e9d3bd', [{ x: -.1, w: 1.9 }], this.sides[1].group, new THREE.Vector3(HALF_W, 0, zc), -Math.PI / 2);
+    wall(HALF_W * 2, '#efdac4', [{ x: -2.75, w: 1.7 }, { x: 2.75, w: 1.7 }], this.front.group, new THREE.Vector3(0, 0, FRONT_Z), Math.PI);
+    // One framed print on the long blank wall.
+    const art = new THREE.Group(), f = new Carpenter(); f.board(0, .48, 0, 1.5, .07, .05, '#96502f').board(0, -.48, 0, 1.5, .07, .05, '#96502f').board(-.72, 0, 0, .07, .9, .05, '#96502f').board(.72, 0, 0, .07, .9, .05, '#96502f'); art.add(f.build(this.wood, this.ink), new THREE.Mesh(new THREE.PlaneGeometry(1.4, .92), new THREE.MeshBasicMaterial({ map: moonChart() })));
+    art.position.set(-HALF_W + .04, 1.85, zc + .5); art.rotation.y = Math.PI / 2; this.sides[0].group.add(art);
   }
 
   private beams() {
     const c = new Carpenter(), y = LANDMARKS.beam;
-    c.board(0, y + .16, WALL_Z + .16, HALF_W * 2, .32, .30, TONE.beam);
-    for (const x of [-3.13, 3.13]) c.board(x, y + .13, (FRONT_Z + WALL_Z) / 2 + .3, .34, .26, FRONT_Z - WALL_Z - .4, TONE.beam, 'z');
-    this.group.add(c.build(this.wood, this.ink));
+    c.board(0, y + .16, WALL_Z + .16, HALF_W * 2, .32, .30, TONE.beam); this.back.group.add(c.build(this.wood, this.ink));
+    this.tops.forEach((t, i) => t.group.add(new Carpenter().board(i ? 3.13 : -3.13, y + .13, (FRONT_Z + WALL_Z) / 2 + .3, .34, .26, FRONT_Z - WALL_Z - .4, TONE.beam, 'z').build(this.wood, this.ink)));
     for (const s of [-1, 1] as const) {   // the tie beam above Tessa is jointed so it can give way
       const b = new Carpenter(); b.board(-s * 1.55, 0, 0, 3.1, .22, .22, TONE.beam); this.flap(b.build(this.wood, this.ink), new THREE.Vector3(s * 3.1, y + .11, 0), s, 'beam');
     }
   }
-  private flap(o: THREE.Object3D, at: THREE.Vector3, side: 1 | -1, kind: 'beam' | 'ceiling' | 'roof') { const pivot = new THREE.Group(); pivot.position.copy(at); pivot.add(o); this.group.add(pivot); this.flaps.push({ pivot, side, kind, angle: 0 }); }
+  private flap(o: THREE.Object3D, at: THREE.Vector3, side: 1 | -1, kind: 'beam' | 'ceiling' | 'roof') { const pivot = new THREE.Group(); pivot.position.copy(at); pivot.add(o); this.tops[side > 0 ? 1 : 0].group.add(pivot); this.flaps.push({ pivot, side, kind, angle: 0 }); }
 
   private roof() {
     const y0 = LANDMARKS.ceiling, zc = (FRONT_Z + WALL_Z) / 2, d = FRONT_Z - WALL_Z, peak = LANDMARKS.peak, eave = HALF_W + .65, slope = (peak - y0) / HALF_W, ang = Math.atan(slope);
     const tiles = shingles(); const roofMat = new THREE.MeshBasicMaterial({ map: tiles });
-    const fixed = new Carpenter();
     for (const s of [-1, 1] as const) {
-      fixed.board(s * (HALF_W + OPEN_X) / 2, y0 + .04, zc, HALF_W - OPEN_X, .08, d, '#a5683f', 'z');
+      const top = this.tops[s > 0 ? 1 : 0].group, fixed = new Carpenter();
+      fixed.board(s * (HALF_W + OPEN_X) / 2, y0 + .04, zc, HALF_W - OPEN_X, .08, d, '#a5683f', 'z'); top.add(fixed.build(this.wood, this.ink));
       const loose = new Carpenter(); for (let i = 0; i < 5; i++) loose.board(-s * (OPEN_X * (i + .5) / 5), 0, 0, OPEN_X / 5 - .01, .08, d, i % 2 ? '#a5683f' : '#9a5f38', 'z');
       this.flap(loose.build(this.wood, this.ink), new THREE.Vector3(s * OPEN_X, y0 + .04, zc), s, 'ceiling');
       const slab = (len: number) => { const g = new THREE.BoxGeometry(len, .16, d + .7), uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getZ(i) * .55, p.getX(i) * .55); const m = new THREE.Mesh(g, roofMat); m.add(new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(g)), this.ink)); return m; };
-      const yAt = (x: number) => peak - x * slope, outLen = (eave - OPEN_X) / Math.cos(ang), inLen = OPEN_X / Math.cos(ang);
-      const outer = slab(outLen); outer.position.set(s * (eave + OPEN_X) / 2, yAt((eave + OPEN_X) / 2), zc); outer.rotation.z = -s * ang; this.group.add(outer);
+      const yAt = (x: number) => peak + .20 - x * slope, outLen = (eave - OPEN_X) / Math.cos(ang), inLen = OPEN_X / Math.cos(ang);
+      const outer = slab(outLen); outer.position.set(s * (eave + OPEN_X) / 2, yAt((eave + OPEN_X) / 2), zc); outer.rotation.z = -s * ang; top.add(outer);
       const inner = slab(inLen); inner.position.set(-s * OPEN_X / 2, slope * OPEN_X / 2, 0); inner.rotation.z = -s * ang;
       this.flap(inner, new THREE.Vector3(s * OPEN_X, yAt(OPEN_X), zc), s, 'roof');
     }
-    this.group.add(fixed.build(this.wood, this.ink));
     const gable = new THREE.Shape(); gable.moveTo(-HALF_W, y0); gable.lineTo(HALF_W, y0); gable.lineTo(0, peak - .1); gable.closePath();
-    const g = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshBasicMaterial({ color: '#b98556' })); g.position.z = WALL_Z; this.group.add(g);
+    const g = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshBasicMaterial({ color: '#b98556', side: THREE.DoubleSide })); g.position.z = WALL_Z; this.back.group.add(g); const g2 = g.clone(); g2.position.z = FRONT_Z; this.front.group.add(g2);
   }
 
   private door() {
@@ -127,10 +178,10 @@ export class Shop {
       for (let k = 0; k <= 6; k++) { const x = x1 + (x0 - x1) * k / 6; s.lineTo(x, top(x)); } s.closePath(); c.add(ex(s, .03, 0), TONE.door, at(.012), 'y');
     }
     c.board(DOOR_X, 1.18, z + .062, .93, .20, .035, '#a05a35').board(DOOR_X, .15, z + .062, .95, .25, .035, '#a05a35');
-    this.group.add(c.build(this.wood, this.ink));
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(.052, 20, 16), this.gold); knob.position.set(DOOR_X + .37, 1.18, z + .14); this.group.add(knob);
-    const shine = new THREE.Mesh(new THREE.SphereGeometry(.016, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff0b8' })); shine.position.set(DOOR_X + .355, 1.20, z + .185); this.group.add(shine);
-    for (const y of [.38, 1.92]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.03, .17, .03), this.gold); h.position.set(DOOR_X - w, Math.min(y, spring + .02), z + .12); this.group.add(h); }
+    this.back.group.add(c.build(this.wood, this.ink));
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(.052, 20, 16), this.gold); knob.position.set(DOOR_X + .37, 1.18, z + .14); this.back.group.add(knob);
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(.016, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff0b8' })); shine.position.set(DOOR_X + .355, 1.20, z + .185); this.back.group.add(shine);
+    for (const y of [.38, 1.92]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.03, .17, .03), this.gold); h.position.set(DOOR_X - w, Math.min(y, spring + .02), z + .12); this.back.group.add(h); }
   }
 
   private rack(cx: number, first: number) {
@@ -143,8 +194,8 @@ export class Shop {
     b(0, .42, zc, W - .02, .70, D - .03); b(0, .05, zc + .01, W + .04, .10, D + .02);
     for (const s of [-1, 1]) { // panelled cupboard doors
       const x = s * .285; b(x, .43, zf - .005, .52, .60, .03, '#96502f'); b(x, .43, zf + .012, .40, .47, .012, '#83452a', 'y');
-      const k = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), this.gold); k.position.set(cx + s * .055, .45, zf + .04); this.group.add(k);
-      for (const y of [.24, .62]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.018, .085, .02), this.gold); h.position.set(cx + s * .55, y, zf + .015); this.group.add(h); }
+      const k = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), this.gold); k.position.set(cx + s * .055, .45, zf + .04); this.back.group.add(k);
+      for (const y of [.24, .62]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.018, .085, .02), this.gold); h.position.set(cx + s * .55, y, zf + .015); this.back.group.add(h); }
     }
     // arched crown: front board with a curved opening below and a swept top
     const front = new THREE.Shape(), hw = W / 2, y0 = H - .30; front.moveTo(-hw, y0 - .02); front.lineTo(-hw, H - .13); front.lineTo(-hw + .10, H - .13); front.bezierCurveTo(-hw + .24, H - .13, -.22, H - .005, 0, H - .005); front.bezierCurveTo(.22, H - .005, hw - .24, H - .13, hw - .10, H - .13); front.lineTo(hw, H - .13); front.lineTo(hw, y0 - .02); front.lineTo(hw - .10, y0 - .02);
@@ -153,14 +204,14 @@ export class Shop {
     c.add(new THREE.ExtrudeGeometry(front, { depth: .05, ...bev }), T, new THREE.Matrix4().makeTranslation(cx, 0, zf - .06));
     const cap = new THREE.Shape(), e = .05; cap.moveTo(-hw - e, H - .15); cap.lineTo(-hw - e, H - .085); cap.lineTo(-hw + .08, H - .085); cap.bezierCurveTo(-hw + .24, H - .085, -.22, H + .045, 0, H + .045); cap.bezierCurveTo(.22, H + .045, hw - .24, H - .085, hw - .08, H - .085); cap.lineTo(hw + e, H - .085); cap.lineTo(hw + e, H - .15); cap.lineTo(hw - .10, H - .15); cap.bezierCurveTo(hw - .24, H - .15, .22, H - .02, 0, H - .02); cap.bezierCurveTo(-.22, H - .02, -hw + .24, H - .15, -hw + .10, H - .15); cap.closePath();
     c.add(new THREE.ExtrudeGeometry(cap, { depth: D + .05, ...bev }), '#96502f', new THREE.Matrix4().makeTranslation(cx, 0, zb));
-    this.group.add(c.build(this.wood, this.ink));
+    this.back.group.add(c.build(this.wood, this.ink));
     const glowTex = radial('rgba(255,255,255,.55)');
     shelves.forEach((y, row) => [-1, 1].forEach((s, col) => {
       const index = first + row * 2 + col, design = BOTTLE_DESIGNS[index], bottle = new Bottle(design), anchor = new THREE.Group();
       anchor.position.set(cx + s * .245, y + .004, zc + .09); bottle.group.scale.setScalar(SHELF_SCALE); anchor.add(bottle.group);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: design.color, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(0, .14, -.10); glow.scale.setScalar(.46); anchor.add(glow);
       const hit = new THREE.Mesh(new THREE.BoxGeometry(.46, .46, .4).translate(0, .2, .05), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.slot = index; anchor.add(hit);
-      this.group.add(anchor); this.slots[index] = { index, bottle, anchor, hit, glow };
+      this.bottles.add(anchor); this.slots[index] = { index, bottle, anchor, hit, glow };
     }));
   }
 
@@ -173,20 +224,29 @@ export class Shop {
     }
     const tie = new THREE.Mesh(new THREE.TorusGeometry(.030, .010, 8, 20).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#c99a5a' })); tie.position.y = .02; g.add(tie);
     for (const s of [-1, 1]) { const loop = new THREE.Mesh(new THREE.TorusGeometry(.026, .006, 6, 16), tie.material); loop.position.set(s * .036, .024, .03); loop.scale.set(1.3, .8, 1); g.add(loop); }
-    g.position.set(2.5, 2.12, WALL_Z + .06); g.scale.setScalar(1.15); this.group.add(g);
+    g.position.set(2.5, 2.12, WALL_Z + .06); g.scale.setScalar(1.15); this.back.group.add(g);
   }
 
   private outside() {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float h; void main(){ vec3 c = mix(vec3(1.,.86,.66), vec3(.50,.72,.93), smoothstep(-.02,.45,h)); gl_FragColor = vec4(c,1.); }' })); this.group.add(sky);
     const grass = new THREE.Mesh(new THREE.CircleGeometry(170, 48).rotateX(-Math.PI / 2).translate(0, -.24, 0), new THREE.MeshBasicMaterial({ color: '#8fae5a' })); this.group.add(grass);
     const r = rng(77), leaf = ['#5f8a45', '#6f9a4c', '#527a3e'].map((c) => new THREE.MeshBasicMaterial({ color: c })), trunk = new THREE.MeshBasicMaterial({ color: '#6b432b' });
-    for (let i = 0; i < 26; i++) { // trees ring the garden for scale; about 4 to 7 m tall
-      const a = -.25 + r() * (Math.PI + .5), d = 15 + r() * 26, x = Math.cos(a) * d, z = -Math.abs(Math.sin(a) * d) - 5, h = 4 + r() * 3, t = new THREE.Group(); t.position.set(x, -.24, z);
+    for (let i = 0; i < 54; i++) { // trees ring the garden for scale; about 4 to 7 m tall
+      const back = i < 26, a = -.25 + r() * (Math.PI + .5), d = 15 + r() * 26, x = Math.cos(a) * d * (back ? 1 : 1.1) + (back ? 0 : Math.sign(Math.cos(a)) * 3), z = back ? -Math.abs(Math.sin(a) * d) - 5 : Math.abs(Math.sin(a) * d) + 7, h = 4 + r() * 3, t = new THREE.Group(); t.position.set(x, -.24, z);
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(.14, .2, h * .45, 7).translate(0, h * .22, 0), trunk); t.add(tr);
-      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.group.add(t);
+      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.group.add(t); this.trees.push({ g: t, k: 1 });
     }
     const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, APRON_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.group.add(path);
   }
+
+  /** Clears whatever stands between the camera and Tessa. */
+  see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null) {
+    const v: View = { x: camera.x, y: camera.y, z: camera.z, above, roofGone };
+    for (const s of this.sections) s.update(dt, v, calm);
+    const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = shelf || s.index === held; this.ring.visible = shelf && this.selected;
+    for (const t of this.trees) { const near = t.g.position.x * toward.x + t.g.position.z * toward.z > 3; t.k = calm || dt === 0 ? +!near : THREE.MathUtils.damp(t.k, near ? 0 : 1, 9, dt); t.g.visible = t.k > .02; t.g.scale.setScalar(Math.max(t.k, .001)); }
+  }
+  get shelvesShown() { return this.back.shown; }
 
   /** Opens broken structure just far enough to clear `reach` metres; debris keeps the widest opening. */
   update(dt: number, damage: { beam: boolean; ceiling: boolean; roof: boolean }, reach: number, calm: boolean) {
@@ -210,5 +270,6 @@ export class Shop {
   }
   restore() { for (const b of this.bits) { this.group.remove(b.m); b.m.geometry.dispose(); } this.bits = []; }
 
-  select(index: number | null) { this.ring.visible = index !== null; if (index !== null) { this.ring.position.copy(this.slots[index].anchor.position); this.ring.position.y += .175; } }
+  private selected = false;
+  select(index: number | null) { this.selected = this.ring.visible = index !== null; if (index !== null) { this.ring.position.copy(this.slots[index].anchor.position); this.ring.position.y += .175; } }
 }

@@ -57,6 +57,7 @@ async function start() {
     resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); recover = null; return 'Tessa and the room are restored. Your journal is untouched.'; },
     newJournal() { save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); recover = null; ui.slot = 2; shop.select(2); ui.refresh(); },
     settingsChanged() {},
+    turn(yaw, rise) { if (yaw || rise) { stage.grab(); stage.drag(yaw, rise, 1); stage.release(false); } else if (calm()) { stage.yaw = stage.rise = 0; } else stage.recenter(); },
   });
   let fetched: number | null = null;
   shop.select(ui.slot);
@@ -65,9 +66,21 @@ async function start() {
 
   // ---------------------------------------------------------------- picking
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), hits = shop.slots.map((s) => s.hit);
-  const slotAt = (e: PointerEvent) => { ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); return ray.intersectObjects(hits, false)[0]?.object.userData.slot as number | undefined; };
-  canvas.addEventListener('pointerdown', (e) => { const s = slotAt(e); if (s !== undefined && s !== ui.slot) pickSlot(s); });
-  canvas.addEventListener('pointermove', (e) => canvas.classList.toggle('pick', slotAt(e) !== undefined));
+  const slotAt = (e: PointerEvent) => { if (!shop.shelvesShown) return undefined; ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); return ray.intersectObjects(hits, false)[0]?.object.userData.slot as number | undefined; };
+  // A drag turns the camera; a press that stays put picks a bottle. One finger drives, extra fingers are ignored.
+  let hold: { id: number; x: number; y: number; px: number; py: number; t: number; moved: boolean } | null = null;
+  canvas.addEventListener('pointerdown', (e) => { if (hold || e.button > 0) return; hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, t: e.timeStamp, moved: false }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!hold) { if (e.pointerType === 'mouse') canvas.classList.toggle('pick', slotAt(e) !== undefined); return; }
+    if (e.pointerId !== hold.id) return;
+    if (!hold.moved) { if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 8) return; hold.moved = true; stage.grab(); canvas.classList.add('turning'); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp; return; }
+    const span = Math.min(innerWidth, 900); stage.drag(-(e.clientX - hold.px) / span * Math.PI * 1.15, (e.clientY - hold.py) / Math.min(innerHeight, 700) * 1.1, (e.timeStamp - hold.t) / 1000); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp;
+  });
+  const letGo = (e: PointerEvent) => {
+    if (e.pointerId !== hold?.id) return; const h = hold; hold = null; canvas.classList.remove('turning');
+    if (h.moved) stage.release(!calm() && e.type === 'pointerup' && e.timeStamp - h.t < 90); else if (e.type === 'pointerup') { const s = slotAt(e); if (s !== undefined && s !== ui.slot) pickSlot(s); }
+  };
+  canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
   const pickSlot = (s: number) => (document.querySelectorAll('#inventory button')[s] as HTMLButtonElement).click();
 
   function handleEvents() {
@@ -135,7 +148,7 @@ async function start() {
       case 'self': dir.look.set(-.10 * S, eye - .75 * S, .85 * S); break;
       case 'up': dir.look.set(.5, Math.max(eye + 1.0 * S, 3), 1.7 * S); break;
       case 'side': dir.look.set(-1.3 * S, eye - .35 * S, 1.5 * S); break;
-      default: dir.look.set(0, stage.camera.position.y * .35 + eye * .65, stage.camera.position.z || 4);
+      default: dir.look.copy(stage.toward).multiplyScalar(Math.max(3.67 * S, .5)); dir.look.y = stage.camera.position.y * .35 + eye * .65;
     }
 
     const roomAbove = (!sim.damage.beam ? LANDMARKS.beam : !sim.damage.ceiling ? LANDMARKS.ceiling : 1e3) - lift - bob;
@@ -149,7 +162,7 @@ async function start() {
     const paint = (base: THREE.Color, hsl: Shape['hairColor']) => (hsl ? base.clone().lerp(new THREE.Color().setHSL(...hsl), shape.colorMix) : base);
     tessa.hairColor.value.copy(paint(NATURAL_HAIR, shape.hairColor)); tessa.face.irisColor = '#' + paint(NATURAL_EYES, shape.eyeColor).getHexString(); tessa.face.browColor = '#' + tessa.hairColor.value.clone().multiplyScalar(.36).getHexString();
     tessa.glow.value = Math.min(1.1, Math.sqrt(shape.glow) * .85) * (.92 + Math.sin(clock * 1.8) * .08);
-    aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.set(0, .95 * S + lift, -.45 * S); aura.scale.set(2.5 * S, 2.9 * S, 1);
+    aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.copy(stage.toward).multiplyScalar(-.45 * S).setY(.95 * S + lift); aura.scale.set(2.5 * S, 2.9 * S, 1);
 
     // bottle: leaves the shelf, meets her hand, and goes home
     for (const s of shop.slots) {
@@ -170,13 +183,14 @@ async function start() {
     const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (shape.feet - 1) * .16) * S, 1, (.52 + (shape.feet - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade;
     sun.target.position.set(0, .8 * S, 0); sun.position.set(2.3, 3.9, 3.5).multiplyScalar(S).add(sun.target.position); const sc = sun.shadow.camera, r = 1.9 * S; if (sc.right !== r) { sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = .1 * S; sc.far = 12 * S; sc.updateProjectionMatrix(); }
 
-    const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); shop.ink.resolution.copy(toonGlobals.uResolution.value); }
+    const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); for (const k of shop.inks) k.resolution.copy(toonGlobals.uResolution.value); }
     const dockTop = document.getElementById('controls')!.getBoundingClientRect().top, inv = document.getElementById('inventory')!, portrait = h >= w;
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
     const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = tray ? inv.getBoundingClientRect().top : dockTop;
     stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob, Math.max(.33 * S, (.20 + .24 * shape.hands) * S * (shape.hands > 1.6 ? 1 : .8)), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072);
-    const px = S / stage.visibleHeight * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; shop.ink.linewidth = clamp(h * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 1.6);
-    const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.set(0, .9 * S, .6 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
+    const px = S / stage.visibleHeight * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 1.6); for (const k of shop.inks) k.linewidth = line;
+    shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched : null); ui.turned(stage.turned);
+    const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.copy(stage.toward).multiplyScalar(.6 * S).setY(.9 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
 
     ui.speechAt(.5 - V(0, 1.46 * S * (sim.height(shape) / (S * BASE_HEIGHT)) + lift, 0).project(stage.camera).y / 2 - .03);
     ui.setBusy(!!d, changing || !!recover); ui.measure(save.data.settings.measure ? formatHeight(sim.height(shape)) + (lift > .02 ? `, floating ${formatHeight(lift)} up` : '') : null);

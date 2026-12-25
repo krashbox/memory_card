@@ -10,6 +10,8 @@ import { BOTTLE_DESIGNS } from '../world/bottles';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
   select(slot: number): void; drink(): void; neutralize(): void; rebuild(): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  /** Swings the camera by radians; both zero returns it to the front. */
+  turn(yaw: number, rise: number): void;
 }
 
 /** DOM interface. Reads the save, calls actions, and never touches the simulation directly. */
@@ -24,6 +26,7 @@ export class Interface {
     $('more').onclick = () => this.setDose(this.dose + 1);
     $('drink').onclick = () => act.drink();
     $('neutralizer').onclick = () => act.neutralize();
+    $('front').onclick = () => act.turn(0, 0);
     $('openJournal').onclick = () => { this.renderJournal(); $<HTMLDialogElement>('journal').showModal(); };
     $('openMenu').onclick = () => { this.wipeArmed = false; $('wipe').textContent = 'Start a new journal'; $('menuNote').textContent = ''; $<HTMLDialogElement>('menu').showModal(); };
     for (const d of document.querySelectorAll('dialog')) {
@@ -58,6 +61,11 @@ export class Interface {
     else if (k === 'j') $('openJournal').click();
     else if (k === '[') this.setDose(this.dose - 1);
     else if (k === ']') this.setDose(this.dose + 1);
+    else if (k === 'q') this.act.turn(-.26, 0);
+    else if (k === 'e') this.act.turn(.26, 0);
+    else if (k === 'w') this.act.turn(0, .12);
+    else if (k === 's') this.act.turn(0, -.12);
+    else if (k === 'c') this.act.turn(0, 0);
     else if (k === 'arrowright') this.act.select(this.slot % 2 ? (left ? this.slot + 5 : this.slot - 7) : this.slot + 1);
     else if (k === 'arrowleft') this.act.select(this.slot % 2 ? this.slot - 1 : left ? this.slot + 7 : this.slot - 5);
     else if (k === 'arrowdown') this.act.select(this.slot % 6 > 3 ? this.slot - 4 : this.slot + 2);
@@ -76,6 +84,7 @@ export class Interface {
     [...$('inventory').children].forEach((b, i) => { b.setAttribute('aria-pressed', String(i === this.slot)); b.setAttribute('aria-label', `${this.label(i)}, ${BOTTLE_DESIGNS[i].label}`); });
   }
   setBusy(drinking: boolean, changing: boolean) { document.body.classList.toggle('busy', drinking || changing); const d = $<HTMLButtonElement>('drink'); if (d.disabled !== drinking) d.disabled = drinking; }
+  turned(on: boolean) { const f = $('front'); if (f.hidden === on) f.hidden = !on; }
   measure(text: string | null) { const m = $('measure'); m.hidden = text === null; if (text !== null && m.textContent !== text) m.textContent = text; }
   say(line: string) { const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), 1900 + line.length * 52); }
   /** Keeps the bubble level with her head on wide screens. `y` is a fraction of the screen height. */

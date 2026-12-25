@@ -81,7 +81,7 @@ export class Animator {
     const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
     E(by.neck, -down * .40 - sip * .14 + shy * .06, this.yaw * .22, 0);
     E(by.head, -down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
-    by.hat.q.setFromAxisAngle(X, Math.min(0, this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
+    by.hat.q.setFromAxisAngle(X, -Math.abs(this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
     by.clavicleL.q.setFromAxisAngle(Z, -.02 + shy * .10 + W('guard') * .08 + breathe * 3); by.clavicleR.q.setFromAxisAngle(Z, .02 - shy * .10 - W('guard') * .08 - breathe * 3);
     rig.solve();
 

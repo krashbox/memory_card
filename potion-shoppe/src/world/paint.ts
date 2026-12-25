@@ -71,3 +71,17 @@ export const shingles = () => canvas(512, 512, (g, r) => {
   g.fillStyle = '#4c4660'; g.fillRect(0, 0, 512, 512);
   for (let j = 0; j < 8; j++) for (let i = -1; i < 9; i++) { const x = i * 64 + (j % 2) * 32, y = j * 64, v = r(); g.fillStyle = v < .33 ? '#57506e' : v < .66 ? '#4b4561' : '#625a7a'; g.beginPath(); g.moveTo(x + 2, y); g.lineTo(x + 62, y); g.lineTo(x + 62, y + 48); g.quadraticCurveTo(x + 32, y + 74, x + 2, y + 48); g.fill(); g.strokeStyle = '#2b2538'; g.lineWidth = 3; g.stroke(); }
 }, 41);
+
+/** The garden as seen through shop windows: soft shapes only. */
+export const garden = () => canvas(256, 256, (g, r) => {
+  const l = g.createLinearGradient(0, 0, 0, 256); l.addColorStop(0, '#a9d3ee'); l.addColorStop(.55, '#f4ecd0'); l.addColorStop(1, '#cfe0a0'); g.fillStyle = l; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 26; i++) { const x = r() * 256, q = 18 + r() * 30; g.fillStyle = ['#8fb765aa', '#7ca75aaa', '#a4c678aa'][i % 3]; g.beginPath(); g.arc(x, 214 - r() * 60, q, 0, 7); g.fill(); }
+  g.fillStyle = '#9dbb66'; g.fillRect(0, 214, 256, 42); g.fillStyle = 'rgba(255,250,225,.28)'; g.beginPath(); g.moveTo(30, 0); g.lineTo(120, 0); g.lineTo(20, 256); g.lineTo(-70, 256); g.fill();
+}, 61, false);
+
+/** Framed print: phases of the moon. */
+export const moonChart = () => canvas(420, 276, (g) => {
+  g.fillStyle = '#f1dfb6'; g.fillRect(0, 0, 420, 276); g.strokeStyle = '#7d5a34'; g.lineWidth = 3; g.strokeRect(16, 16, 388, 244);
+  for (let i = 0; i < 7; i++) { const x = 60 + i * 50, y = 138 - Math.sin(i / 6 * Math.PI) * 54, q = 19, p = i / 6; g.fillStyle = '#3a3358'; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); g.fillStyle = '#f0c763'; g.beginPath(); g.arc(x, y, q - 3, -Math.PI / 2, Math.PI / 2, p > .5); g.ellipse(x, y, Math.abs(Math.cos(p * Math.PI * 2 * .5 + (p > .5 ? 0 : 0))) * (q - 3), q - 3, 0, Math.PI / 2, -Math.PI / 2, p < .25 || p > .75 ? p < .5 : p > .5); g.fill(); }
+  g.strokeStyle = '#7d5a34'; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(90, 186 + i * 16); g.lineTo(330 - i * 26, 186 + i * 16); g.stroke(); }
+}, 1, false);
