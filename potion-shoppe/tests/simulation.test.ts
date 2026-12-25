@@ -13,11 +13,11 @@ const baseline = (s: Simulation) => {
 const types = (e: SimEvent[]) => e.map((x) => x.type);
 
 describe('catalog', () => {
-  it('keeps all 50 stable IDs, each complete and on exactly one shelf', () => {
-    const ids = Array.from({ length: 50 }, (_, i) => String(i + 1).padStart(2, '0'));
-    expect(CATALOG.map((p) => p.id)).toEqual(ids); expect(new Set(CATALOG.map((p) => p.name)).size).toBe(50);
+  it('keeps all 57 stable IDs, each complete and on exactly one shelf', () => {
+    const ids = Array.from({ length: 57 }, (_, i) => String(i + 1).padStart(2, '0'));
+    expect(CATALOG.map((p) => p.id)).toEqual(ids); expect(new Set(CATALOG.map((p) => p.name)).size).toBe(57);
     for (const p of CATALOG) for (const k of ['summary', 'effect', 'taste', 'duration', 'recommended', 'notes'] as const) expect(p[k], `${p.id} ${k}`).toBeTruthy();
-    expect([...OPENING_ROSTER, ...WAVES.flatMap((w) => w.potions)].sort()).toEqual(ids); expect([OPENING_ROSTER.length, ...WAVES.map((w) => w.potions.length)]).toEqual([12, 13, 15, 10]);
+    expect([...OPENING_ROSTER, ...WAVES.flatMap((w) => w.potions)].sort()).toEqual(ids); expect([OPENING_ROSTER.length, ...WAVES.map((w) => w.potions.length)]).toEqual([12, 13, 18, 14]);
   });
   it('every milestone is reachable from the shelves open before it', () => { let open = OPENING_ROSTER.length; for (const w of WAVES) { expect(open).toBeGreaterThanOrEqual(w.at); open += w.potions.length; } });
 });
@@ -41,9 +41,9 @@ describe('dosage and stacking', () => {
     expect(run(1 / 60)).toBeCloseTo(run(.5), 2);
   });
   it('saturates at limits, stays finite and reports it', () => {
-    const s = new Simulation(); for (let i = 0; i < 12; i++) take(s, '01', 1, 4);
-    expect(s.shape().scale).toBe(LIMITS.scale[1]); expect(s.effects).toHaveLength(12); expect(types(s.drainEvents())).toContain('capped');
-    s.neutralize(); for (let i = 0; i < 12; i++) take(s, '02', 1, 4);
+    const s = new Simulation(); for (let i = 0; i < 25; i++) take(s, '01', 1, 4);
+    expect(s.shape().scale).toBe(LIMITS.scale[1]); expect(s.effects).toHaveLength(25); expect(types(s.drainEvents())).toContain('capped');
+    s.neutralize(); for (let i = 0; i < 15; i++) take(s, '02', 1, 4);
     expect(s.shape().scale).toBe(LIMITS.scale[0]); expect(s.height()).toBeGreaterThan(0);
   });
   it('growth spurt arrives in five uneven bursts with real pauses', () => {
@@ -86,7 +86,8 @@ describe('room contact', () => {
     take(s, '01', 1); expect(s.damage).toEqual({ beam: true, ceiling: true, roof: true }); expect(s.restoreRoom()).toBe(false);
     s.neutralize(); expect(s.damage.roof).toBe(true); expect(s.restoreRoom()).toBe(true); expect(s.damage.roof).toBe(false);
   });
-  it('floating never pushes her through an intact ceiling', () => { const s = new Simulation(); for (let i = 0; i < 6; i++) take(s, '20', 1, 5); expect(s.damage.ceiling).toBe(false); expect(s.lift()).toBeGreaterThan(.3); });
+  it('floating never pushes her through an intact ceiling', () => { const s = new Simulation(); for (let i = 0; i < 4; i++) take(s, '20', 1, 5); expect(s.damage.ceiling).toBe(false); expect(s.lift()).toBeGreaterThan(.3); });
+  it('enough lift takes the roof with her', () => { const s = new Simulation(); take(s, '20', 10, 8); expect(s.damage.roof).toBe(true); expect(s.lift()).toBeGreaterThan(5); });
 });
 
 describe('the other potions', () => {
@@ -100,12 +101,15 @@ describe('the other potions', () => {
   });
   it('any pile of potions stays finite, positive and within limits', () => {
     for (let seed = 1; seed <= 12; seed++) {
-      const s = new Simulation(seed); for (let i = 0; i < 30; i++) take(s, CATALOG[(seed * 7 + i * 13) % 50].id, [.25, 1, 2][i % 3], 3);
+      const s = new Simulation(seed); for (let i = 0; i < 30; i++) take(s, CATALOG[(seed * 7 + i * 13) % 57].id, [.25, 1, 2][i % 3], 3);
       const x = s.shape(); for (const c of [...MULTIPLIED, ...ADDED]) { expect(Number.isFinite(x[c]), c).toBe(true); expect(x[c]).toBeGreaterThanOrEqual(LIMITS[c][0]); expect(x[c]).toBeLessThanOrEqual(LIMITS[c][1]); }
       expect(s.height()).toBeGreaterThan(0); s.neutralize(); baseline(s); s.advance(60); baseline(s);
     }
   });
   it('Titan’s Blood is tenfold and Dewdrop exactly undoes it', () => { const s = drinkOn(1, '03'); expect(s.shape().scale).toBeCloseTo(10); take(s, '04', 1); expect(s.height()).toBeCloseTo(BASE_HEIGHT, 6); });
+  it('Grand Parade is a twenty-foot floating balloon that keeps its clothes, bar the fastenings', () => { const s = drinkOn(1, '51'); expect(s.height() / .3048).toBeCloseTo(20, 1); expect(s.lift()).toBeGreaterThan(1); expect(s.damaged()).toEqual(['capelet', 'belt']); s.neutralize(); s.advance(20); expect(s.height()).toBeCloseTo(BASE_HEIGHT, 6); expect(s.lift()).toBe(0); });
+  it('Light Supper undoes Second Helping, and stops at slender', () => { const s = drinkOn(1, '52'); expect(s.shape().heft).toBeCloseTo(1); take(s, '53', 1, 6); expect(s.shape().heft).toBeCloseTo(0); for (let i = 0; i < 4; i++) take(s, '53', 1, 6); expect(s.shape().heft).toBe(-1); });
+  it('Sands of Time is Upper Glass and Lower Glass together', () => { const a = drinkOn(1, '54').shape(), b = drinkOn(1, '55').shape(), c = drinkOn(1, '56').shape(); expect([a.glassTop, a.glassLow, b.glassTop, b.glassLow, c.glassTop, c.glassLow].map((v) => +v.toFixed(3))).toEqual([1, 1, 1, 0, 0, 1]); });
   it('Pendulum swings both ways and comes back', () => { const s = new Simulation(); take(s, '08', 1, 0); let lo = 9, hi = 0; for (let i = 0; i < 900; i++) { s.advance(1 / 60); const v = s.shape().scale; lo = Math.min(lo, v); hi = Math.max(hi, v); } expect(hi).toBeCloseTo(1.9, 1); expect(lo).toBeCloseTo(1 / 1.9, 1); });
   it('Lopsided Luck touches exactly one limb', () => { for (let i = 1; i < 9; i++) { const x = drinkOn(i, '15').shape(); expect((['armL', 'armR', 'legL', 'legR'] as const).filter((c) => x[c] !== 1)).toHaveLength(1); expect(x.scale).toBe(1); } });
   it('Restoring Balance evens her out at the same height', () => {
@@ -167,8 +171,8 @@ describe('saves', () => {
   it('opens new shelves at 10, 20 and 35 discoveries without moving a bottle', () => {
     const f = new SaveFile(memory(), 4), first = [...f.data.assignments], sizes: number[] = [];
     for (let i = 0; i < 50; i++) { f.discover(f.data.assignments[i], 1); f.unlock(); sizes.push(f.data.assignments.length); }
-    expect([sizes[8], sizes[9], sizes[18], sizes[19], sizes[33], sizes[34], sizes[49]]).toEqual([12, 25, 25, 40, 40, 50, 50]); expect(f.data.assignments.slice(0, 12)).toEqual(first); expect(new Set(f.data.assignments).size).toBe(50);
-    expect(f.doses.at(-1)!.amount).toBe(2); expect(f.nextUnlock).toBeNull();
+    expect([sizes[8], sizes[9], sizes[18], sizes[19], sizes[33], sizes[34], sizes[49]]).toEqual([12, 25, 25, 43, 43, 57, 57]); expect(f.data.assignments.slice(0, 12)).toEqual(first); expect(new Set(f.data.assignments).size).toBe(57);
+    expect(f.doses.at(-1)!.amount).toBe(10); expect(f.nextUnlock).toBeNull();
   });
   it('upgrades a version 1 save, keeping its journal and opening the shelf it has earned', () => {
     const st = memory(), old = newSave(8), order = [...old.assignments]; const discoveries = Object.fromEntries(order.slice(0, 11).map((id, i) => [id, { discoveredOrder: i + 1, firstDose: 1, interactions: [] }]));

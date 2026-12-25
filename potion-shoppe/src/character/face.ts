@@ -19,7 +19,7 @@ export interface FaceParams {
 }
 export const NEUTRAL_FACE: FaceParams = {
   lookX: 0, lookY: 0, blinkL: 0, blinkR: 0, wide: 0, squint: 0, browUp: 0, browSad: 0, browAngry: 0,
-  browCock: 0, smile: .35, open: 0, pucker: 0, wobble: 0, blush: 0, sweat: 0,
+  browCock: 0, smile: .5, open: 0, pucker: 0, wobble: 0, blush: 0, sweat: 0,
 };
 
 const SIZE = 1024;
@@ -89,7 +89,7 @@ export class FacePainter {
 
   private eye(g: CanvasRenderingContext2D, f: FaceParams, s: 1 | -1, blink: number) {
     // Local frame in millimetres: +u toward the outer corner, +v up, origin at the eye's centre.
-    const mm = PX / 1000, cx = X(s * .0330), cy = Y(.0895);
+    const mm = PX / 1000 * 1.09, cx = X(s * .0332), cy = Y(.0895);
     const P = (u: number, v: number): Pt => [cx + s * u * mm, cy - v * mm];
     const open = clamp01(1 - blink) * (1 - f.squint * .40) * (1 + f.wide * .24), k = Math.min(1, open), droop = f.browSad * 1.2;
     const mix = (a: number, b: number) => b + (a - b) * open;       // b = closed position
@@ -120,7 +120,7 @@ export class FacePainter {
       g.restore();
     }
     // upper lash line: hairline at the nose side, heavy and winged at the temple
-    const thick = (t: number) => (.7 + 3.0 * Math.pow(t, .85)) * (.72 + .28 * k), wing: Pt[] = [[outer[0] + 5.6, outer[1] + 3.0 * k + .6], [outer[0] + 1.2, outer[1] - 1.5]];
+    const thick = (t: number) => (.9 + 3.3 * Math.pow(t, .8)) * (.72 + .28 * k), wing: Pt[] = [[outer[0] + 5.6, outer[1] + 3.0 * k + .6], [outer[0] + 1.2, outer[1] - 1.5]];
     path([...line(top, () => -.35), wing[1], wing[0], ...line(top, thick).reverse()]); g.fillStyle = ink; g.fill();
     const spike = (t: number, du: number, dv: number, w: number) => { const p = curve(top, t), o = thick(t) * .6; path([[p[0] - w, p[1] + o], [p[0] + du, p[1] + o + dv * (k * 1.0 - (1 - k) * .9)], [p[0] + w, p[1] + o - w * .3]]); g.fill(); };
     spike(.74, 3.9, 4.6, 1.3); spike(.87, 5.0, 3.8, 1.3); if (open > .5) spike(.55, 1.8, 4.0, .9);
@@ -135,7 +135,7 @@ export class FacePainter {
     // brow: slim, tapered, with an arch past the middle
     const raise = f.browUp * 3.6 + f.wide * 2.2 + (s === 1 ? f.browCock * 4.4 : -f.browCock * 1.0);
     const b0: Pt = [-15.5 + f.browAngry * 2.5, 18.2 + raise + f.browSad * 5.0 - f.browAngry * 6.5], b1: Pt = [-4, 21.8 + raise + f.browSad * 2.4 - f.browAngry * 4.0], b2: Pt = [9, 26.0 + raise - f.browSad * 1.6 + f.browAngry * 1.2], b3: Pt = [23, 19.5 + raise - f.browSad * 4.6 + f.browAngry * 2.4], bc = [b0, b1, b2, b3];
-    path([...line(bc, (t) => 2.0 * Math.pow(1 - t, .5) * (t < .08 ? .55 + t * 5.6 : 1)), ...line(bc, (t) => -1.7 * Math.pow(1 - t, .65)).reverse()]); g.fillStyle = this.browColor; g.fill();
+    path([...line(bc, (t) => 2.3 * Math.pow(1 - t, .45) * (t < .08 ? .55 + t * 5.6 : 1)), ...line(bc, (t) => -1.9 * Math.pow(1 - t, .6)).reverse()]); g.fillStyle = this.browColor; g.fill();
   }
 
   private nose(g: CanvasRenderingContext2D) {

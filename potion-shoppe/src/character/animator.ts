@@ -6,6 +6,7 @@ import { SOLE, type Tessa } from './tessa';
 import type { Shape } from '../sim/simulation';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+import { ballOf } from '../sim/ball';
 const { damp, clamp, lerp } = THREE.MathUtils;
 const X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
 
@@ -57,24 +58,30 @@ export class Animator {
 
     // -------------------------------------------------- proportions
     rig.resetPose(); rig.resetShape();
-    const m = shape.muscle, f = shape.inflate, rub = shape.rubber, legs = shape.legs * (1 + rub * .07 * (1 + Math.sin(t * 2.6)) * still), limb = { armL: shape.armL, armR: shape.armR, legL: shape.legL, legR: shape.legR }, shortLeg = Math.min(limb.legL, limb.legR);
+    const ball = ballOf(shape.inflate), plump = shape.plump, swell = shape.inflate <= 1 ? shape.inflate : Math.pow(shape.inflate, .6), m = shape.muscle, heft = shape.heft > 1 ? Math.pow(shape.heft, .75) : shape.heft, fat = Math.max(0, heft), glass = [shape.glassTop, shape.glassLow].map((g) => (g > 1 ? Math.pow(g, .7) : g)), f = Math.min(1, shape.inflate), rub = shape.rubber, legs = shape.legs * (1 + rub * .07 * (1 + Math.sin(t * 2.6)) * still), limb = { armL: shape.armL, armR: shape.armR, legL: shape.legL, legR: shape.legR }, shortLeg = Math.min(limb.legL, limb.legR);
     for (const S of ['L', 'R'] as const) {
       const arm = limb[`arm${S}`], leg = limb[`leg${S}`], ph = S === 'L' ? 0 : 1.9;
       by['hand' + S].grow = shape.hands; by['foot' + S].grow = shape.feet; by['thigh' + S].grow = leg; by['upperArm' + S].grow = arm;
       by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
-      by['upperArm' + S].girth = 1 + .55 * m + .60 * f - .12 * Math.min(1, rub); by['forearm' + S].girth = 1 + .40 * m + .35 * f - .12 * Math.min(1, rub); by['thigh' + S].girth = 1 + .32 * m + .42 * f; by['shin' + S].girth = 1 + .30 * m + .26 * f; by['clavicle' + S].girth = 1 + .20 * m;
+      const thin = .12 * Math.min(1, rub);
+      by['upperArm' + S].girth = 1 + .26 * m + .95 * swell + 1.9 * plump - thin + (heft > 0 ? .36 : .14) * heft; by['forearm' + S].girth = 1 + .24 * m + .70 * swell + 1.6 * plump - thin + (heft > 0 ? .28 : .12) * heft; by['thigh' + S].girth = 1 + .16 * m + .80 * swell + .70 * plump + (heft > 0 ? .34 : .13) * heft; by['shin' + S].girth = 1 + .16 * m + .65 * swell + 1.15 * plump + (heft > 0 ? .26 : .12) * heft; by['clavicle' + S].girth = 1 + .20 * m;
+      by['hand' + S].grow *= 1 + .12 * Math.min(m, 3) + .30 * plump; by['foot' + S].grow *= 1 + .16 * plump;
+      // Arms sit on the shoulders of the ball, legs come out of the bottom of it.
+      const o = S === 'L' ? 1 : -1, a = by['upperArm' + S], h = by['thigh' + S];
+      a.shift.set(o * (.032 * m + .036 * fat + .125 * glass[0]), .004 * m, 0); a.shift.lerp(V(o * ball.wide * .80 - a.rest.x, ball.middle + ball.tall * .50 - a.rest.y, 0), ball.blend); h.shift.set(o * (ball.blend * ball.wide * .10 + .075 * plump + .008 * m + .026 * fat + .075 * glass[1]), -ball.raise - .05 * plump, 0);
     }
-    by.hips.girth = 1 + .10 * m + .56 * f; by.spine.girth = 1 + .05 * m + .82 * f; by.waist.girth = 1 + .06 * m + .98 * f; by.chest.girth = 1 + .16 * m + .46 * f; by.upperChest.girth = 1 + .20 * m + .30 * f; by.neck.girth = 1 + .22 * m + .12 * f; by.head.grow = shape.head;
+    by.hips.girth = 1 + .06 * m; by.spine.girth = 1 + .03 * m; by.waist.girth = 1 + .02 * m; by.chest.girth = 1 + .12 * m; by.upperChest.girth = 1 + .16 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
+    this.tessa.body.uniforms.uBallA.value.set(ball.blend, ball.middle, ball.tall); this.tessa.body.uniforms.uBallB.value.set(ball.wide, 0); this.tessa.body.uniforms.uBuild.value.set(m <= 1 ? 1.45 * m : 1.45 + (m - 1) * .7, heft); this.tessa.body.uniforms.uGlass.value.set(glass[0], glass[1]); this.tessa.gloss.value = Math.min(1, plump * 1.5); this.tessa.shine.value = Math.max(this.tessa.gloss.value, Math.min(1, (glass[0] + glass[1]) * 1.5));
     const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; this.tessa.setCat(shape.cat > .01);
 
     this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
 
     // -------------------------------------------------- stance: hips follow leg length and foot size, feet stay planted
     const on = this.tessa.visibleGarments, ankle0 = by.footL.rest.y, ankleOf = (S: 'L' | 'R') => (ankle0 + (on[`boot${S}`] ? SOLE : 0)) * shape.feet * limb[`leg${S}`], ankleY = shortLeg === limb.legL ? ankleOf('L') : ankleOf('R');
-    const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, ball = .105 * shape.feet, heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
+    const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, toeBall = .105 * shape.feet, heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
     const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
-    const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + ball * Math.sin(heel);
-    rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35);
+    const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + toeBall * Math.sin(heel);
+    rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise + ball.raise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35);
 
     // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
     const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead.lengthSq() ? this.lastHead : V(0, 1.5, 0));
@@ -93,10 +100,10 @@ export class Animator {
     rig.solve();
 
     // -------------------------------------------------- legs
-    const stance = Math.max(.086, .046 * shape.feet + .012) + W('balance') * .02 + .055 * f + .02 * m + heavy * .02;
+    const stance = Math.max(.086, .046 * shape.feet + .012) + W('balance') * .02 + .055 * f + .02 * m + heavy * .02 + ball.blend * ball.wide * .10 + .085 * plump + .030 * fat + .070 * glass[1];
     for (const S of ['L', 'R'] as const) {
       const s = S === 'L' ? 1 : -1, dangle = air * (.02 + Math.sin(t * 1.9 + s) * .012);
-      const p = V(s * lerp(stance * (.5 + .5 * limb[`leg${S}`]), .07, air), ankleOf(S) * Math.cos(heel) + ball * Math.sin(heel) - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * ball);
+      const p = V(s * lerp(stance * (.5 + .5 * limb[`leg${S}`]), .07, air), ankleOf(S) * Math.cos(heel) + toeBall * Math.sin(heel) - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * toeBall);
       rig.ik(by['thigh' + S], by['shin' + S], by['foot' + S], p, V(s * .14, 0, 1));
       rig.orient(by['foot' + S], new THREE.Quaternion().setFromEuler(new THREE.Euler(heel + air * .62, s * lerp(.13, .04, air), 0, 'YXZ')));
       if (!on[`boot${S}`]) for (let i = 1; i <= 5; i++) by['toe' + i + S].q.setFromAxisAngle(X, -heel * .9 + air * .3);
@@ -109,6 +116,12 @@ export class Animator {
       for (const [name] of this.poses) { const w = W(name), a = this.goal(name, S, shape); g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
       // Wrists slide around the hips and skirt instead of cutting through them while poses blend.
       const e = (g.p.x / (.205 * by.hips.girth)) ** 2 + (g.p.z / (.185 * by.hips.girth)) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
+      // A bigger middle keeps her hands outside it.
+      { const y = g.p.y - rig.hipShift.y, b = Math.exp(-(((y - .985) / .16) ** 2)), lowBulb = Math.max(0, 1 - ((y - .85) / .2) ** 2), topBulb = Math.max(0, 1 - ((y - 1.235) / .2) ** 2), rx = Math.max(.165 * (1 + fat * (.26 + .30 * b)), .064 + (.07 + .165 * glass[1]) * Math.sqrt(lowBulb) * Math.min(1, glass[1] * 3), .064 + (.07 + .155 * glass[0]) * Math.sqrt(topBulb) * Math.min(1, glass[0] * 3)) + .035, rz = rx * (glass[0] + glass[1] > .05 ? 1 : .85) + .062 * fat * b;
+        const q = Math.hypot(g.p.x / rx, g.p.z / rz); if ((fat > .05 || glass[0] + glass[1] > .05) && q < 1 && q > 1e-3 && y > .55 && y < 1.36) { g.p.x /= q; g.p.z /= q; } }
+      // Too round to fold her arms: they stick out and paddle.
+      const stuck = Math.max(THREE.MathUtils.smoothstep(shape.inflate, .22, .60), Math.min(1, plump * 1.2)) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
+      if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
@@ -126,9 +139,9 @@ export class Animator {
     rig.solve();
     const head = by.head.P.clone(), vel = head.clone().sub(this.lastHead).divideScalar(Math.max(dt, 1e-3)); if (this.lastHead.lengthSq() === 0) vel.set(0, 0, 0); this.lastHead.copy(head);
     this.hairLag.lerp(vel.clampLength(0, 1.2), 1 - Math.exp(-5 * dt));
-    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift);
+    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift), piled = Math.max(0, shape.hair / growHair - 1) * .22;
     for (const nm of ['hairB', 'hairL', 'hairR']) for (let k = 1; k <= 4; k++) {
-      const j = by[nm + k]; j.length = k < 3 ? 1 : growHair; j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07;   // only the free-hanging part lengthens
+      const j = by[nm + k]; j.length = k < 3 ? 1 : growHair; j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07 + piled;   // only the free-hanging part lengthens, then it thickens
       const w = (k - 1) * still, ph = nm === 'hairB' ? 0 : nm === 'hairL' ? 1.4 : 2.7;
       const over = k === 2 && nm !== 'hairB' ? this.capeLift[nm === 'hairL' ? 'L' : 'R'] * .42 : 0;       // front locks ride over a lifted capelet
       E(j, -over + clamp(-this.hairLag.z * .12, -.2, .2) + Math.sin(t * 1.1 + ph - k * .5) * .010 * w, 0, clamp(this.hairLag.x * .16, -.2, .2) + Math.sin(t * .9 + ph - k * .6) * .013 * w);
@@ -158,7 +171,7 @@ export class Animator {
   }
 
   private goal(name: PoseName, S: 'L' | 'R', shape: Shape): ArmGoal {
-    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = shape.hands * (S === 'L' ? shape.armL : shape.armR), k = G - 1, f = shape.inflate, m = shape.muscle, reachOf = by['upperArm' + S].length * by['upperArm' + S].grow;
+    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = shape.hands * (S === 'L' ? shape.armL : shape.armR), k = G - 1, f = Math.min(1, shape.inflate), m = Math.min(4, shape.muscle), reachOf = by['upperArm' + S].length * by['upperArm' + S].grow;
     const chest = (x: number, y: number, z: number) => rig.point(by.upperChest, V(x, y, z)), head = (x: number, y: number, z: number) => rig.point(by.head, V(x, y, z));
     const A = (p: THREE.Vector3, pole: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3, curl: number, index = curl): ArgT => ({ p, pole, fingers, palm, curl, index });
     // Enlarged hands need more clearance; every goal backs the wrist off along the fingers by the extra hand length.

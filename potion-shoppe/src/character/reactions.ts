@@ -57,6 +57,13 @@ export function onOnset(id: string, c: Context): Beat[] {
     case '15': return [b(.1, 3, 'suspicious', 'balance', 'self', again ? 'Which one? Which one is it this time?' : 'Only half of me noticed that.')];
     case '16': return [b(.1, 3.4, 'panicked', 'balance', 'self', again ? 'Everybody pick a size and stay there!' : 'Those are all moving at different speeds!')];
     case '17': return [b(.1, 2.8, 'surprised', 'inspectHands', 'hands', again ? 'Boing.' : 'My elbows just... stretched?')];
+    case '52': return [b(.1, 3, 'surprised', 'inspectHands', 'self', again ? 'Seconds of Second Helping.' : 'Oh. Oh, that is cozy.')];
+    case '53': return [b(.1, 3, 'curious', 'holdSkirt', 'self', again ? 'Hold the skirt. Hold the skirt.' : 'My belt just sighed.')];
+    case '54': return [b(.1, 3.2, 'surprised', 'balance', 'self', again ? 'Three minutes, starting now.' : 'I can hear sand. Why can I hear sand?')];
+    case '55': return [b(.1, 3, 'surprised', 'guard', 'self', again ? 'Top half first, then.' : 'My collar is getting very far away from my belt.')];
+    case '56': return [b(.1, 3, 'surprised', 'balance', 'floor', again ? 'And down it goes.' : 'Something is settling. It’s me. I’m settling.')];
+    case '57': return [b(.1, 3.2, 'confused', 'inspectHands', 'hands', again ? 'Fetch the big comb.' : 'My arms are tickling themselves.')];
+    case '51': return [b(.1, 2.2, 'surprised', 'guard', 'self', again ? 'Ropes! Somebody hold the ropes!' : 'I squeaked. Why did I squeak?'), b(2.6, 2.8, 'panicked', 'balance', 'floor', again ? 'Mind the roof. Sorry, roof.' : 'My seams have seams!')];
     case '19': return [b(.1, 3.2, 'mortified', 'holdSkirt', 'self', again ? 'Belt off first. I always forget the belt.' : 'I only had toast this morning!')];
     case '21': return [b(.1, 3, 'concerned', 'balance', 'floor', again ? 'And down comes the anvil.' : 'Did the floor just creak at me?')];
     case '22': return [b(.3, 3.2, 'panicked', 'guard', 'floor', again ? 'Pick a flattering pose. Quickly.' : 'I can’t feel my toes. I can hear them, though. They clinked.')];
@@ -120,6 +127,13 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '15': { const who = (['armL', 'armR', 'legL', 'legR'] as const).reduce((a, x) => (Math.abs(s[x] - 1) > Math.abs(s[a] - 1) ? x : a), 'armL' as 'armL' | 'armR' | 'legL' | 'legR'); return [b(0, 2.8, 'confused', who.startsWith('arm') ? 'inspectHands' : 'balance', who.startsWith('arm') ? 'hands' : 'floor', `The ${who.endsWith('L') ? 'left' : 'right'} ${who.startsWith('arm') ? 'arm' : 'leg'}. Just the ${who.endsWith('L') ? 'left' : 'right'} ${who.startsWith('arm') ? 'arm' : 'leg'}. Why?`)]; }
     case '16': return [b(0, 3, 'mortified', 'cheeks', 'player', c.first ? 'Nobody draw me like this.' : 'A different committee, same portrait.')];
     case '17': return [b(0, 2.8, 'pleased', 'balance', 'hands', c.first ? 'I can’t stop flapping. It’s wonderful. It’s terrible.' : 'Wheee. I mean: noted.')];
+    case '52': return [b(0, 3, 'pleased', 'clasp', 'player', c.first ? 'I feel like a very good sofa.' : 'Cozier still.')];
+    case '53': return [b(0, 3, 'pleased', 'clasp', 'player', s.heft < -.05 ? 'Slender, and there it stops. How considerate.' : 'Back to my own measurements.')];
+    case '54': return [b(0, 3, 'embarrassed', 'balance', 'player', c.first ? 'I am an hourglass. Nobody turn me over.' : 'Time’s up. Again.')];
+    case '55': return [b(0, 3, 'embarrassed', 'balance', 'player', c.first ? 'I’m a goblet. Somebody write “goblet.”' : 'Goblet, second vintage.')];
+    case '56': return [b(0, 3, 'pleased', 'balance', 'player', c.first ? 'Go on, push me. I’ll come right back up.' : 'Still impossible to tip over.')];
+    case '57': return [b(0, 3.2, s.fur > .6 ? 'mortified' : 'confused', 'inspectHands', s.fur > .6 ? 'player' : 'hands', s.fur > .9 ? 'I am a rug. A warm, well-spoken rug.' : 'Hairy arms. Hairy legs. Noted, with a comb.')];
+    case '51': return [b(0, 3.2, 'mortified', 'balance', 'player', c.first ? 'I am a parade. I am the whole parade.' : 'And a wave to the left. And a wave to the right.')];
     case '19': return s.buoyancy > .4 ? [b(0, 3, 'mortified', 'holdSkirt', 'floor', 'I am a balloon. An actual balloon!')] : [b(0, 2.8, 'mortified', 'holdSkirt', 'self', c.first ? 'I’m a dumpling. A professional dumpling.' : 'Round again. Nobody poke me.')];
     case '21': return [b(0, 2.8, 'concerned', 'balance', 'floor', c.first ? 'I don’t look any different. The floorboards disagree.' : 'Nobody ask me to jump.')];
     case '22': return [b(0, 3, s.stone > .9 ? 'panicked' : 'concerned', undefined, 'side', s.stone > .9 ? 'Fully marble. Someone will put me in a garden.' : 'It stopped at... there. Right. Nobody chip me.')];
@@ -185,4 +199,4 @@ export const LINES = {
 };
 
 /** Small line for whichever channel hit its limit, so a saturated dose is never silent. */
-export const cappedNote = (ch: Channel) => `Tessa has reached the limit for ${({ scale: 'overall size', hands: 'hand size', feet: 'foot size', legs: 'leg length', arms: 'arm length', head: 'head size', hair: 'hair length', armL: 'her left arm', armR: 'her right arm', legL: 'her left leg', legR: 'her right leg', tempo: 'pace', room: 'the size of the shop', buoyancy: 'weight', glow: 'glow', muscle: 'muscle', inflate: 'roundness', rubber: 'stretchiness', spring: 'bounciness' } as Partial<Record<Channel, string>>)[ch] ?? ch}. Stronger doses are still counted, but nothing more will change.`;
+export const cappedNote = (ch: Channel) => `Tessa has reached the limit for ${({ scale: 'overall size', hands: 'hand size', feet: 'foot size', legs: 'leg length', arms: 'arm length', head: 'head size', hair: 'hair length', armL: 'her left arm', armR: 'her right arm', legL: 'her left leg', legR: 'her right leg', tempo: 'pace', room: 'the size of the shop', buoyancy: 'lightness', glow: 'glow', muscle: 'muscle', inflate: 'roundness', plump: 'puffiness', heft: 'weight gain and loss', glassTop: 'the top bulb', glassLow: 'the bottom bulb', fur: 'fur', rubber: 'stretchiness', spring: 'bounciness', cat: 'ears and tail', wings: 'wing size', flat: 'flatness' } as Partial<Record<Channel, string>>)[ch] ?? ch}. Stronger doses are still counted, but nothing more will change.`;

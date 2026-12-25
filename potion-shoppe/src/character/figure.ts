@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ballOf } from '../sim/ball';
 import type { GarmentId } from '../sim/garments';
 import type { Shape } from '../sim/simulation';
 import { Animator, type Direction } from './animator';
@@ -19,7 +20,7 @@ export class Figure {
 
   /** Whole-body squash from Springwater and jelly, flattening from Paper Thin. */
   private stretch(s: Shape, calm: boolean) {
-    const amp = calm ? .25 : 1, b = amp * (Math.min(1, s.spring) * .17 * Math.sin(this.time * 6.4) + s.gel * .028 * Math.sin(this.time * 12.5)), wide = 1 - b * .55;
+    const amp = calm ? .25 : 1, b = amp * ((s.spring < 1 ? s.spring * .17 : .17 + .55 * (1 - 1 / s.spring)) * Math.sin(this.time * 6.4) + s.gel * .028 * Math.sin(this.time * 12.5)), wide = 1 - b * .55;
     return new THREE.Vector3(wide, 1 + b, wide / (1 + 24 * s.flat));
   }
   /**
@@ -32,13 +33,14 @@ export class Figure {
     this.root.makeTranslation(place.x, up, 0).multiply(new THREE.Matrix4().makeRotationZ(place.turn * Math.PI)).multiply(new THREE.Matrix4().makeTranslation(0, -mid, 0)).scale(k.multiplyScalar(S));
     tessa.rig.root.copy(this.root); tessa.dress(wardrobe, shape.outfit, shape.outfitMix);
     animator.update(step, shape, place.turn > .02 ? 0 : place.lift / S, dir); animator.fitHat(place.headroom / S);
-    tessa.rig.write(); tessa.wings.update(this.time, tessa.rig.by.upperChest.bone.matrixWorld, shape.wings, 1 + shape.wings);
+    const ball = ballOf(shape.inflate); tessa.rig.write(); tessa.wings.update(this.time, tessa.rig.by.upperChest.bone.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -ball.blend * Math.max(0, ball.wide * .8 - .13))), shape.wings, 1 + Math.min(shape.wings, 5));
     this.head.setFromMatrixPosition(tessa.rig.by.head.bone.matrixWorld);
 
     const paint = (base: THREE.Color, hsl: Shape['hairColor']) => (hsl ? base.clone().lerp(new THREE.Color().setHSL(...hsl), shape.colorMix) : base);
     tessa.hairColor.value.copy(paint(NATURAL_HAIR, shape.hairColor)); tessa.face.irisColor = '#' + paint(NATURAL_EYES, shape.eyeColor).getHexString(); tessa.face.browColor = '#' + tessa.hairColor.value.clone().multiplyScalar(.36).getHexString();
-    tessa.glow.value = Math.min(1.1, Math.sqrt(shape.glow) * .85) * (.92 + Math.sin(this.time * 1.8) * .08);
-    tessa.puff.value = Math.min(1.4, shape.inflate + Math.max(0, Math.max(shape.legL, shape.legR) - 1) * 2); tessa.form.stone.value = shape.stone; tessa.form.gel.value = Math.sqrt(shape.gel); tessa.form.crystal.value = Math.sqrt(shape.crystal);
+    tessa.fur.update(shape.fur);
+    tessa.glow.value = Math.min(2.4, Math.sqrt(shape.glow) * .85) * (.92 + Math.sin(this.time * 1.8) * .08);
+    tessa.puff.value = Math.min(1.4, Math.max(0, Math.max(shape.legL, shape.legR) - 1) * 2); tessa.form.stone.value = shape.stone; tessa.form.gel.value = Math.sqrt(shape.gel); tessa.form.crystal.value = Math.sqrt(shape.crystal);
   }
 }
 /** How solid the whole covered figure looks. She always fades as one, so nothing underneath can show through. */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BODY_LIB, BODY_SKIN } from './body';
 import { FABRIC_LIB, type Fabric } from './fabric';
 
 /** Shared uniforms for every cel-shaded surface. */
@@ -29,12 +30,19 @@ export interface ToonOptions {
   fabric?: Fabric;
   /** GLSL that may modify `transformed`, in rest-pose metres. */
   displace?: string;
+  /** GLSL run after the body shape: may move `shapedP` along `objectNormal`. */
+  after?: string;
+  /** Uniforms of the body shape this mesh follows; the geometry must carry `aBody`. */
+  body?: Record<string, THREE.IUniform>;
   /** GLSL functions for `fragment` to call. */
   lib?: string;
   /** The mesh carries its rest pose in `aRest`, because its own positions have been moved. */
   rest?: boolean;
 }
 const holeFn = (f: Fabric) => `${FABRIC_LIB}\nfloat tornAt(vec3 p, float k) { ${f.hole} return h; }`;
+
+/** Moves the point and its normal together, before three.js skins the normal. */
+const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
 export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({
@@ -43,11 +51,13 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const back = { value: new THREE.Color(o.back ?? o.color) };
   const bias = { value: o.bias ?? 0 };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, o.uniforms, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
+    Object.assign(s.uniforms, o.uniforms, o.body, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
     const decl = Object.entries(o.uniforms ?? {}).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n'), move = (o.fabric?.displace ?? '') + (o.displace ?? '');
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;\n${o.rest ? 'attribute vec3 aRest;' : ''}\n${move ? decl : ''}\n${o.fabric?.displace ? FABRIC_LIB : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = ${o.rest ? 'aRest' : 'position'}; ${move}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;\n${o.rest ? 'attribute vec3 aRest;' : ''}\n${move || o.after ? decl : ''}\n${o.fabric?.displace ? FABRIC_LIB : ''}\n${o.body ? BODY_LIB : ''}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>${o.body ? shaped(move) + (o.after ?? '') : ''}`)
+      .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>${o.body ? BODY_SKIN : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = ${o.rest ? 'aRest' : 'position'}; ${o.body ? 'transformed = shapedP;' : move}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvToonN = normalize(normalMatrix * objectNormal); vToonV = -mvPosition.xyz;\n#ifdef TOON_UV\nvToonUv = uv;\n#else\nvToonUv = vec2(0.);\n#endif');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -69,7 +79,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
-  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.rest, o.lib?.length, Object.keys(o.uniforms ?? {})]);
+  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, o.lib?.length, Object.keys(o.uniforms ?? {})]);
   m.customProgramCacheKey = () => key;
   m.userData.outline = o.outline; m.userData.back = back;
   return m;
@@ -85,16 +95,17 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }): THREE.Material {
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>): THREE.Material {
   const key = new THREE.Color(color).getHexString() + scale;
-  const hit = cloth ? undefined : outlineCache.get(key);
+  const hit = cloth || body ? undefined : outlineCache.get(key);
   if (hit) return hit;
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms);
+    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body);
+    if (body) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`);
     if (cloth) {
       const decl = Object.entries(cloth.uniforms).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n');
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${decl}\n${cloth.fabric.displace ? FABRIC_LIB : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = position; ${cloth.fabric.displace ?? ''}`);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${decl}\n${cloth.fabric.displace ? FABRIC_LIB : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = position; ${body ? '' : cloth.fabric.displace ?? ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${decl}\n${holeFn(cloth.fabric)}`).replace('#include <color_fragment>', `#include <color_fragment>\nif (uTear > 0. ${cloth.fabric.when ? '|| ' + cloth.fabric.when : ''}) { if (tornAt(vRest, uTear) > -.001) discard; }`);
     }
     s.vertexShader = s.vertexShader
@@ -103,16 +114,18 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
       .replace('#include <skinbase_vertex>', '')
       .replace(/#if defined \( USE_ENVMAP \) \|\| defined \( USE_SKINNING \)[\s\S]*?#endif/, `
         #include <beginnormal_vertex>
+        ${body ? shaped(cloth?.fabric.displace ?? '') : ''}
         #include <morphnormal_vertex>
-        #include <skinbase_vertex>
+        #include <skinbase_vertex>${body ? BODY_SKIN : ''}
         #include <skinnormal_vertex>`)
+      .replace('#include <begin_vertex>', body ? '#include <begin_vertex>\ntransformed = shapedP;' : '#include <begin_vertex>')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec3 vn = normalize( mat3( modelViewMatrix ) * objectNormal );
         vec2 cn = ( projectionMatrix * vec4( vn, 0. ) ).xy;
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale * 2. / uResolution * gl_Position.w;`);
   };
-  m.customProgramCacheKey = () => 'outline' + (cloth?.fabric.hole ?? '');
-  if (!cloth) outlineCache.set(key, m);
+  m.customProgramCacheKey = () => 'outline' + !!body + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
+  if (!cloth && !body) outlineCache.set(key, m);
   return m;
 }

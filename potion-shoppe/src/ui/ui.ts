@@ -3,7 +3,7 @@ import '@fontsource/crimson-text/latin-700.css';
 import '@fontsource/crimson-text/latin-400.css';
 import '@fontsource/crimson-text/latin-400-italic.css';
 import './style.css';
-import { COMBOS, DOSES, byId } from '../sim/catalog';
+import { CATALOG, COMBOS, DOSES, byId } from '../sim/catalog';
 import type { GarmentId } from '../sim/garments';
 import { OUTFITS, type OutfitId } from '../sim/outfits';
 import { LOOKS } from '../character/looks';
@@ -13,6 +13,8 @@ import { BOTTLE_DESIGNS } from '../world/bottles';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
   select(slot: number): void; drink(): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  /** Magnifies the view by a factor. */
+  zoom(k: number): void;
   /** Swings the camera by radians; both zero returns it to the front. */
   turn(yaw: number, rise: number): void;
 }
@@ -89,6 +91,8 @@ export class Interface {
     else if (k === 'w') this.act.turn(0, .12);
     else if (k === 's') this.act.turn(0, -.12);
     else if (k === 'c') this.act.turn(0, 0);
+    else if (k === '+' || k === '=') this.act.zoom(1.25);
+    else if (k === '-' || k === '_') this.act.zoom(.8);
     else if (k === 'arrowright') go(at % 2 ? (left ? at + 5 : at - 7) : at + 1);
     else if (k === 'pagedown') this.turnShelf(1);
     else if (k === 'pageup') this.turnShelf(-1);
@@ -125,7 +129,7 @@ export class Interface {
 
   private renderJournal() {
     const d = this.save.data, known = d.assignments.filter((p) => d.discoveries[p]).sort((a, b) => d.discoveries[a].discoveredOrder - d.discoveries[b].discoveredOrder);
-    $('jcount').textContent = `${known.length} of 50 potions identified.` + (this.save.nextUnlock ? ` New bottles arrive at ${this.save.nextUnlock}.` : '') + (this.save.persistent ? '' : ' This browser is blocking storage, so entries will be lost when the page closes.');
+    $('jcount').textContent = `${known.length} of ${CATALOG.length} potions identified.` + (this.save.nextUnlock ? ` New bottles arrive at ${this.save.nextUnlock}.` : '') + (this.save.persistent ? '' : ' This browser is blocking storage, so entries will be lost when the page closes.');
     const times = (n: number) => (n === 1 ? 'Tasted once' : n ? `Tasted ${n} times` : 'Never tasted');
     const rows = known.map((id) => {
       const p = byId[id], slot = d.assignments.indexOf(id), e = d.discoveries[id];

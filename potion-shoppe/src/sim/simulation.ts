@@ -1,5 +1,6 @@
-import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Multiplied, type Timing } from './catalog';
+import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
+import { ballOf } from './ball';
 import { OUTFITS, outfitById, type OutfitId } from './outfits';
 
 /**
@@ -9,20 +10,24 @@ import { OUTFITS, outfitById, type OutfitId } from './outfits';
  * it is asked for, so nothing compounds by accident and clearing the records IS the cure.
  */
 export const BASE_HEIGHT = 1.6256;          // metres, 5 ft 4 in barefoot
-/** Share of standing height between hip joint and ankle, and below the ankle (measured on the rig). */
-export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.161;
+/** Share of standing height between hip joint and ankle, and below the ankle, and from chin to crown (measured on the rig). Her head grows up from the chin. */
+export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.216;
 export const FT = 0.3048;
 export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 13 * FT, peak: 20 * FT };
 
-/** Bounded behavior at extremes. A dose past a limit is still recorded and still counts; only the result saturates. */
+/**
+ * How far each change can go. These are set by what the numbers and the renderer survive, not by what looks sensible:
+ * past a few times her own size, parts pass through each other. A dose past a limit is still recorded and still counts.
+ */
 export const LIMITS: Record<Channel, [number, number]> = {
-  scale: [1 / 20, 12], hands: [.2, 6], feet: [.2, 6], legs: [.4, 4], arms: [.4, 3.2], head: [.4, 3.2], hair: [1, 6],
-  armL: [.4, 3], armR: [.4, 3], legL: [.6, 2.6], legR: [.6, 2.6], tempo: [.2, 6], room: [.3, 4],
-  buoyancy: [-2, 3], glow: [0, 1.5], cat: [0, 1], muscle: [0, 1.5], inflate: [0, 1.4], rubber: [0, 1.5], spring: [0, 1.5],
-  stone: [0, 1], gel: [0, 1], crystal: [0, 1], flat: [0, 1], fade: [0, 1], wings: [0, 1], gravity: [0, 1], double: [0, 1],
+  scale: [1e-4, 1e6], hands: [.02, 100], feet: [.02, 100], legs: [.02, 200], arms: [.02, 200], head: [.05, 100], hair: [1, 300],
+  armL: [.02, 100], armR: [.02, 100], legL: [.05, 100], legR: [.05, 100], tempo: [.02, 40], room: [.02, 50],
+  buoyancy: [-50, 200], glow: [0, 40], cat: [0, 40], muscle: [0, 30], inflate: [0, 30], plump: [0, 30], heft: [-1, 30], glassTop: [0, 20], glassLow: [0, 20], fur: [0, 30], rubber: [0, 40], spring: [0, 40],
+  // These describe what she is made of or whether something is so: 1 already means entirely.
+  stone: [0, 1], gel: [0, 1], crystal: [0, 1], fade: [0, 1], gravity: [0, 1], double: [0, 1], flat: [0, 20], wings: [0, 40],
 };
 /** Reaching the top of these is simply the full effect, not a limit worth announcing. */
-const QUIET: Channel[] = ['cat', 'wings', 'double', 'gravity', 'stone', 'gel', 'crystal', 'flat', 'fade'];
+const QUIET: Channel[] = ['double', 'gravity', 'stone', 'gel', 'crystal', 'fade'];
 
 export interface Shape extends Record<Channel, number> {
   hairColor: [number, number, number] | null;   // hue 0..1, saturation, lightness
@@ -76,13 +81,14 @@ export function doseMultiplier(full: number, dose: number): number {
 }
 /** Potions that chance is allowed to pick: anything that changes Tessa directly. Modifiers are excluded, so random chains always end. */
 const ELIGIBLE = CATALOG.filter((p) => p.effect.kind !== 'modifier' && p.effect.kind !== 'delayNext').map((p) => p.id);
-const MAX_AUTO = 12;
+const MAX_AUTO = 60;
 const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 function timingOf(e: EffectSpec): Timing { return 'timing' in e ? e.timing : { type: 'continuous' }; }
 /** Effects that have an opposite. */
-const reversible = (e: EffectSpec) => e.kind === 'multiply' || e.kind === 'grow' || e.kind === 'limb' || e.kind === 'jumble' || e.kind === 'recolor' || (e.kind === 'add' && e.channel === 'buoyancy');
-const shapesHer = (e: EffectSpec) => e.kind === 'limb' || e.kind === 'jumble' || ('channel' in e && PROPORTIONS.includes(e.channel));
+const reversible = (e: EffectSpec) => e.kind === 'multiply' || e.kind === 'grow' || e.kind === 'limb' || e.kind === 'jumble' || e.kind === 'recolor' || (e.kind === 'add' && (e.channel === 'buoyancy' || e.channel === 'heft'));
+const isAdded = (c: Channel): c is Added => (ADDED as readonly string[]).includes(c);
+const shapesHer = (e: EffectSpec) => e.kind === 'several' || e.kind === 'limb' || e.kind === 'jumble' || ('channel' in e && PROPORTIONS.includes(e.channel));
 
 export class Simulation {
   time = 0;
@@ -218,7 +224,7 @@ export class Simulation {
   private note(after: number, potion: string, dose: number) { this.notes.push({ at: this.time + after, event: { type: 'observed', potion, dose, uid: 0 } }); }
   private queue(potion: string, dose: number, after: number, via: string) { this.pending.push({ uid: this.uid++, potion, dose, swallowedAt: this.time, dueAt: this.time + after, delaySource: false, via }); }
   private weigh(e: ActiveEffect, to: number, seconds: number) { e.weight = { from: this.weightOf(e), to, at: this.time, seconds }; delete e.runaway; this.settled.delete(e.uid); }
-  private weightOf(e: ActiveEffect) { const w = e.weight, v = w.from + (w.to - w.from) * ease((this.time - w.at) / w.seconds); return e.runaway ? v * Math.pow(2, Math.min(6, e.runaway.rate * (this.time - e.runaway.at))) : v; }
+  private weightOf(e: ActiveEffect) { const w = e.weight, v = w.from + (w.to - w.from) * ease((this.time - w.at) / w.seconds); return e.runaway ? v * Math.pow(2, Math.min(30, e.runaway.rate * (this.time - e.runaway.at))) : v; }
 
   /** Modifiers act on other potions. Returns why it could not, or null once it has. */
   private modify(op: ModifierOp, potion: string, dose: number): string | null {
@@ -283,6 +289,7 @@ export class Simulation {
   progress(e: ActiveEffect): number {
     const spec = byId[e.potion].effect, t = this.time - e.startedAt, timing = timingOf(spec);
     if (spec.kind === 'modifier') return ease(t / 2.6);
+    if (spec.kind === 'several') return Math.min(1, t / Math.max(...spec.parts.map((k) => (k.after ?? 0) + (k.seconds ?? spec.seconds))));
     if (timing.type === 'smooth') return ease(t / timing.seconds);
     if (timing.type === 'rush') return Math.pow(Math.min(1, t / timing.seconds), 2.4);
     if (timing.type === 'bursts') return e.bursts!.reduce((a, b) => a + b.share * ease((t - b.at) / timing.burst), 0);
@@ -299,7 +306,7 @@ export class Simulation {
     const s = { hairColor: null, eyeColor: null, colorMix: 0, outfit: null, outfitMix: 0, capped: [] } as unknown as Shape;
     // Multiplied channels add up as logarithms, so opposite doses cancel exactly and nothing can overflow.
     const log = {} as Record<Multiplied, number>; for (const c of MULTIPLIED) log[c] = 0; for (const c of ADDED) s[c] = 0;
-    const times = (c: Multiplied, amount: number) => { log[c] += Math.max(-60, Math.min(60, amount)); };
+    const times = (c: Multiplied, amount: number) => { log[c] += Math.max(-900, Math.min(900, amount)); };
     for (const e of this.effects) {
       const spec = byId[e.potion].effect, w = this.weightOf(e), p = this.progress(e) * w;
       switch (spec.kind) {
@@ -307,6 +314,7 @@ export class Simulation {
         case 'add': s[spec.channel] += spec.full * e.dose * p; break;
         case 'grow': times(spec.channel, spec.rate * (.35 + e.dose) * (this.time - e.startedAt) * w); break;
         case 'swing': times(spec.channel, Math.log2(doseMultiplier(spec.full, e.dose)) * w * Math.sin((this.time - e.startedAt) / spec.period * Math.PI * 2)); break;
+        case 'several': for (const k of spec.parts) { const q = ease((this.time - e.startedAt - (k.after ?? 0)) / (k.seconds ?? spec.seconds)) * w; if (isAdded(k.channel)) s[k.channel] += k.full * e.dose * q; else times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * q); } break;
         case 'limb': case 'jumble': for (const k of e.picks!) times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * p); break;
         case 'modifier': for (const k of e.picks ?? []) times(k.channel, Math.log2(k.full) * p); break;
         case 'costume': s.outfit = spec.outfit; s.outfitMix = Math.min(1, Math.max(0, p)); break;
@@ -318,8 +326,8 @@ export class Simulation {
       }
     }
     for (const c of MULTIPLIED) s[c] = log[c] ? Math.pow(2, log[c]) : 1;
-    for (const c of ['cat', 'double'] as const) if (s[c] > 0) s[c] = Math.min(1, s[c] * 4);                 // all-or-nothing past a sip
-    if (s.wings > 0) s.wings = Math.min(1, .15 + s.wings * 1.2);
+    for (const c of ['cat', 'double'] as const) if (s[c] > 0) s[c] = Math.max(s[c], Math.min(1, s[c] * 4));    // all-or-nothing past a sip, then larger still
+    if (s.wings > 0) s.wings = Math.max(s.wings, Math.min(1, .15 + s.wings * 1.2));
     if (this.combos.has('balloon')) s.buoyancy += .9 * Math.min(1, s.inflate * 1.5);
     if (this.combos.has('fairy')) s.glow += .45;
     for (const c of Object.keys(LIMITS) as Channel[]) {
@@ -331,13 +339,15 @@ export class Simulation {
   }
 
   /** Barefoot standing height in metres, excluding hat. */
-  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + LEG_SPAN * (s.legs * Math.min(s.legL, s.legR) - 1) + ANKLE * (s.feet * Math.min(s.legL, s.legR) - 1) + HEAD_SPAN * (s.head - 1)); }
+  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + ballOf(s.inflate).raise + LEG_SPAN * (s.legs * Math.min(s.legL, s.legR) - 1) + ANKLE * (s.feet * Math.min(s.legL, s.legR) - 1) + HEAD_SPAN * (s.head - 1)); }
   /** Height of the soles above the floor caused by buoyancy, limited by whatever is overhead. */
   lift(s = this.shape()): number {
-    const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;
-    const free = Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6)) + fly * Math.max(.5, Math.min(s.scale, 2));
-    if (this.damage.ceiling) return free;
+    const free = this.freeLift(s); if (this.damage.ceiling) return free;
     return Math.max(0, Math.min(free, LANDMARKS.ceiling * s.room - this.height(s) - .32 * s.scale));
+  }
+  private freeLift(s: Shape): number {
+    const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;
+    return Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6)) + fly * Math.max(.5, Math.min(s.scale, 2));
   }
   crownHeight(s = this.shape()): number { return this.height(s) + this.lift(s); }
 
@@ -348,11 +358,13 @@ export class Simulation {
     // A magical costume stands in for whatever pieces this outfit does without.
     for (const g of GARMENTS) if (this.has(g) || s.outfitMix > .5) {
       const it = this.garments[g]; if (it.broken) continue;
-      if (it.toes && this.toed()) for (const side of ['L', 'R'] as const) {
+      if (it.toes && this.toed() && s.plump <= .05) for (const side of ['L', 'R'] as const) {
         const r = toeStrain(side, s); if (r < TOES.split) continue;
         if (!it.toes.L && !it.toes.R) this.events.push({ type: 'garment', id: g, stage: 'toes' });
         it.toes[side] = Math.max(it.toes[side], r < TOES.open ? .3 + .7 * (r - TOES.split) / (TOES.open - TOES.split) : Math.min(2, 1 + (r - TOES.open) / (TOES.peeled - TOES.open)));
       }
+      // Balloon cloth swells along with her, all but the pieces that fasten.
+      if (s.plump > .05 && g !== 'capelet' && g !== 'belt') continue;
       const lim = STRAIN[g], r = strainOn(g, s); if (r < lim.split) continue;
       if (!it.tear) this.events.push({ type: 'garment', id: g, stage: 'split' });
       it.tear = Math.max(it.tear, Math.min(1, .15 + .85 * (r - lim.split) / (lim.broken - lim.split)));
@@ -371,7 +383,7 @@ export class Simulation {
   }
 
   private contact(s: Shape) {
-    const top = s.gravity > .4 ? this.height(s) + .34 * s.scale : this.crownHeight(s), k = s.room;
+    const top = s.gravity > .4 ? this.height(s) + .34 * s.scale : s.buoyancy > 4 ? this.height(s) + this.freeLift(s) : this.crownHeight(s), k = s.room;      // enough lift takes the roof with her
     const hit = (part: 'beam' | 'ceiling' | 'roof', at: number) => { if (top > at * k && !this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); } };
     hit('beam', LANDMARKS.beam); hit('ceiling', LANDMARKS.ceiling); hit('roof', LANDMARKS.peak - .9);
     if (this.damage.ceiling) this.breachHeight = Math.max(this.breachHeight, top / k);
@@ -382,7 +394,8 @@ export class Simulation {
 
 export function formatHeight(m: number): string {
   const inches = m / .0254;
-  if (inches < 12) return `${inches.toFixed(1)}″`;
+  if (inches < 12) return `${inches.toFixed(inches < .1 ? 3 : 1)}″`;
+  if (m > 1609) return `${(m / 1609.344).toLocaleString('en-US', { maximumFractionDigits: m > 16090 ? 0 : 1 })} miles`;
   const t = Math.round(inches), ft = Math.floor(t / 12);
   return `${ft}′ ${t - ft * 12}″`;
 }

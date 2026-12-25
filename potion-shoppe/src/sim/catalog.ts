@@ -1,12 +1,12 @@
 /**
- * All 50 potions, keyed by permanent ID. This is data only: the simulation interprets `effect`.
+ * All 57 potions, keyed by permanent ID. This is data only: the simulation interprets `effect`.
  */
 /** Multiplicative channels rest at 1, additive ones at 0. */
 export const MULTIPLIED = ['scale', 'hands', 'feet', 'legs', 'arms', 'head', 'hair', 'armL', 'armR', 'legL', 'legR', 'tempo', 'room'] as const;
-export const ADDED = ['buoyancy', 'glow', 'cat', 'muscle', 'inflate', 'rubber', 'spring', 'stone', 'gel', 'crystal', 'flat', 'fade', 'wings', 'gravity', 'double'] as const;
+export const ADDED = ['buoyancy', 'glow', 'cat', 'muscle', 'inflate', 'plump', 'heft', 'glassTop', 'glassLow', 'fur', 'rubber', 'spring', 'stone', 'gel', 'crystal', 'flat', 'fade', 'wings', 'gravity', 'double'] as const;
 export type Multiplied = typeof MULTIPLIED[number]; export type Added = typeof ADDED[number]; export type Channel = Multiplied | Added;
 /** Channels that describe her proportions, which Restoring Balance evens out. */
-export const PROPORTIONS: Channel[] = ['hands', 'feet', 'legs', 'arms', 'head', 'armL', 'armR', 'legL', 'legR', 'muscle', 'inflate'];
+export const PROPORTIONS: Channel[] = ['hands', 'feet', 'legs', 'arms', 'head', 'armL', 'armR', 'legL', 'legR', 'muscle', 'inflate', 'plump', 'heft', 'glassTop', 'glassLow'];
 
 export type Timing =
   | { type: 'smooth'; seconds: number }
@@ -25,6 +25,8 @@ export type EffectSpec =
   | { kind: 'grow'; channel: Multiplied; rate: number }
   /** Swings between larger and smaller for as long as it lasts. */
   | { kind: 'swing'; channel: Multiplied; full: number; period: number }
+  /** Several channels on their own schedules, in seconds. */
+  | { kind: 'several'; seconds: number; parts: { channel: Channel; full: number; after?: number; seconds?: number }[] }
   /** One limb, chosen by the effect's own seed. */
   | { kind: 'limb'; full: number; timing: Timing }
   /** Several regions at once, each with its own seeded amount. */
@@ -82,7 +84,7 @@ export const CATALOG: Potion[] = [
     taste: 'Chewing gum.', duration: UNTIL, recommended: 'A sip. Hold the banister.', notes: 'I waved at the postman and the wave went on for some time.' },
   { id: '18', name: 'Restoring Balance', category: 'remedy', summary: 'Evens out her proportions but keeps the height she had.', effect: { kind: 'modifier', op: 'balance' },
     taste: 'Plain porridge.', duration: 'At once, and it stays.', recommended: 'A full bottle. Smaller doses only do part of the job.', notes: 'It does not make me smaller. It makes me make sense.' },
-  { id: '19', name: 'Balloon Bloom', category: 'body', summary: 'Rounds her out all over, like a balloon.', effect: { kind: 'add', channel: 'inflate', full: 1, timing: smooth(4) },
+  { id: '19', name: 'Balloon Bloom', category: 'body', summary: 'Swells her into one round ball, with a head, two hands and two feet left over.', effect: { kind: 'add', channel: 'inflate', full: 1, timing: smooth(4) },
     taste: 'Sherbet.', duration: UNTIL, recommended: 'A sip. Unbuckle first.', notes: 'I bounced off the door frame. It was, briefly, quite fun.' },
   { id: '20', name: 'Featherweight', category: 'body', summary: 'Increases buoyancy. At a full bottle, the floor becomes optional.', effect: { kind: 'add', channel: 'buoyancy', full: 1, timing: smooth(4) },
     taste: 'Almost nothing. Cold air.', duration: 'Until reversed.', recommended: 'A mouthful, near something to hold.', notes: 'Not flying. Bobbing. There is a difference, and it is dignity.' },
@@ -146,6 +148,21 @@ export const CATALOG: Potion[] = [
     taste: 'Lemon and hot water.', duration: 'At once.', recommended: 'A sip will do.', notes: 'Kept the glow, lost the feet. Very civilized.' },
   { id: '50', name: 'Panacea', category: 'remedy', summary: 'Cures everything and mends every stitch she is wearing.', effect: { kind: 'modifier', op: 'panacea' },
     taste: 'Clean linen.', duration: 'At once.', recommended: 'A full bottle, on a bad day.', notes: 'Good as new, including the left boot. I had said goodbye to that boot.' },
+  { id: '51', name: 'Grand Parade', category: 'magic', summary: 'Blows her up into a twenty-foot parade balloon, stitched seams and all, then sets her adrift.',
+    effect: { kind: 'several', seconds: 5, parts: [{ channel: 'plump', full: 1, seconds: 3.6 }, { channel: 'inflate', full: .5 }, { channel: 'scale', full: 3.751, after: 1.2, seconds: 5.4 }, { channel: 'buoyancy', full: 2.6, after: 6, seconds: 5 }] },
+    taste: 'Rubber, brass band and burnt sugar.', duration: UNTIL, recommended: 'A sip, with someone reliable on every rope.', notes: 'Twenty feet exactly. I waved at the baker. The baker waved back, slowly.' },
+  { id: '52', name: 'Second Helping', category: 'body', summary: 'Adds weight all over, and most of it around the middle.', effect: { kind: 'add', channel: 'heft', full: 1, timing: smooth(4.2) },
+    taste: 'Butter. Then more butter.', duration: UNTIL, recommended: 'A mouthful, after loosening the belt.', notes: 'I am extremely comfortable. The chair has asked for a word.' },
+  { id: '53', name: 'Light Supper', category: 'body', summary: 'Takes weight off, stopping at slender. Exactly undoes an equal dose of Second Helping.', effect: { kind: 'add', channel: 'heft', full: -1, timing: smooth(4.2) },
+    taste: 'Cucumber water. Mostly the water.', duration: UNTIL, recommended: 'A mouthful. Hold on to your stockings.', notes: 'It stops by itself at slender. Sensible potion. Unlike the rest of them.' },
+  { id: '54', name: 'Sands of Time', category: 'body', summary: 'Turns her figure into an hourglass. The kitchen-timer kind: two round bulbs and hardly any middle.', effect: { kind: 'several', seconds: 4, parts: [{ channel: 'glassTop', full: 1 }, { channel: 'glassLow', full: 1, after: .8 }] },
+    taste: 'Hot glass and dry sand.', duration: UNTIL, recommended: 'A sip. Do not let anyone turn you over.', notes: 'I timed an egg. It was a very good egg.' },
+  { id: '55', name: 'Upper Glass', category: 'body', summary: 'Just the top bulb of the hourglass, from waist to collar.', effect: { kind: 'add', channel: 'glassTop', full: 1, timing: smooth(4) },
+    taste: 'Hot glass, on the way up.', duration: UNTIL, recommended: 'A sip, in something without sleeves.', notes: 'I am a wine goblet with opinions.' },
+  { id: '56', name: 'Lower Glass', category: 'body', summary: 'Just the bottom bulb of the hourglass, from waist to knee.', effect: { kind: 'add', channel: 'glassLow', full: 1, timing: smooth(4) },
+    taste: 'Hot glass, settling.', duration: UNTIL, recommended: 'A sip. Measure your doorways first.', notes: 'Impossible to knock over. I have checked. I am a skittle that wins.' },
+  { id: '57', name: 'Wolf’s Winter Coat', category: 'look', summary: 'Hairy arms and legs from a sip. More spreads it, then lengthens it, until only her face is not fur.', effect: { kind: 'add', channel: 'fur', full: 1, timing: smooth(5) },
+    taste: 'Wet dog, cinnamon.', duration: UNTIL, recommended: 'A sip, in January.', notes: 'Saved a fortune on firewood. Spent it on combs.' },
 ];
 
 export const byId: Record<string, Potion> = Object.fromEntries(CATALOG.map((p) => [p.id, p]));
@@ -154,8 +171,8 @@ export const byId: Record<string, Potion> = Object.fromEntries(CATALOG.map((p) =
 export const OPENING_ROSTER = ['01', '02', '07', '09', '10', '11', '20', '27', '28', '29', '33', '46'];
 export const WAVES: { at: number; potions: string[] }[] = [
   { at: 10, potions: ['03', '04', '12', '13', '14', '19', '21', '22', '25', '30', '37', '38', '49'] },
-  { at: 20, potions: ['05', '06', '08', '15', '16', '17', '18', '23', '24', '26', '31', '32', '34', '44', '45'] },
-  { at: 35, potions: ['35', '36', '39', '40', '41', '42', '43', '47', '48', '50'] },
+  { at: 20, potions: ['05', '06', '08', '15', '16', '17', '18', '23', '24', '26', '31', '32', '34', '44', '45', '52', '53', '57'] },
+  { at: 35, potions: ['35', '36', '39', '40', '41', '42', '43', '47', '48', '50', '51', '54', '55', '56'] },
 ];
 /** Two potions that do something extra together. Found by causing them, then kept in the journal. */
 export const COMBOS = [
@@ -174,6 +191,7 @@ export const DOSES: Dose[] = [
   { id: 'mouthful', label: 'A mouthful', amount: .50 },
   { id: 'full', label: 'Full bottle', amount: 1 },
   { id: 'concentrated', label: 'Concentrated', amount: 2 },
+  { id: 'cauldron', label: 'Whole cauldron', amount: 10 },
 ];
 /** Concentrated doses open with the last shelf. */
 export const CONCENTRATED_AT = 35;

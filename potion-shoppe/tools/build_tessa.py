@@ -11,7 +11,7 @@ import sys, json, struct
 import numpy as np
 from scipy.interpolate import PchipInterpolator, CubicSpline
 from scipy.spatial import cKDTree, ConvexHull
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter1d, gaussian_filter
 from skimage import measure
 
 D = sys.argv[1]
@@ -447,7 +447,7 @@ _g = np.zeros((46, 121)); _r = np.hypot(_cape_need[:, 0], _cape_need[:, 2]); _a 
 for i_, y_ in enumerate(_ty):
     for j_, t_ in enumerate(_tt):
         d_ = np.abs((_a - t_ + np.pi) % (2 * np.pi) - np.pi); q_ = (np.abs(_cape_need[:, 1] - y_) < .02) & (d_ < .10)
-        _g[i_, j_] = max(capeR0(np.array([t_]), np.array([y_]))[0], (_r[q_].max() + .014) if q_.any() and y_ < 1.36 else 0)
+        _g[i_, j_] = max(capeR0(np.array([t_]), np.array([y_]))[0], (_r[q_].max() + .017) if q_.any() and y_ < 1.385 else 0)
 for i_ in range(44, -1, -1): _g[i_] = np.maximum(_g[i_], _g[i_ + 1] * .985)      # cloth hangs from its widest point
 _g = gaussian_filter(_g, (1.5, 2.5), mode=('nearest', 'wrap'))
 from scipy.interpolate import RegularGridInterpolator
@@ -458,13 +458,13 @@ for t in np.linspace(0, 1, rows):
     op = .045 + .70 * smooth(-.05, 1.15, t) ** 1.0
     a = np.linspace(op, 2 * np.pi - op, cols); side = np.abs(np.sin(a))
     corner = np.exp(-((np.minimum(a, 2 * np.pi - a) - op) / .30) ** 2)
-    fp = a * 8 + 1.1 * np.sin(a * 2) + .6; f1 = np.sin(fp + .45 * np.sin(fp)); grow_ = smooth(.18, 1.0, t)
-    hem = .985 - .018 * np.cos(a) + .070 * corner + .010 * f1
+    fp = a * 9 + 1.1 * np.sin(a * 2) + .6; f1 = np.sin(fp + .45 * np.sin(fp)); grow_ = smooth(.18, 1.0, t)
+    hem = .985 - .018 * np.cos(a) + .070 * corner + .014 * f1
     y = 1.385 + (hem - 1.385) * t
-    fold = .013 * (1 + f1) * grow_ + .026 * corner * smooth(.45, 1, t) + .004 * corner * (1 - t)
+    fold = .019 * (1 + f1) * grow_ ** 1.2 + .026 * corner * smooth(.45, 1, t) + .004 * corner * (1 - t)
     P.append(polar(a, capeR(a, y) + fold + .003, y))
     fan = np.sin(np.minimum(a, 2 * np.pi - a) * 13 - t * 5.5) * np.exp(-((np.minimum(a, 2 * np.pi - a) - op) / .55) ** 2) * smooth(.02, .10, t) * (1 - smooth(.25, .60, t))      # gathers at the clasp
-    U.append(np.stack([np.maximum(np.clip(-f1 * 1.05, 0, 1) * smooth(.22, .80, t), np.clip(fan, 0, 1)), np.full_like(a, t)], 1))
+    U.append(np.stack([np.maximum(np.clip(-f1 * 1.25 - 1.15 * np.clip(1 - t, 0, 1) + .10 + .25 * np.sin(a * 5 + 1), 0, 1), np.clip(fan, 0, 1)), np.full_like(a, t)], 1))
 P = np.array(P); cape = grid(P); cape.uv = np.concatenate(U)
 def cape_weights(m):
     m.w = np.zeros((len(m.v), NBN)); x, y = m.v[:, 0], m.v[:, 1]
@@ -552,10 +552,10 @@ def head_pt(a, Y, off=0.):
     front = cs > 0; G = lambda c, r: np.exp(-((Y - c) / r) ** 2)
     # nose: a straight bridge from the brow to a small, slightly upturned tip, tucked in sharply below
     br = np.clip((.098 - Y) / (.098 - .0560), 0, 1); ridge = np.where(Y >= .0560, br ** 1.35, np.exp(-((Y - .0560) / .0042) ** 2))
-    g = np.exp(-(np.abs(x) / (.0036 + .0034 * ridge)) ** 1.8); nose = g * ridge * .0118
-    ala = np.exp(-((np.abs(x) - .0062) / .0034) ** 2) * G(.0535, .0040) * .0030
+    g = np.exp(-(np.abs(x) / (.0036 + .0034 * ridge)) ** 1.8); nose = g * ridge * .0142
+    ala = np.exp(-((np.abs(x) - .0062) / .0034) ** 2) * G(.0535, .0040) * .0034
     lw = np.exp(-(x / .0135) ** 2)
-    lips = lw * (G(.0395, .0036) * .0034 + G(.0290, .0040) * .0036 - G(.0345, .0016) * .0016 - G(.0212, .0042) * .0020) + np.exp(-(x / .012) ** 2) * G(.0080, .0075) * .0032
+    lips = lw * (G(.0395, .0034) * .0050 + G(.0290, .0038) * .0050 - G(.0345, .0016) * .0022 - G(.0212, .0042) * .0026) + np.exp(-(x / .012) ** 2) * G(.0085, .0075) * .0040
     eye = -np.exp(-((np.abs(x) - .032) / .016) ** 2 - ((Y - .090) / .011) ** 2) * .0034 + np.exp(-(np.abs(x) / .045) ** 4) * G(.108, .007) * .0012
     cheek = np.exp(-((np.abs(x) - .042) / .020) ** 2) * G(.064, .016) * .0022
     return np.stack([x, Y, zz + np.where(front, nose + ala + lips + eye + cheek, 0)], -1)
@@ -595,13 +595,16 @@ def clear(p, extra=.012, front=False):
     for t in np.linspace(0, np.pi / 2, 40):                     # cape silhouette depth at this |x|
         a = np.full(len(p), t if front else np.pi - t); R = capeR(a * np.where(p[:, 0] < 0, -1, 1), y)
         hit = np.sin(t) * R >= np.abs(p[:, 0]) - .012; best = np.where(hit, np.maximum(best, np.cos(t) * R + extra), best)
-    b = smooth(1.42, 1.36, p[:, 1]); z = p[:, 2]
+    b = smooth(1.45, 1.31, p[:, 1]); z = p[:, 2]
     p[:, 2] = z + b * (np.maximum(best - z, 0) if front else -np.maximum(best + z, 0)); return p
 LOCKS = []
-def lock(ctrl, width, thick=.35, n=26, wave=0., wl=.13, ph=0., shade=1., belly=.45, collide=True, extra=.012, front=False, root=.55, curl=0., nr=12):
+def lock(ctrl, width, thick=.35, n=26, wave=0., wl=.13, ph=0., shade=1., belly=.45, collide=True, extra=.012, front=False, root=.55, curl=0., nr=12, flat=1.):
     c = np.array(ctrl, float); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
     s = np.linspace(0, 1, n); p = CubicSpline(L / L[-1], c)(s) + O
-    if collide: p = clear(p, extra, front)
+    if collide:
+        for k_ in (1., .75):
+            q = gaussian_filter1d(clear(p, extra * k_, front), n / 16, axis=0, mode='nearest'); e_ = np.minimum(np.arange(n), 3)[:, None] / 3; p = q * e_ + p * (1 - e_)
+        p = clear(p, extra * .4, front)
     rad = p - (O + [0, 0, -.012]); rad[:, 1] *= .15 + .6 * smooth(.13, .20, p[:, 1] - CHIN); rad /= np.linalg.norm(rad, axis=1, keepdims=True)
     def frame(p, up):
         tan = np.gradient(p, axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True)
@@ -616,7 +619,8 @@ def lock(ctrl, width, thick=.35, n=26, wave=0., wl=.13, ph=0., shade=1., belly=.
     w = width * np.where(s < belly, root + (1 - root) * np.sin(s / belly * np.pi / 2), 1 - np.clip((s - belly) / (1 - belly), 0, 1) ** 1.9) + .0006
     a = np.linspace(-np.pi / 2, 1.5 * np.pi, nr, endpoint=False); ca, sa = np.cos(a), np.sin(a)
     prof = np.stack([ca, np.where(sa > 0, sa * thick * (1 + .30 * np.cos(ca * 7)), sa * thick * .55)], 1)     # faint ridges on the outside
-    P = p[:, None] + side[:, None] * (prof[:, 0][None] * w[:, None])[..., None] + nrm[:, None] * (prof[:, 1][None] * w[:, None])[..., None]
+    lay = flat + (1 - flat) * smooth(.12, .55, s)      # roots lie flat so the crown stays round
+    P = p[:, None] + side[:, None] * (prof[:, 0][None] * w[:, None])[..., None] + nrm[:, None] * (prof[:, 1][None] * (w * lay)[:, None])[..., None]
     m = grid(P, closed=True).normals()
     if ((m.v - np.repeat(p, nr, 0)) * m.n).sum() < 0: m.t = m.t[:, ::-1]; m.normals()
     tint(m, [shade] * 3); m.uv = np.stack([np.tile(ca, n) + 4 * len(LOCKS), np.repeat(s, nr)], 1); LOCKS.append(m)
@@ -627,14 +631,14 @@ for sg in (1, -1):
     r = lambda k: float(rng.normal(0, k)); p0 = PX_
     def part_(y, z, dx=.004): return [sg * p0 + dx, y, z]       # mirrored later, so undo the sign here
     # sweeping bangs: lift off the hairline, arc outward and tuck back beside the temple
-    lock(mir([part_(.196, .062), [.020, .204, .078], [.043, .180, .098], [.064, .138, .092], [.0765, .098, .070], [.084, .062, .046], [.095, .034, .034]], sg), .0165, .40, 30, .003, .10, 1 + sg, 1.05, .42, False, curl=.016)
-    lock(mir([part_(.190, .070, .002), [.016, .196, .088], [.034, .172, .1035], [.052, .134, .099], [.0655, .100, .083], [.076, .076, .066]], sg), .0120, .42, 26, .002, .09, 2 + sg, .97, .40, False, curl=.012)
+    lock(mir([part_(.196, .062), [.020, .204, .078], [.043, .180, .098], [.067, .138, .094], [.083, .098, .074], [.093, .062, .052], [.107, .030, .042]], sg), .0170, .40, 34, .004, .10, 1 + sg, 1.05, .42, False, curl=.022)
+    lock(mir([part_(.190, .070, .002), [.016, .196, .088], [.034, .172, .1035], [.053, .134, .101], [.069, .098, .088], [.084, .068, .072]], sg), .0122, .42, 30, .003, .09, 2 + sg, .97, .40, False, curl=.018)
     lock(mir([part_(.186, .074, .001), [.010, .186, .092], [.022, .160, .1055], [.034, .128, .1035], [.046, .104, .0975]], sg), .0062, .45, 22, .001, .09, 0, 1.08, .42, False, curl=.006)
-    lock(mir([part_(.200, .050), [.026, .208, .062], [.054, .184, .082], [.075, .142, .072], [.086, .096, .044], [.092, .050, .018], [.104, .010, .010]], sg), .0185, .40, 32, .004, .11, 3 + sg, .94, .45, False, curl=.018)
+    lock(mir([part_(.200, .050), [.026, .208, .062], [.054, .184, .082], [.075, .142, .072], [.086, .096, .044], [.099, .050, .020], [.118, .004, .014]], sg), .0190, .40, 36, .006, .11, 3 + sg, .94, .45, False, curl=.026)
     # crown: from the parting over the top, sweeping behind the ear
     for i, (z0, zm_, w) in enumerate(((.036, .046, .024), (.012, .012, .026), (-.014, -.024, .027), (-.040, -.058, .027))):
         c = [part_(.207 - .10 * max(-z0 - .02, 0), z0), [.034, .2175 - .12 * abs(z0 - .01), z0 + .004], [.066, .194 - .10 * abs(z0), zm_], [.088, .146, zm_ - .004], [.093, .092, -.046 - .010 * i], [.092, .036, -.050 - .011 * i], [.095, -.03, -.052 - .012 * i]]
-        lock(mir(c, sg), w, .44, 30, .003, .12, i * 1.3, [1.0, .92, 1.05, .96][i], .5, False, root=.45)
+        lock(mir(c, sg), w, .44, 30, .003, .12, i * 1.3, [1.0, .92, 1.05, .96][i], .5, False, root=.62, flat=.18)
     # long falls: from behind the ear, over the shoulder and down the front of the capelet
     F_ = [(.070, .083, -.046, .100, .105, -.29, .019, 1), (.074, .089, -.050, .126, .110, -.36, .022, 1), (.076, .095, -.056, .150, .085, -.33, .021, 1), (.078, .096, -.064, .172, .040, -.37, .022, 1),
           (.076, .094, -.072, .170, -.080, -.40, .025, 0), (.070, .088, -.084, .140, -.120, -.43, .026, 0)]
@@ -642,8 +646,15 @@ for sg in (1, -1):
         jx = r(.004); c = [[x0, .150, z1 * .7], [x1, .095, z1 - .004], [x1 + .004, .030, z1 - .004], [x1 + .014, -.035, z1 * .5 + .012 * fr_], [(x1 + xe) / 2 + .020, -.105, (z1 + ze) / 2 + .010 * fr_], [xe + .012 + jx, -.190, ze], [xe + jx, le * .82, ze + .006], [xe + .008 + jx, le, ze + .008]]
         lock(mir(c, sg), w, .46, 42, .014 + .0018 * i, .150 + .008 * i, i * 1.9 + (0 if sg > 0 else 2.2), [1.03, .90, 1.06, .92, 1.0, .9][i], .5, True, .014 + .006 * (i % 2), bool(fr_), root=.6, curl=.030 * (1 if i % 2 else -1))
         if fr_:   # thinner strand riding beside each fall
-            c2 = [[a_ + .007 * (1 if i % 2 else -1), b_ * (1 if b_ > 0 else .90), c_ + .010] for a_, b_, c_ in c]
+            c2 = [[a_ + .005 * (1 if i % 2 else -1), b_ * (1 if b_ > 0 else .90), c_ + .010] for a_, b_, c_ in c]
             lock(mir(c2, sg), w * .42, .55, 40, .017, .135 + .01 * i, i * 1.9 + 1.2 + sg, 1.08, .5, True, .026, True, root=.4, curl=.034 * (1 if i % 2 == 0 else -1))
+    # shorter layers flick out over the point of the shoulder
+    for i, (z_, x_, le) in enumerate(((-.030, .205, -.160), (-.052, .208, -.215), (-.008, .200, -.120))):
+        lock(mir([[.074, .150, -.040], [.092, .092, -.046], [.099, .030, z_ - .010], [.116, -.030, z_], [.165, -.066, z_ + .004], [x_, -.112, z_ + .004], [x_ + .012, le, z_ + .010]], sg), [.021, .023, .013][i], .46, 38, .010, .13, i * 2.2 + sg, [1.04, .92, 1.08][i], .48, False, root=.5, curl=[.022, -.022, .020][i])
+    # flyaways: hair-thin strands that break the silhouette
+    for i in range(5):
+        t_ = i / 4; x_ = .085 + .035 * rng.random(); z_ = .075 - .19 * t_ + r(.008); le = -.22 - .16 * rng.random()
+        lock(mir([[.050 + r(.006), .186, .030 - .07 * t_], [.093, .120 + r(.01), .036 - .10 * t_], [.103 + r(.004), .040, .024 - .10 * t_], [.122, -.040, z_ * .7], [x_ + .034, -.120, z_ + .040 * (1 if z_ > 0 else -1)], [x_ + .040, le, z_ + .070 * (1 if z_ > 0 else -1)]], sg), .0017 + .0010 * rng.random(), .7, 60, .012, .17 + .04 * rng.random(), i * 1.7 + sg, 1.12, .4, True, .034, z_ > 0, root=.4, curl=.030 * (1 if i % 2 else -1), nr=6)
     # one loose wisp in front of the ear
     lock(mir([[.071, .118, .048], [.0765, .094, .044], [.0745, .062, .042], [.0705, .030, .046], [.0735, -.004, .046], [.079, -.034, .052]], sg), .0050, .55, 26, .004, .075, sg, 1.06, .35, False, curl=.012)
 # back: two staggered layers of long waves

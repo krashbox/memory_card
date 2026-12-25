@@ -30,11 +30,11 @@ const probe = () => {
   window.measure = () => {
     const head = box('face'), worn = s.tessa.visibleGarments, l = worn.bootL ? box('bootL') : box('skin_legs', 1), r = worn.bootR ? box('bootR') : box('skin_legs', -1), names = Object.keys(m), all = names.map(box);
     return { head: span('face', crown, temple), stand: head.hi[1], solesL: l.lo[1], solesR: r.lo[1], hand: span('skin_hands', k1, k2), forearm: dist('forearmL', 'handL'), foot: l.hi[2] - l.lo[2], finite: all.every((b) => b.finite), calc: s.sim.height(), lift: s.sim.lift(),
-      covered: ['bra', 'bloomers'].every((n) => m[n].visible && !m[n].material.transparent && m[n].material.opacity === 1) };
+      covered: ['bra', 'shorts'].every((n) => m[n].visible && !m[n].material.transparent && m[n].material.opacity === 1) };
   };
-  /** Skin that must never be seen: everything well inside the edges of the bra and bloomers. Painted blue, with every outer garment gone, then photographed from all around. */
+  /** Skin that must never be seen: everything well inside the edges of the crop top and shorts. Painted blue, with every outer garment gone, then photographed from all around. */
   const T = s.three, blue = {}; const mark = () => { for (const skin of ['skin_torso', 'skin_legs']) { const q = m[skin].geometry.attributes.position, col = new Float32Array(q.count * 3).fill(.5), v = new V(); let n = 0;
-    for (const under of ['bra', 'bloomers']) { const g = m[under].geometry, u = g.attributes.position, ix = g.index, edges = new Map(), key = (i) => [u.getX(i), u.getY(i), u.getZ(i)].map((x) => x.toFixed(4)).join();
+    for (const under of ['bra', 'shorts']) { const g = m[under].geometry, u = g.attributes.position, ix = g.index, edges = new Map(), key = (i) => [u.getX(i), u.getY(i), u.getZ(i)].map((x) => x.toFixed(4)).join();
       for (let t = 0; t < ix.count; t += 3) for (let k = 0; k < 3; k++) { const a = ix.getX(t + k), b = ix.getX(t + (k + 1) % 3), e = [key(a), key(b)].sort().join('|'); const h = edges.get(e); if (h) h.n++; else edges.set(e, { n: 1, a }); }
       const rim = [...edges.values()].filter((e) => e.n === 1).map((e) => new V().fromBufferAttribute(u, e.a)), pts = []; for (let i = 0; i < u.count; i += 2) pts.push(new V().fromBufferAttribute(u, i));
       for (let i = 0; i < q.count; i++) { v.fromBufferAttribute(q, i); let d = 9; for (const p of pts) { const e = p.distanceToSquared(v); if (e < d) d = e; } if (d > .015 ** 2) continue; let r = 9; for (const p of rim) { const e = p.distanceToSquared(v); if (e < r) r = e; } if (r > .032 ** 2) { col.set([0, 0, 1], i * 3); n++; } } }
@@ -43,8 +43,8 @@ const probe = () => {
     if (!blue.skin_torso) mark();
     const W = 360, H = 480, rt = new T.WebGLRenderTarget(W, H), cam = new T.PerspectiveCamera(30, W / H, .01, 400), S = s.sim.shape().scale, buf = new Uint8Array(W * H * 4), keep = [], hide = []; let seen = 0, under = 0;
     const tuck = (k) => ({ skin_torso: s.tessa.tuck.torso.value, skin_legs: s.tessa.tuck.legs.value })[k] ?? 0;
-    for (const [n, g] of Object.entries(m)) { keep.push([g, g.material, g.visible]); const skin = n === 'skin_torso' || n === 'skin_legs', u = ['bra', 'bloomers', 'bloomers_full'].includes(n); g.visible = skin || (u && g.visible); if (!g.visible) continue;
-      g.material = new T.MeshBasicMaterial({ color: skin ? '#ffffff' : '#00ff00', vertexColors: skin, side: skin ? 0 : 2 }); if (skin) { const t = tuck(n); g.material.onBeforeCompile = (h) => { h.vertexShader = h.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed -= normal * ${t.toFixed(5)};`); }; g.material.customProgramCacheKey = () => 'tuck' + t; } }
+    for (const [n, g] of Object.entries(m)) { keep.push([g, g.material, g.visible]); const skin = n === 'skin_torso' || n === 'skin_legs', u = ['bra', 'shorts'].includes(n); g.visible = skin || (u && g.visible); if (!g.visible) continue;
+      g.material = new T.MeshBasicMaterial({ color: skin ? '#ffffff' : '#00ff00', vertexColors: skin, side: skin ? 0 : 2 }); { const t = skin ? tuck(n) : 0, B = s.bodyGLSL; g.material.onBeforeCompile = (h) => { Object.assign(h.uniforms, s.tessa.body.uniforms); h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\n' + B.lib).replace('#include <skinbase_vertex>', '#include <skinbase_vertex>' + B.skin).replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed -= normal * ${t.toFixed(5)}; vec3 shapedN = normal; shapeBody(transformed, shapedN);`); }; g.material.customProgramCacheKey = () => 'tuck' + t; } }
     for (const o of [...s.scene.children, ...s.tessa.group.children]) if (o !== s.tessa.group && !Object.values(m).includes(o) && o.visible) { let owns = false; o.traverse((c) => { if (Object.values(m).includes(c)) owns = true; }); if (!owns) { o.visible = false; hide.push(o); } }
     const bg = s.scene.background; s.scene.background = null; const at = new V().setFromMatrixPosition(s.tessa.rig.by.waist.bone.matrixWorld);
     for (const rise of [-.25, .25, .7]) for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, d = 2.3 * S * Math.max(1, s.sim.shape().legs); cam.position.set(at.x + Math.sin(a) * Math.cos(rise) * d, at.y + Math.sin(rise) * d, at.z + Math.cos(a) * Math.cos(rise) * d); cam.near = d * .2; cam.far = d * 3; cam.updateProjectionMatrix(); cam.lookAt(at); cam.updateMatrixWorld(true);
@@ -153,13 +153,13 @@ async function wardrobe() {
   await drink(p, '01', FULL, 11); check('a piece cannot be mended while it would split again', /Too tight/.test(await mend('capelet')));
   await drink(p, '01', FULL, 12); await drink(p, '03', FULL, 14); g = await state();
   check('every outer garment can break', Object.values(g).every((x) => x.broken && !x.shown)); await shot(p, '13-every-garment-gone');
-  const seen = []; let c = await p.evaluate(() => window.coverage()); seen.push(['giant', c]); check('the model has next to no skin beneath the bra and bloomers', c.marked < 40 && c.under > 20000, `${c.marked} points of skin exist well inside the garments, ${c.under} garment pixels seen`);
+  const seen = []; let c = await p.evaluate(() => window.coverage()); seen.push(['giant', c]); check('the model has next to no skin beneath the crop top and shorts', c.marked < 40 && c.under > 20000, `${c.marked} points of skin exist well inside the garments, ${c.under} garment pixels seen`);
   await p.click('#neutralizer'); await step(p, 5); seen.push(['normal size', await p.evaluate(() => window.coverage())]);
-  // Extreme shapes with nothing but the bra and bloomers.
+  // Extreme shapes with nothing but the crop top and shorts.
   for (const [name, ids] of [['tiny', ['04']], ['long legs', ['11']], ['muscular', ['14']], ['round', ['19']], ['round and muscular giant', ['19', '14', '01']], ['one big limb', ['15']], ['out of proportion', ['16']], ['jelly', ['23']], ['springy', ['26']], ['flat', ['25']], ['upside down', ['36']], ['summer outfit', ['32']]]) {
     for (const id of ids) await p.evaluate((id) => { window.__shoppe.sim.drink(id, 2); window.__shoppe.step(9, false); }, id); seen.push([name, await p.evaluate(() => window.coverage())]); await p.click('#neutralizer'); await step(p, 3); }
   // A few pixels in millions can land on a silhouette edge; anything more is a real gap.
-  const gaps = seen.filter(([, x]) => x.seen > 12 || x.under < 1500); check('bra and bloomers cover her from 36 directions at every shape', !gaps.length, gaps.length ? gaps.map(([n, x]) => `${n}: ${x.seen}`).join('; ') : `${seen.length} shapes, worst ${Math.max(...seen.map(([, x]) => x.seen))} px`);
+  const gaps = seen.filter(([, x]) => x.seen > 12 || x.under < 1500); check('crop top and shorts cover her from 36 directions at every shape', !gaps.length, gaps.length ? gaps.map(([n, x]) => `${n}: ${x.seen}`).join('; ') : `${seen.length} shapes, worst ${Math.max(...seen.map(([, x]) => x.seen))} px`);
   await drink(p, '50', FULL, 6); g = await state(); check('Panacea mends the whole outfit', Object.values(g).every((x) => !x.broken && !x.tear && x.shown) && await p.evaluate(() => window.__shoppe.debris.count === 0));
   await drink(p, '01', FULL, 11); await pristine(p); await step(p, 3); g = await state(); r = await measure(p); check('Reset the scene restores size, clothes and room', Object.values(g).every((x) => !x.broken && x.shown) && near(r.calc, 1.6256, 1e-9) && !await p.evaluate(() => window.__shoppe.sim.damage.beam));
   check('wardrobe: no console or page errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
@@ -197,7 +197,7 @@ async function shelves() {
       const id = open.find((x) => ['01', '02', '10', '11', '20', '29', '14', '12', '13', '17', '21', '23', '24', '26', '34', '39', '40', '05', '19', '25'].includes(x)); for (const x of open) if (x !== id && save.known < n - 1) save.discover(x, 1); return [save.known, id]; }, n);
     const had = await p.evaluate(() => window.__shoppe.save.data.assignments.length); await drink(p, id, SIP, 9); await p.click('#neutralizer'); await step(p, 3); counts.push(`${ready + 1}: ${had} to ${await p.evaluate(() => window.__shoppe.save.data.assignments.length)}`); }
   check('new bottles arrive at 10, 20 and 35 discoveries', counts.join() === '10: 12 to 25,20: 25 to 40,35: 40 to 50', counts.join(', '));
-  check('concentrated doses open at 35', await p.evaluate(() => { for (let i = 0; i < 6; i++) document.getElementById('more').click(); return document.getElementById('dose').textContent; }) === 'Concentrated');
+  check('concentrated doses open at 35', await p.evaluate(() => { for (let i = 0; i < 7; i++) document.getElementById('more').click(); return document.getElementById('dose').textContent; }) === 'Whole cauldron');
   const looks = await p.evaluate(() => { const $ = (i) => document.getElementById(i), o = []; for (let i = 0; i < 5; i++) $('prevShelf').click(); for (let k = 0; k < 5; k++) { o.push(...[...document.querySelectorAll('#inventory button')].map((b) => b.ariaLabel.split(', ').slice(-1)[0])); $('nextShelf').click(); } return o; });
   check('all 50 bottles look different', looks.length === 50 && new Set(looks).size === 50); await step(p, 1); await shot(p, '14-last-shelf'); check('shelves: no console or page errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
 }

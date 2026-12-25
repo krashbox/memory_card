@@ -16,6 +16,8 @@ export interface Joint {
   rest: THREE.Vector3; offset: THREE.Vector3; dir: THREE.Vector3; restLength: number;
   q: THREE.Quaternion;
   grow: number; girth: number; length: number;
+  /** Moves the joint within its parent, in metres. */
+  shift: THREE.Vector3;
   // solved, in unscaled character space
   R: THREE.Quaternion; P: THREE.Vector3; U: number;
 }
@@ -41,7 +43,7 @@ export class Rig {
       const j: Joint = {
         name: bone.name, index: this.joints.length, parent, bone, rest, offset,
         restLength: tail.length(), dir: tail.normalize(), q: new THREE.Quaternion(),
-        grow: 1, girth: 1, length: 1, R: new THREE.Quaternion(), P: new THREE.Vector3(), U: 1,
+        grow: 1, girth: 1, length: 1, shift: new THREE.Vector3(), R: new THREE.Quaternion(), P: new THREE.Vector3(), U: 1,
       };
       bone.matrixAutoUpdate = false;
       bone.matrixWorldAutoUpdate = false;
@@ -50,7 +52,7 @@ export class Rig {
   }
 
   resetPose() { for (const j of this.joints) j.q.identity(); this.hipShift.set(0, 0, 0); }
-  resetShape() { for (const j of this.joints) { j.grow = j.girth = j.length = 1; } }
+  resetShape() { for (const j of this.joints) { j.grow = j.girth = j.length = 1; j.shift.set(0, 0, 0); } }
 
   /** Applies a joint's own stretch to a vector expressed in its rest frame. */
   private stretch(j: Joint, v: THREE.Vector3) {
@@ -64,7 +66,7 @@ export class Rig {
     j.U = p.U * j.grow;
     j.R.copy(p.R).multiply(j.q);
     // Side attachments (hips to thigh, chest to clavicle, foot to toe) follow girth; chains follow length.
-    j.P.copy(this.stretch(p, v1.copy(j.offset))).applyQuaternion(p.R).add(p.P);
+    j.P.copy(this.stretch(p, v1.copy(j.offset))).addScaledVector(j.shift, p.U).applyQuaternion(p.R).add(p.P);
   }
 
   solve() { for (const j of this.joints) this.solveJoint(j); }

@@ -8,7 +8,7 @@ const SHAPES: [string, string][][] = [
   [['teardrop', 'teardrop'], ['barrel', 'barrel-shaped'], ['bell', 'bell-shaped'], ['clover', 'clover-shaped'], ['spindle', 'spindle-shaped'], ['tower', 'three-tiered'], ['triangle', 'triangular'], ['mushroom', 'mushroom-shaped'], ['hourglass', 'hourglass'], ['octagon', 'octagonal'], ['crystal', 'faceted'], ['onion', 'onion-shaped']],
 ];
 /** One look per shelf slot, twelve to a page. Pages alternate between two sets of silhouettes and shift the colors, so no two bottles share both. */
-export const BOTTLE_DESIGNS: BottleDesign[] = Array.from({ length: 50 }, (_, n) => {
+export const BOTTLE_DESIGNS: BottleDesign[] = Array.from({ length: 57 }, (_, n) => {
   const page = Math.floor(n / 12), i = n % 12, [shape, look] = SHAPES[page % 2][i], [name, color] = COLORS[(i + [0, 4, 7, 9, 2][page]) % 12];
   return { shape, color, label: `${look} ${name} bottle`.replace('flask, green bottle', 'green flask').replace(/flask, (.*) bottle/, '$1 flask') };
 });
