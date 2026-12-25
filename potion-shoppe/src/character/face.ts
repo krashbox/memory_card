@@ -14,12 +14,15 @@ export interface FaceParams {
   open: number;                      // mouth open
   pucker: number;                    // rounds the mouth (drinking, "oh")
   wobble: number;                    // wavy embarrassed mouth
+  press: number;                     // lips held tightly together
+  skew: number;                      // -1..1, mouth pulled to one side
+  gloss: number;                     // wet, shining eyes
   blush: number;
   sweat: number;
 }
 export const NEUTRAL_FACE: FaceParams = {
   lookX: 0, lookY: 0, blinkL: 0, blinkR: 0, wide: 0, squint: 0, browUp: 0, browSad: 0, browAngry: 0,
-  browCock: 0, smile: .5, open: 0, pucker: 0, wobble: 0, blush: 0, sweat: 0,
+  browCock: 0, smile: .5, open: 0, pucker: 0, wobble: 0, press: 0, skew: 0, gloss: 0, blush: 0, sweat: 0,
 };
 
 const SIZE = 1024;
@@ -66,23 +69,23 @@ export class FacePainter {
   }
 
   private blush(g: CanvasRenderingContext2D, f: FaceParams) {
-    const b = .08 + f.blush * .74;
+    const b = .08 + clamp01(f.blush) * .92;
     for (const s of [-1, 1]) {
       g.save();
       g.translate(X(s * .040), Y(.0645)); g.scale(1, .5);
-      const r = g.createRadialGradient(0, 0, 0, 0, 0, 150 + 45 * f.blush);
+      const r = g.createRadialGradient(0, 0, 0, 0, 0, 150 + 62 * clamp01(f.blush));
       r.addColorStop(0, `rgba(240,88,82,${b * .8})`); r.addColorStop(.5, `rgba(240,95,85,${b * .5})`); r.addColorStop(1, 'rgba(240,100,90,0)');
       g.fillStyle = r; g.fillRect(-260, -260, 520, 520);
       g.restore();
     }
-    if (f.blush > .55) {
-      const a = (f.blush - .55) / .45;
+    if (f.blush > .4) {
+      const a = clamp01((f.blush - .4) / .5);
       const r = g.createRadialGradient(X(0), Y(.066), 0, X(0), Y(.066), 190);
       r.addColorStop(0, `rgba(238,95,85,${.38 * a})`); r.addColorStop(1, 'rgba(238,95,85,0)');
       g.fillStyle = r; g.fillRect(X(-.05), Y(.105), X(.05) - X(-.05), 440);
-      g.strokeStyle = `rgba(214,62,62,${.6 * a})`; g.lineWidth = 5; g.lineCap = 'round';
+      g.strokeStyle = `rgba(214,62,62,${.6 * a})`; g.lineWidth = 7; g.lineCap = 'round';
       for (const s of [-1, 1]) for (let i = -1; i <= 1; i++) {
-        g.beginPath(); g.moveTo(X(s * .040 + i * .0055) + 7, Y(.0675)); g.lineTo(X(s * .040 + i * .0055) - 7, Y(.0615)); g.stroke();
+        g.beginPath(); g.moveTo(X(s * .041 + i * .0068) + 9, Y(.0680)); g.lineTo(X(s * .041 + i * .0068) - 9, Y(.0595)); g.stroke();
       }
     }
   }
@@ -91,7 +94,7 @@ export class FacePainter {
     // Local frame in millimetres: +u toward the outer corner, +v up, origin at the eye's centre.
     const mm = PX / 1000 * 1.09, cx = X(s * .0332), cy = Y(.0895);
     const P = (u: number, v: number): Pt => [cx + s * u * mm, cy - v * mm];
-    const open = clamp01(1 - blink) * (1 - f.squint * .40) * (1 + f.wide * .24), k = Math.min(1, open), droop = f.browSad * 1.2;
+    const open = clamp01(1 - blink) * (1 - f.squint * .40) * (1 + f.wide * .30), k = Math.min(1, open), droop = f.browSad * 2.6;
     const mix = (a: number, b: number) => b + (a - b) * open;       // b = closed position
     const inner: Pt = [-17, -3.6], outer: Pt = [18.2, 3.4 - droop + (1 - k) * -3.4];
     const top: Pt[] = [inner, [-12.5, mix(10.2, -8.0)], [5.5, mix(16.2, -8.8) - droop * .4], outer];
@@ -105,7 +108,7 @@ export class FacePainter {
     path([...line(top, () => 0), ...line(top, (t) => 5.2 * Math.sin(Math.PI * Math.min(1, t * .8 + .15))).reverse()]); g.fillStyle = `rgba(226,120,104,${.20 * k})`; g.fill();
     if (open > .08) {
       g.save(); path(opening); g.fillStyle = '#fdf8f6'; g.fill(); g.clip();
-      const small = 1 - f.wide * .22, ix = -.8 + f.lookX * s * 6.0, iy = 1.2 + f.lookY * 3.4, rx = 9.9 * small, ry = 11.6 * small, [px, py] = P(ix, iy), RX = rx * mm, RY = ry * mm;
+      const small = 1 - f.wide * .28, ix = -.8 + f.lookX * s * 6.0, iy = 1.2 + f.lookY * 3.4, rx = 9.9 * small, ry = 11.6 * small, [px, py] = P(ix, iy), RX = rx * mm, RY = ry * mm;
       const iris = new THREE.Color(this.irisColor), css = (c: THREE.Color) => '#' + c.getHexString(), dark = iris.clone().multiplyScalar(.20), light = iris.clone().lerp(new THREE.Color('#ffe58a'), .60);
       const oval = (a: number, b: number, dx = 0, dy = 0, rot = 0) => { g.beginPath(); g.ellipse(px + dx * mm, py - dy * mm, a * mm, b * mm, rot, 0, 7); };
       const gr = g.createLinearGradient(0, py - RY, 0, py + RY); gr.addColorStop(0, css(dark)); gr.addColorStop(.30, css(iris.clone().multiplyScalar(.55))); gr.addColorStop(.58, css(iris)); gr.addColorStop(1, css(light));
@@ -116,7 +119,8 @@ export class FacePainter {
       oval(rx, ry); g.strokeStyle = '#3a1a14'; g.lineWidth = 1.15 * mm; g.stroke();
       oval(rx * .40, ry * .42, 0, .4); g.fillStyle = '#1f0d14'; g.fill();
       path([...line(top, () => 1), ...line(top, (t) => -4.6 * Math.sin(Math.PI * (.12 + t * .8))).reverse()]); g.fillStyle = 'rgba(60,36,84,.40)'; g.fill();   // shadow cast by the lid
-      g.fillStyle = '#fff'; oval(2.7, 3.3, -3.3, 4.0, -.35); g.fill(); oval(1.35, 1.5, 3.5, -4.4); g.fill();
+      const wet = clamp01(f.gloss); g.fillStyle = '#fff'; oval(2.7 + wet * .9, 3.3 + wet * .8, -3.3, 4.0, -.35); g.fill(); oval(1.35 + wet * 1.1, 1.5 + wet * .9, 3.5, -4.4); g.fill();
+      if (wet > .1) { g.fillStyle = `rgba(255,255,255,${.75 * wet})`; oval(.9, 1.0, -4.6, -4.0); g.fill(); path([...line(low, () => 0, .12, .95), ...line(low, () => 1.5 * wet, .12, .95).reverse()]); g.fillStyle = `rgba(214,236,255,${.9 * wet})`; g.fill(); }
       g.restore();
     }
     // upper lash line: hairline at the nose side, heavy and winged at the temple
@@ -133,9 +137,11 @@ export class FacePainter {
     if (s === 1) { g.fillStyle = '#3b1a1c'; g.beginPath(); g.arc(...P(11.5, -15.2), 1.15 * mm, 0, 7); g.fill(); } // beauty mark
 
     // brow: slim, tapered, with an arch past the middle
-    const raise = f.browUp * 3.6 + f.wide * 2.2 + (s === 1 ? f.browCock * 4.4 : -f.browCock * 1.0);
-    const b0: Pt = [-15.5 + f.browAngry * 2.5, 18.2 + raise + f.browSad * 5.0 - f.browAngry * 6.5], b1: Pt = [-4, 21.8 + raise + f.browSad * 2.4 - f.browAngry * 4.0], b2: Pt = [9, 26.0 + raise - f.browSad * 1.6 + f.browAngry * 1.2], b3: Pt = [23, 19.5 + raise - f.browSad * 4.6 + f.browAngry * 2.4], bc = [b0, b1, b2, b3];
-    path([...line(bc, (t) => 2.3 * Math.pow(1 - t, .45) * (t < .08 ? .55 + t * 5.6 : 1)), ...line(bc, (t) => -1.9 * Math.pow(1 - t, .6)).reverse()]); g.fillStyle = this.browColor; g.fill();
+    const raise = f.browUp * 4.8 + f.wide * 2.6 + (s === 1 ? f.browCock * 5.4 : -f.browCock * 1.8);
+    const b0: Pt = [-15.5 + f.browAngry * 2.5, 18.2 + raise + f.browSad * 8.6 - f.browAngry * 6.5], b1: Pt = [-4, 21.8 + raise + f.browSad * 4.4 - f.browAngry * 4.0], b2: Pt = [9, 26.0 + raise - f.browSad * 2.8 + f.browAngry * 1.2], b3: Pt = [23, 19.5 + raise - f.browSad * 7.0 + f.browAngry * 2.4], bc = [b0, b1, b2, b3];
+    path([...line(bc, (t) => 2.9 * Math.pow(1 - t, .45) * (t < .08 ? .55 + t * 5.6 : 1)), ...line(bc, (t) => -2.3 * Math.pow(1 - t, .6)).reverse()]); g.fillStyle = this.browColor; g.fill();
+    // the skin pinches between raised inner ends
+    if (f.browSad > .45) { g.strokeStyle = `rgba(176,92,78,${.55 * clamp01((f.browSad - .45) / .5)})`; g.lineWidth = .9 * mm; g.lineCap = 'round'; g.beginPath(); g.moveTo(...P(-22.5, 21 + raise)); g.lineTo(...P(-21.2, 26 + raise)); g.stroke(); }
   }
 
   private nose(g: CanvasRenderingContext2D) {
@@ -146,33 +152,36 @@ export class FacePainter {
   }
 
   private mouth(g: CanvasRenderingContext2D, f: FaceParams) {
-    const mm = PX / 1000, x = X(0), cy = Y(.0345), w = (11.6 + 2.6 * Math.max(0, f.smile)) * (1 - f.pucker * .56) * (1 - f.wobble * .10), up = f.smile * 4.2, o = f.open * 11 * (1 + f.pucker * .25);
+    const mm = PX / 1000 * 1.14, x = X(f.skew * .0042), cy = Y(.0345), w = (11.6 + 2.6 * Math.max(0, f.smile) + 1.2 * f.press + 2.2 * Math.min(1, f.wobble)) * (1 - f.pucker * .56), up = f.smile * (f.smile < 0 ? 5.6 : 4.4), o = f.open * 12.5 * (1 + f.pucker * .25), thin = 1 - f.press * .72;
     const Q = (u: number, v: number): Pt => [x + u * mm, cy - v * mm], lip = (a: number) => `rgba(214,92,92,${a})`;
     // u runs corner to corner; the seam lifts at the corners when she smiles
-    const n = 24, wob = (t: number) => f.wobble * 1.5 * Math.sin(t * Math.PI * 5) * Math.sin(t * Math.PI), seam = (t: number) => up * Math.pow(Math.abs(t * 2 - 1), 1.7) - up * .30 + wob(t), arc = (t: number) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2));
+    const n = 56, wob = (t: number) => f.wobble * (1 - clamp01(f.open * 4) * .75) * 1.7 * Math.sin(t * Math.PI * 5) * Math.pow(Math.sin(t * Math.PI), .35), seam = (t: number) => f.skew * 2.4 * (t * 2 - 1) + up * Math.pow(Math.abs(t * 2 - 1), 1.7) - up * .30 + wob(t), arc = (t: number) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2));
     const row = (fn: (t: number) => number) => Array.from({ length: n + 1 }, (_, i) => Q((i / n * 2 - 1) * w, fn(i / n)));
     const topIn = (t: number) => seam(t) + o * .22 * arc(t), lowIn = (t: number) => seam(t) - o * .92 * Math.pow(arc(t), .8);
-    const bow = (t: number) => { const u = Math.abs(t * 2 - 1); return arc(t) * (2.3 - .9 * Math.exp(-((u / .16) ** 2))) * (1 - f.wobble * .4) + f.pucker * .8 * arc(t); };
+    const bow = (t: number) => { const u = Math.abs(t * 2 - 1); return arc(t) * (2.3 - .9 * Math.exp(-((u / .16) ** 2))) * (1 - f.wobble * .4) * thin + f.pucker * .8 * arc(t); };
     const poly = (a: Pt[], b: Pt[]) => { g.beginPath(); a.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); b.slice().reverse().forEach((p) => g.lineTo(...p)); g.closePath(); };
     g.lineCap = g.lineJoin = 'round';
     poly(row((t) => topIn(t) + bow(t)), row(topIn)); g.fillStyle = lip(.46); g.fill();
-    poly(row(lowIn), row((t) => lowIn(t) - (3.0 + f.pucker) * Math.pow(arc(t), 1.5))); g.fillStyle = lip(.34); g.fill();
+    poly(row(lowIn), row((t) => lowIn(t) - (3.0 + f.pucker) * thin * Math.pow(arc(t), 1.5))); g.fillStyle = lip(.34); g.fill();
     if (o > .7) {
       const hole = () => poly(row(topIn), row(lowIn)); hole(); g.fillStyle = '#6d1d2a'; g.fill();
       g.save(); hole(); g.clip(); g.fillStyle = '#dd6a74'; g.beginPath(); g.ellipse(x, cy + (o * .95 + up * .3) * mm, w * .62 * mm, o * .42 * mm, 0, 0, 7); g.fill();
       if (f.pucker < .4 && f.open > .2) { poly(row((t) => topIn(t) + 2), row((t) => topIn(t) - Math.min(2.6, o * .30))); g.fillStyle = '#fffaf6'; g.fill(); } g.restore();
       hole(); g.strokeStyle = '#5a1e26'; g.lineWidth = .85 * mm; g.stroke();
     } else {
-      g.strokeStyle = '#7a2a30'; g.lineWidth = 1.0 * mm; g.beginPath(); row(seam).forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke();
+      g.strokeStyle = '#7a2a30'; g.lineWidth = (1.15 + .35 * Math.max(f.press, f.wobble)) * mm; g.beginPath(); row(seam).forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke();
       g.fillStyle = 'rgba(255,240,232,.55)'; g.beginPath(); g.ellipse(...Q(-1.2, seam(.5) - 2.0), 2.4 * mm, .55 * mm, 0, 0, 7); g.fill();
     }
     g.fillStyle = 'rgba(190,96,82,.32)'; g.beginPath(); g.ellipse(...Q(0, seam(.5) - 6.6 - o * .9), 3.6 * mm, .8 * mm, 0, 0, 7); g.fill();   // shadow under the lip
-    for (const s of [-1, 1]) { g.strokeStyle = `rgba(150,70,62,${.35 + .4 * Math.max(0, f.smile)})`; g.lineWidth = .7 * mm; g.beginPath(); g.moveTo(...Q(s * (w + .3), up * .7 + .9)); g.lineTo(...Q(s * (w + 1.1), up * .7 - .8)); g.stroke(); }
+    for (const s of [-1, 1]) { g.strokeStyle = `rgba(150,70,62,${.35 + .45 * Math.max(0, f.smile, f.press)})`; g.lineWidth = (.7 + .5 * f.press) * mm; g.beginPath(); g.moveTo(...Q(s * (w + .3), up * .7 + .9)); g.lineTo(...Q(s * (w + 1.1), up * .7 - .8)); g.stroke(); }
   }
 
   private sweat(g: CanvasRenderingContext2D, k: number) {
-    const x = X(-.056), y = Y(.112 - .008 * k), r = 13 * k + 4;
-    g.fillStyle = 'rgba(190,226,250,.95)'; g.strokeStyle = 'rgba(80,120,170,.9)'; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(x, y - r * 2.4); g.bezierCurveTo(x + r * .5, y - r, x + r, y - r * .4, x + r, y); g.arc(x, y, r, 0, Math.PI); g.bezierCurveTo(x - r, y - r * .4, x - r * .5, y - r, x, y - r * 2.4); g.fill(); g.stroke();
+    const drop = (x: number, y: number, r: number) => {
+      g.fillStyle = 'rgba(196,230,252,.96)'; g.strokeStyle = 'rgba(74,116,170,.95)'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(x, y - r * 2.4); g.bezierCurveTo(x + r * .5, y - r, x + r, y - r * .4, x + r, y); g.arc(x, y, r, 0, Math.PI); g.bezierCurveTo(x - r, y - r * .4, x - r * .5, y - r, x, y - r * 2.4); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(x - r * .32, y - r * .1, r * .22, r * .42, .3, 0, 7); g.fill();
+    };
+    drop(X(-.0585), Y(.108 - .012 * k), 17 * k + 5); if (k > .7) drop(X(.0600), Y(.0800), 15 * (k - .7) / .3 + 3);
   }
 }

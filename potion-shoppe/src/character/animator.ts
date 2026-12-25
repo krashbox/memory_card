@@ -30,7 +30,7 @@ export class Animator {
   private poses = new Map<PoseName, number>([['rest', 1]]);
   private face: FaceParams = { ...NEUTRAL_FACE };
   private lastHead = V(0, 1.5, 0);
-  private capeLift = { L: 0, R: 0 }; private yaw = 0; private duck = 0; private pitch = 0; private t = 0;
+  private capeLift = { L: 0, R: 0 }; private yaw = 0; private eyePitch = 0; private duck = 0; private pitch = 0; private t = 0;
   private blinkAt = 2; private blink = 0; private dir: Direction;
   private hands: Record<'L' | 'R', { f0: THREE.Vector3; n0: THREE.Vector3; inv: THREE.Quaternion; curl: THREE.Vector3; fingers: Joint[][] }>;
   private relaxed: Record<'L' | 'R', THREE.Vector3>;
@@ -86,7 +86,7 @@ export class Animator {
     // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
     const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead);
     const wantYaw = clamp(Math.atan2(local.x, Math.max(local.z, .15)), -.95, .95), wantPitch = clamp(Math.atan2(local.y, Math.hypot(local.x, local.z)), -.72, .6);
-    this.yaw = damp(this.yaw, wantYaw, 5, dt); this.pitch = damp(this.pitch, wantPitch, 5, dt);
+    this.yaw = damp(this.yaw, wantYaw, 5, dt); this.eyePitch = damp(this.eyePitch, wantPitch, 9, dt); this.pitch = damp(this.pitch, Math.max(wantPitch * .8, -.30), 5, dt);      // looking down is mostly done with the eyes, so the hat never covers her face
     const sip = W('sip') * d.tip, shy = W('cheeks');
     const E = (j: Joint, x: number, y: number, z: number) => j.q.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
     const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06, hipTilt);
@@ -94,9 +94,9 @@ export class Animator {
     E(by.waist, 0, this.yaw * .05, -hipTilt * .5); E(by.chest, duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, 0, this.yaw * .03, 0);
     const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
     E(by.neck, -down * .40 - sip * .14 + shy * .06, this.yaw * .22, 0);
-    E(by.head, -down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
+    E(by.head, -down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
     by.hat.q.setFromAxisAngle(X, -Math.abs(this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
-    by.clavicleL.q.setFromAxisAngle(Z, -.02 + shy * .10 + W('guard') * .08 + breathe * 3); by.clavicleR.q.setFromAxisAngle(Z, .02 - shy * .10 - W('guard') * .08 - breathe * 3);
+    const tense = clamp(this.face.browSad, 0, 1) * .05; by.clavicleL.q.setFromAxisAngle(Z, -.02 + tense + shy * .10 + W('guard') * .08 + breathe * 3); by.clavicleR.q.setFromAxisAngle(Z, .02 - tense - shy * .10 - W('guard') * .08 - breathe * 3);
     rig.solve();
 
     // -------------------------------------------------- legs
@@ -195,12 +195,22 @@ export class Animator {
     }
   }
 
+  /** Where her eyes have slipped off to, and until when. */
+  private glance = { x: 0, y: 0, until: 0, next: 1.2 };
   private expression(dt: number, d: Direction) {
-    const want: FaceParams = { ...NEUTRAL_FACE, ...MOODS[d.mood] }, f = this.face;
-    want.lookX = clamp((Math.atan2(d.look.x, 3) + this.yaw * .4) * .9, -1, 1) * .55 + clamp(this.yaw * .6, -.45, .45); want.lookY = clamp(this.pitch * 1.3, -.8, .7);
-    if (d.talking && d.mood !== 'drinking') { const m = Math.max(0, Math.sin(this.t * 13) * .6 + Math.sin(this.t * 8.1) * .4); want.open = Math.max(want.open * .5, .12 + m * .42); want.wobble *= .3; }
-    const r = 1 - Math.exp(-11 * dt); for (const k of Object.keys(f) as (keyof FaceParams)[]) f[k] += (want[k] - f[k]) * (k === 'blush' || k === 'sweat' ? r * .3 : k === 'open' && d.talking ? Math.min(1, r * 2) : r);
-    if (this.t > this.blinkAt) { this.blink = 1; this.blinkAt = this.t + 2.2 + Math.random() * 3.2; }
+    const mood = MOODS[d.mood], want: FaceParams = { ...NEUTRAL_FACE }, f = this.face, t = this.t, uneasy = (mood.uneasy ?? 0) * (d.calm ? .35 : 1); for (const k of Object.keys(f) as (keyof FaceParams)[]) want[k] = mood[k] ?? want[k];
+    want.lookX = clamp((Math.atan2(d.look.x, 3) + this.yaw * .4) * .9, -1, 1) * .55 + clamp(this.yaw * .6, -.45, .45); want.lookY = clamp(this.pitch * .6 + (this.eyePitch - this.pitch) * 1.8, -.85, .7);
+    // The more uneasy she is, the less she can keep looking at one thing: her eyes slip aside or down, then come back.
+    const g = this.glance; if (t > g.next) { const s = Math.random() < .5 ? -1 : 1; g.x = s * (.45 + Math.random() * .5); g.y = Math.random() < .65 ? -.25 - Math.random() * .45 : .1; g.until = t + .35 + Math.random() * (.5 + uneasy * .8); g.next = g.until + (.7 + Math.random() * 2.2) / (.35 + uneasy); }
+    const away = t < g.until && uneasy > .05 ? Math.min(1, .35 + uneasy) : 0; want.lookX = clamp(lerp(want.lookX, g.x, away), -1, 1); want.lookY = clamp(lerp(want.lookY, g.y, away), -.9, .8); if (away) want.squint = Math.max(want.squint, .12);
+    // Small shifts of brow and mouth, in steps so that a still face costs nothing to draw.
+    if (!d.calm && uneasy > .05) { const n = Math.floor(t * 5), q = Math.sin(n * 2.4) * Math.sin(n * .73); want.browSad += q * .14 * uneasy; want.wobble *= 1 + q * .45; want.skew += Math.sin(Math.floor(t * .9) * 1.9) * .35 * uneasy; if (Math.sin(Math.floor(t * .7) * 4.1) > .35 && want.open < .2) want.press = Math.max(want.press, .75 * uneasy); }
+    if (d.talking && d.mood !== 'drinking') {      // hesitant: words come in little runs with gaps between them
+      const run = Math.sin(t * 2.3) > -.55 ? 1 : .15, m = Math.max(0, Math.sin(t * 13) * .6 + Math.sin(t * 8.1) * .4) * run; want.open = Math.max(want.open * .45, .08 + m * .46); want.wobble *= .35; want.press = 0; want.pucker = Math.max(want.pucker * .6, .35 * Math.max(0, Math.sin(t * 5.2)) * run); }
+    const ease = (v: number) => 1 - Math.exp(-v * dt), rate = (k: keyof FaceParams) => (k === 'blush' || k === 'gloss' ? 2.6 : k === 'sweat' ? 3.4 : k === 'lookX' || k === 'lookY' ? 19 : k === 'open' && d.talking ? 24 : k.startsWith('brow') ? 7.5 : 10);
+    for (const k of Object.keys(f) as (keyof FaceParams)[]) f[k] += (want[k] - f[k]) * ease(rate(k));
+    // Uneasy blinks come close together, often in pairs.
+    if (t > this.blinkAt) { this.blink = 1; this.blinkAt = t + (Math.random() < uneasy * .45 ? .26 : (2.4 + Math.random() * 3) / (1 + uneasy * 1.1)); }
     this.blink = Math.max(0, this.blink - dt * 6.5); const c = Math.sin(Math.min(1, this.blink) * Math.PI);
     this.tessa.face.draw({ ...f, blinkL: Math.max(f.blinkL, c), blinkR: Math.max(f.blinkR, c) });
   }
