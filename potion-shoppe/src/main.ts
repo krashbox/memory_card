@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Direction } from './character/animator';
 import { Debris } from './character/debris';
 import { Figure, Veil, solidity, type Wardrobe } from './character/figure';
-import { GARMENT_LINES, LINES, OUTFIT_LINES, TROUSER_LINES, cappedNote, onOnset, onSettled, type Beat, type LookAt, type Mood, type PoseName } from './character/reactions';
+import { GARMENT_LINES, LINES, OUTFIT_LINES, TROUSER_LINES, cappedNote, onLinger, onOnset, onSettled, type Beat, type LookAt, type Mood, type PoseName } from './character/reactions';
 import { SOLE, Tessa } from './character/tessa';
 import { toonGlobals } from './character/toon';
 import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
@@ -53,7 +53,7 @@ async function start() {
   const pieceName = (g: GarmentId) => outfitById[sim.outfit].names?.[g] ?? GARMENT_NAMES[g];
   const putOn = (id: OutfitId) => { sim.outfit = id; tessa.wear(id); debris.clear(); shedding.length = 0; };
   const tethers = new Tethers(); scene.add(tethers.group);
-  const shedding: GarmentId[] = []; let turn = 0, garmentTalk = -9;
+  const shedding: GarmentId[] = []; let turn = 0, garmentTalk = -9, saidAt = -9;
   const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
   const play = (beats: Beat[], replace = true) => { if (replace) queue = []; for (const b of beats) queue.push({ ...b, at: clock + b.after }); idleAt = clock + 9; };
   const quip = (line: string, mood: Mood, pose?: PoseName, look: LookAt = 'player', hold = 2.6) => play([{ after: 0, hold, mood, pose, look, line }]);
@@ -69,20 +69,20 @@ async function start() {
     select(slot) {
       if (slot === ui.slot) return;
       const page = ui.page; ui.slot = slot; if (ui.page !== page) { if (sim.drinking) { ui.slot = fetched ?? slot; return; } stockPage(); } ui.refresh(); shop.select(slot % PER_SHELF); sound.play('clink'); idleAt = clock + 9;
-      if (!sim.drinking && !sim.isChanging()) quip(pick(save.isKnown(save.potionAt(slot)!) ? LINES.selectKnown : LINES.selectUnknown), 'curious', 'think', 'bottle', 3);
+      if (!sim.drinking && !sim.isChanging()) quip(pick(save.isKnown(save.potionAt(slot)!) ? LINES.selectKnown : LINES.selectUnknown), pick<Mood>(['nervous', 'apprehensive', 'curious']), 'think', 'bottle', 3);
       if (Math.random() < .55) ui.hush();
     },
     drink() { if (sim.drink(save.potionAt(ui.slot)!, save.doses[ui.dose].amount)) { fetched = ui.slot; recover = null; } },
     brew(a, b, finish) {
       if (cooking) return; const made = save.brew(a, b, finish), slot = save.slotOf(made.id); cooking = { ...made, at: clock + COOKING };
       shop.cauldron.brew(BOTTLE_DESIGNS[save.slotOf(a)], BOTTLE_DESIGNS[save.slotOf(b)], BOTTLE_DESIGNS[slot]); ui.brewing(true); sound.play('pour', { delay: .55 }); sound.play('splash', { delay: 1.1 }); if (stage.turned) { if (calm()) stage.front(); else stage.recenter(); }
-      if (!sim.drinking) quip(pick(LINES.brewing), 'curious', 'guard', 'cauldron', COOKING);
+      if (!sim.drinking) quip(pick(LINES.brewing), 'nervous', 'guard', 'cauldron', COOKING);
     },
     neutralize() {
       const from = sim.shape(), lift = sim.lift(from), before = sim.effects.length; sim.neutralize(); debris.release();
       if (before) recover = { from, lift, at: clock };
     },
-    rebuild() { if (!sim.restoreRoom()) { quip(LINES.tooTall[0], 'embarrassed', 'clasp', 'up'); return 'Tessa is still too tall for the ceiling. Use the Neutralizer first.'; } shop.restore(); quip(LINES.rebuilt[0], 'relieved', 'clasp', 'up'); return 'The room is as good as new.'; },
+    rebuild() { if (!sim.restoreRoom()) { quip(LINES.tooTall[0], 'embarrassed', 'clasp', 'up'); return 'Tessa is still too tall for the ceiling. Use the Neutralizer first.'; } shop.restore(); quip(LINES.rebuilt[0], 'embarrassed', 'clasp', 'up'); return 'The room is as good as new.'; },
     mend(g) {
       const list = g === 'all' ? sim.damaged() : [g], done: GarmentId[] = [], stuck: GarmentId[] = []; for (const x of list) (sim.mend(x) === 'mended' ? done : stuck).push(x); for (const x of done) debris.clear(x);
       if (done.length) quip(pick(LINES.mended), 'relieved', 'clasp', 'self'); else if (stuck.length) quip(LINES.tooBigToMend[0], 'embarrassed', 'clasp', 'self');
@@ -93,13 +93,13 @@ async function start() {
     wear(id) {
       const r = sim.wear(id); if (r === 'busy') return 'Let her finish drinking first.';
       if (r === 'tooBig') { quip(pick(LINES.noFit), 'embarrassed', 'clasp', 'self'); return `${outfitById[id].name} would not fit at her current size or shape. Take the Neutralizer first.`; }
-      if (r === 'changed') { putOn(id); save.data.settings.outfit = id; save.write(); flashAt = clock; wobble = .25; quip(OUTFIT_LINES[id], 'pleased', 'clasp', 'self'); }
+      if (r === 'changed') { putOn(id); save.data.settings.outfit = id; save.write(); flashAt = clock; wobble = .25; quip(OUTFIT_LINES[id], id === 'witch' ? 'relieved' : 'embarrassed', 'clasp', 'self'); }
       return '';
     },
     resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
     newJournal() { cooking = null; ui.brewing(false); save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
     settingsChanged() {
-      sound.set(save.data.settings.sound); if (!save.data.settings.voice) hushVoice(); else if (!localVoice()) document.getElementById('menuNote')!.textContent = 'This browser has no voice of its own to read with, so her lines stay on screen.'; else speakAloud('Is this me? Do I sound like this?', sim.shape().scale);
+      sound.set(save.data.settings.sound); if (!save.data.settings.voice) hushVoice(); else if (!localVoice()) document.getElementById('menuNote')!.textContent = 'This browser has no voice of its own to read with, so her lines stay on screen.'; else speakAloud('Oh... is that my voice?', sim.shape().scale);
     },
     // Keys zoom toward her face; pinches and wheels zoom wherever the pointer is.
     zoom(k) { const h = her.head.clone().project(stage.camera), t = k > 1 ? .5 : 0; stage.pinch(k, h.x, h.y, -h.x * t, (.02 - h.y) * t); },
@@ -108,7 +108,7 @@ async function start() {
   let fetched: number | null = null, cooking: { id: string; fresh: boolean; at: number } | null = null, lastYaw = 0, walked = 0;
   const stockPage = () => shop.stock(Array.from({ length: PER_SHELF }, (_, i) => { const n = ui.page * PER_SHELF + i; return save.potionAt(n) && !(cooking?.fresh && save.potionAt(n) === cooking.id) ? BOTTLE_DESIGNS[n] : undefined; }));
   putOn(save.data.settings.outfit); shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.filled)); photograph();
-  play([{ after: .9, hold: 4.2, mood: 'curious', pose: 'think', look: 'bottle', line: Object.keys(save.data.discoveries).length ? pick(LINES.returning) : LINES.opening[0] }]);
+  play([{ after: .9, hold: 4.2, mood: 'nervous', pose: 'think', look: 'bottle', line: Object.keys(save.data.discoveries).length ? pick(LINES.returning) : LINES.opening[0] }]);
 
   // ---------------------------------------------------------------- picking
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -148,20 +148,20 @@ async function start() {
         case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
         case 'swallow':
           save.recordSwallow(e.potion);
-          if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? 'Lit the fuse. Next one waits.' : LINES.hush[0] }]);
-          else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? 'That’s the next one doubled. Choose kindly.' : LINES.hush[0] }]);
-          else if (e.delayed > 0) play([{ after: .9, hold: 2.2, mood: 'suspicious', pose: 'think', look: 'self', line: LINES.hush[0] }, { after: 4.6, hold: 3, mood: 'concerned', pose: 'guard', look: 'side', line: LINES.late[1] }, { after: 9, hold: 3, mood: 'suspicious', pose: 'guard', look: 'self', line: LINES.late[0] }]);
+          if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.slowKnown[0] : LINES.hush[0] }]);
+          else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.doubleKnown[0] : LINES.hush[0] }]);
+          else if (e.delayed > 0) play([{ after: .9, hold: 2.2, mood: 'suspicious', pose: 'think', look: 'self', line: LINES.hush[0] }, { after: 4.6, hold: 3, mood: 'nervous', pose: 'guard', look: 'side', line: LINES.late[1] }, { after: 9, hold: 3, mood: 'nervous', pose: 'guard', look: 'self', line: LINES.late[0] }]);
           break;
         case 'onset': { const c = touches(byId[e.potion].effect).find((x) => ONSET[x]); if (c) sound.play(ONSET[c]!, { size: shape.scale }); }
           wobble = ['01', '02', '03', '04', '05', '07', '08', '10', '11', '13', '15', '16', '21', '26', '36'].includes(e.potion) ? 1 : .4; play(onOnset(e.potion, { ...ctx, height: sim.height(shape) * (e.potion === '01' ? 1 + e.dose : 1) })); break;
         case 'observed':
           if (save.discover(e.potion, e.dose)) {
             sound.play('chime'); firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
-            if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'surprised', 'clasp', 'shelf'); }
+            if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'curious', 'clasp', 'shelf'); }
             ui.refresh();
           }
           break;
-        case 'burst': wobble = 1; sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.1, mood: pick(['surprised', 'concerned', 'embarrassed'] as Mood[]), pose: 'balance', look: 'self', line: ['', '', 'Again?', 'I had just gotten used to that!', 'Stop. Stop. Please.'][e.index] }]); break;
+        case 'burst': wobble = 1; sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.6, mood: (['surprised', 'concerned', 'panicked'] as Mood[])[e.index - 2], pose: 'balance', look: 'self', line: LINES.bursts[e.index - 2] }]); break;
         case 'settled': wobble = Math.max(wobble, .3); play(onSettled(e.potion, { ...ctx, first: firstSeen.has(e.uid) }), true); break;
         case 'capped': ui.notice(cappedNote(e.channel), 5200); break;
         case 'combo': { const c = COMBOS.find((x) => x.id === e.id)!; if (save.combine(e.id)) ui.notice(`Secret combination: ${c.name}`, 4600); play([{ after: .3, hold: 2.6, mood: 'surprised', pose: 'guard', look: 'self', line: pick(LINES.combo) }], false); break; }
@@ -169,14 +169,15 @@ async function start() {
         case 'cured': sound.play('sparkle'); firstSeen.clear(); fetched = ui.slot; debris.clear(); shedding.length = 0; wobble = .3; flashAt = clock; play([{ after: .1, hold: 3, mood: 'relieved', pose: 'clasp', look: 'self', line: LINES.cured[0] }]); break;
         case 'garment': {
           if (e.stage === 'broken') shedding.push(e.id); sound.play(e.stage !== 'broken' || !['belt', 'bootL', 'bootR', 'capelet'].includes(e.id) ? 'rip' : 'snap', { size: shape.scale, gain: e.stage === 'broken' ? 1 : .55 }); if (e.stage === 'broken' && e.id === 'belt') sound.play('buckle', { delay: .12 });
-          if (clock > garmentTalk + (e.stage === 'broken' ? 1.3 : 2.6)) { garmentTalk = clock; const l = e.id === 'tights' && outfitById[sim.outfit].bareToes ? { toes: undefined, ...TROUSER_LINES } : GARMENT_LINES[e.id]; play([{ after: .05, hold: 2.1, mood: e.stage === 'broken' ? 'mortified' : 'embarrassed', pose: e.id === 'skirt' || e.id === 'tights' ? 'holdSkirt' : e.id.startsWith('boot') ? 'balance' : 'guard', look: e.id.startsWith('boot') || e.stage === 'toes' ? 'floor' : e.id === 'hat' ? 'up' : 'self', line: e.stage === 'broken' ? pick(l.broken) : e.stage === 'toes' ? l.toes : l.split }], false); }
+          // She finishes what she is saying first. A seam that was only starting to go is old news by then.
+          const wait = Math.max(.05, saidAt + 1.9 - clock); if (clock > garmentTalk + (e.stage === 'broken' ? 2.2 : 3.2) && (e.stage !== 'split' || wait < .3)) { garmentTalk = clock + wait; const l = e.id === 'tights' && outfitById[sim.outfit].bareToes ? { toes: undefined, ...TROUSER_LINES } : GARMENT_LINES[e.id]; play([{ after: wait, hold: 2.3, mood: e.stage === 'broken' ? 'mortified' : e.stage === 'toes' ? 'embarrassed' : 'nervous', pose: e.id === 'skirt' || e.id === 'tights' ? 'holdSkirt' : e.id.startsWith('boot') ? 'balance' : 'guard', look: e.id.startsWith('boot') || e.stage === 'toes' ? 'floor' : e.id === 'hat' ? 'up' : 'self', line: e.stage === 'broken' ? pick(l.broken) : e.stage === 'toes' ? l.toes : l.split }], false); }
           break;
         }
         case 'damage': sound.play('crack', { gain: e.part === 'beam' ? .8 : 1.1, size: 2 }); for (let i = 0; i < (e.part === 'beam' ? 3 : 8); i++) sound.play('thud', { delay: .55 + i * .19 + Math.random() * .12, size: 1.2 + Math.random() * 3, gain: .9 - i * .07 });
           if (e.part !== 'roof') play([{ after: 0, hold: 1.6, mood: 'panicked', pose: 'guard', look: 'up', line: e.part === 'beam' ? LINES.beam[0] : LINES.ceiling[0] }]);
           break;
         case 'neutralized': sound.play('sparkle'); firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
-          if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'curious', undefined, 'player', 2.2);
+          if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'confused', undefined, 'player', 2.4);
       }
     }
   }
@@ -191,7 +192,7 @@ async function start() {
     clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents();
     if (cooking && clock >= cooking.at && !sim.drinking) {
       const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; sound.play('puff'); if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
-      ui.notice(save.isKnown(id) ? `${byId[id].name} again. Recipe added to the journal.` : fresh ? 'A new brew. It is on your own shelf, ready to try.' : 'The same mystery brew. It turns out there is more than one way to make it.', 4600); quip(pick(fresh ? LINES.brewed : LINES.rebrewed), fresh ? 'surprised' : 'curious', 'think', 'cauldron');
+      ui.notice(save.isKnown(id) ? `${byId[id].name} again. Recipe added to the journal.` : fresh ? 'A new brew. It is on your own shelf, ready to try.' : 'The same mystery brew. It turns out there is more than one way to make it.', 4600); quip(pick(fresh ? LINES.brewed : LINES.rebrewed), fresh ? 'nervous' : 'curious', 'think', 'cauldron');
     }
     const exact = sim.shape(); let shape = exact, lift = sim.lift(exact);
     if (recover) { // purely visual: simulation is already at baseline
@@ -202,17 +203,17 @@ async function start() {
     const S = shape.scale, bob = lift > 0 ? Math.sin(clock * 1.5) * Math.min(.035 * S, lift * .4) * (calm() ? .3 : 1) : 0;
 
     // direction: drinking overrides reaction beats, which override idling
-    for (const b of queue) if (b.at <= clock) { beat = { ...b, until: clock + b.hold }; if (b.line) { ui.say(b.line); talkUntil = clock + Math.min(2.4, .5 + b.line.length * .045); } }
+    for (const b of queue) if (b.at <= clock) { beat = { ...b, until: clock + b.hold }; if (b.line) { saidAt = clock; ui.say(b.line); talkUntil = clock + Math.min(2.4, .5 + b.line.length * .045); } }
     queue = queue.filter((b) => b.at > clock); if (beat && beat.until < clock) beat = null;
     wobble = Math.max(0, wobble - dt * .22); const changing = sim.isChanging(); let look: LookAt = 'player';
     dir.pose = 'rest'; dir.mood = 'neutral'; dir.tip = 0; dir.wobble = changing ? wobble : wobble * .5; dir.calm = calm(); dir.talking = clock < talkUntil;
     const d = sim.drinking, t = d ? sim.time - d.startedAt : 0;
     if (d) {
-      const sip = t > .95 && t < 2.05; dir.pose = sip ? 'sip' : t < 2.35 ? 'hold' : 'rest'; dir.tip = smoothstep(t, 1.25, 1.6) * (1 - smoothstep(t, 1.95, 2.1)); dir.mood = t > 1.2 && t < 2.15 ? 'drinking' : t < .9 ? 'curious' : 'suspicious'; look = t < .5 ? 'bottle' : t < 1.2 ? 'hands' : 'self'; dir.talking = false;
+      const sip = t > .95 && t < 2.05; dir.pose = sip ? 'sip' : t < 2.35 ? 'hold' : 'rest'; dir.tip = smoothstep(t, 1.25, 1.6) * (1 - smoothstep(t, 1.95, 2.1)); dir.mood = t > 1.2 && t < 2.15 ? 'drinking' : t < .55 ? 'apprehensive' : 'nervous'; look = t < .5 ? 'bottle' : t < 1.2 ? 'hands' : 'self'; dir.talking = false;
     } else if (beat) { dir.pose = beat.pose ?? 'rest'; dir.mood = beat.mood; look = beat.look ?? 'player'; }
-    else if (sim.pending.length) { dir.mood = 'suspicious'; dir.pose = 'guard'; look = Math.sin(clock * .9) > 0 ? 'self' : 'side'; }
+    else if (sim.pending.length) { dir.mood = 'nervous'; dir.pose = 'guard'; look = Math.sin(clock * .9) > 0 ? 'self' : 'side'; }
     else {
-      if (clock > idleAt) { const o = pick<[PoseName, LookAt, Mood]>([['rest', 'door', 'neutral'], ['think', 'bottle', 'curious'], ['clasp', 'player', 'neutral'], ['rest', 'shelf', 'curious'], ...(shape.hands > 1.3 ? [['inspectHands', 'hands', 'curious'] as [PoseName, LookAt, Mood]] : []), ...(shape.scale > 1.8 ? [['guard', 'up', 'concerned'] as [PoseName, LookAt, Mood]] : [])]); play([{ after: 0, hold: 3.4, mood: o[2], pose: o[0], look: o[1] }]); }
+      if (clock > idleAt) { const mind = Math.random() < .55 ? onLinger(shape, sim.height(shape), pick) : null, o = pick<[PoseName, LookAt, Mood]>([['clasp', 'side', 'nervous'], ['think', 'bottle', 'curious'], ['clasp', 'player', 'neutral'], ['guard', 'shelf', 'apprehensive'], ['hairLock', 'floor', 'embarrassed'], ['hairLock', 'side', 'nervous'], ['rest', 'door', 'apprehensive'], ...(shape.hands > 1.3 ? [['inspectHands', 'hands', 'embarrassed'] as [PoseName, LookAt, Mood]] : []), ...(shape.scale > 1.8 ? [['guard', 'up', 'nervous'] as [PoseName, LookAt, Mood]] : [])]); play([mind ?? { after: 0, hold: 3.4, mood: o[2], pose: o[0], look: o[1] }]); }
       if (lift > .02) dir.pose = 'balance';
       else { const w = tessa.visibleGarments; if (dir.pose === 'rest' && !(shape.outfit === 'summer') && (!w.turtleneck || !(w.skirt || (w.tights && !sim.has('skirt'))))) { dir.pose = !w.turtleneck ? 'guard' : 'clasp'; dir.mood = 'embarrassed'; } }
     }
@@ -290,7 +291,7 @@ async function start() {
       twin = { figure: spare, shape: { ...shape, double: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; spare.tessa.wear(sim.outfit); scene.add(spare.tessa.group); spare = null;
     }
     const t = twin, S = t.shape.scale;
-    if (clock > t.next) { t.next = clock + 2 + Math.random() * 2.6; const o = pick<[PoseName, Mood, LookAt]>([['think', 'suspicious', 'side'], ['clasp', 'pleased', 'player'], ['rest', 'curious', 'side'], ['cheeks', 'embarrassed', 'floor'], ['fist', 'determined', 'player'], ['inspectHands', 'curious', 'hands'], ['guard', 'surprised', 'side']]); t.dir.pose = o[0]; t.dir.mood = o[1]; twinLook = o[2]; }
+    if (clock > t.next) { t.next = clock + 2 + Math.random() * 2.6; const o = pick<[PoseName, Mood, LookAt]>([['think', 'suspicious', 'side'], ['clasp', 'nervous', 'player'], ['rest', 'curious', 'side'], ['cheeks', 'embarrassed', 'floor'], ['hairLock', 'apprehensive', 'side'], ['inspectHands', 'curious', 'hands'], ['guard', 'surprised', 'side']]); t.dir.pose = o[0]; t.dir.mood = o[1]; twinLook = o[2]; }
     const x = -(.44 * S + .44 * Math.max(shape.scale, .3) + .10), eye = 1.5 * S; t.dir.calm = calm(); t.dir.wobble = 0; t.dir.tip = 0; t.dir.talking = false; t.dir.duck = 0;
     switch (twinLook) { case 'side': t.dir.look.copy(her.head).add(V(0, 0, .3)); break; case 'hands': t.dir.look.set(x, eye - .3 * S, .62 * S); break; case 'floor': t.dir.look.set(x, 0, S); break; default: t.dir.look.copy(stage.camera.position); }
     const grow = calm() ? 1 : smoothstep(clock - t.born, 0, .7); t.figure.update(dt, { ...t.shape, scale: S * Math.max(grow, .02) }, t.wardrobe, t.dir, { x: x * grow, lift: 0, turn: 0, footing: 0, headroom: 1e3 });

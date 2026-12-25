@@ -79,7 +79,7 @@ Muscle, weight, the hourglass figure and the balloon are not bones or morph targ
 
 ### Expressions
 
-The face is a texture painted from numbers, not morph targets. `FaceParams` in `face.ts` lists them (blinks, gaze, brows, mouth shape, blush, sweat) and `MOODS` in `reactions.ts` maps thirteen moods to them. To use morph targets, replace `FacePainter.draw(params)` with code that sets influences from the same numbers.
+The face is a texture painted from numbers, not morph targets. `FaceParams` in `face.ts` lists them (blinks, gaze, brows, mouth shape, blush, sweat) and `MOODS` in `reactions.ts` maps fifteen moods to them. To use morph targets, replace `FacePainter.draw(params)` with code that sets influences from the same numbers.
 
 ## Replacement steps
 

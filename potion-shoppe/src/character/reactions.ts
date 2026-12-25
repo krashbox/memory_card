@@ -6,23 +6,28 @@ import type { Shape } from '../sim/simulation';
 import { BREWS } from '../sim/brews';
 
 export type PoseName = 'rest' | 'think' | 'inspectHands' | 'cheeks' | 'balance' | 'clasp' | 'holdSkirt' | 'fist' | 'guard' | 'hairLock' | 'hold' | 'sip';
-export type Mood = 'neutral' | 'curious' | 'suspicious' | 'pleased' | 'surprised' | 'confused' | 'embarrassed' | 'mortified' | 'concerned' | 'panicked' | 'determined' | 'relieved' | 'drinking';
+export type Mood = 'neutral' | 'curious' | 'nervous' | 'apprehensive' | 'suspicious' | 'pleased' | 'surprised' | 'confused' | 'embarrassed' | 'mortified' | 'concerned' | 'panicked' | 'determined' | 'relieved' | 'drinking';
 export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf' | 'cauldron';
 
-export const MOODS: Record<Mood, Partial<FaceParams>> = {
-  neutral: { smile: .45, blush: .06 },
-  curious: { smile: .35, browUp: .35, browCock: .55, wide: .12 },
-  suspicious: { smile: -.15, squint: .55, browAngry: .35, browCock: .7 },
-  pleased: { smile: 1, browUp: .3, open: .28, blush: .25 },
-  surprised: { wide: .9, browUp: .9, open: .55, pucker: .75, smile: 0, blush: .15 },
-  confused: { browCock: .9, browSad: .25, smile: -.25, open: .12, pucker: .3 },
-  embarrassed: { blush: .85, browSad: .75, wobble: .85, smile: -.05, wide: .08, sweat: .4 },
-  mortified: { blush: 1, browSad: 1, wobble: 1, squint: .5, smile: -.35, sweat: .9 },
-  concerned: { browSad: .8, smile: -.4, open: .1, sweat: .3, blush: .12 },
-  panicked: { wide: 1, browSad: 1, browUp: .5, open: .8, smile: -.2, sweat: 1, blush: .4 },
-  determined: { browAngry: .8, squint: .15, smile: .2, blush: .1 },
-  relieved: { smile: .85, browSad: .35, squint: .35, blush: .25 },
-  drinking: { blinkL: 1, blinkR: 1, browUp: .2, pucker: 1, open: .16, smile: 0 },
+/** `uneasy` is not drawn: it sets how often her eyes slip away, how she blinks, and how much her brow and mouth fidget. */
+export type MoodSpec = Partial<FaceParams> & { uneasy?: number };
+/** She is a shy, careful person doing something she is not sure about. Even at her calmest there is a little worry in her brow, and even at her most curious. */
+export const MOODS: Record<Mood, MoodSpec> = {
+  neutral: { smile: .05, browSad: .34, blush: .22, press: .25, uneasy: .45 },
+  curious: { smile: .10, browUp: .45, browCock: .45, browSad: .30, wide: .22, open: .10, pucker: .2, blush: .25, uneasy: .35 },
+  nervous: { smile: -.22, browSad: .78, browUp: .22, wobble: .75, wide: .16, blush: .45, sweat: .5, uneasy: 1 },
+  apprehensive: { smile: -.38, browSad: .68, browUp: .05, press: .85, wide: .10, skew: .35, blush: .28, sweat: .35, uneasy: .8 },
+  suspicious: { smile: -.32, browSad: .45, browCock: .55, squint: .28, press: .75, skew: .5, blush: .18, uneasy: .6 },
+  pleased: { smile: .75, browSad: .42, browUp: .20, blush: .60, squint: .12, uneasy: .3 },
+  surprised: { wide: 1, browUp: 1, browSad: .45, open: .62, pucker: .70, smile: -.05, blush: .32, gloss: .2, uneasy: .2 },
+  confused: { browCock: .85, browSad: .50, smile: -.30, open: .14, pucker: .25, skew: .7, blush: .22, uneasy: .6 },
+  embarrassed: { blush: 1, browSad: .92, browUp: .12, wobble: 1, smile: -.08, squint: .14, gloss: .55, sweat: .35, uneasy: .95 },
+  mortified: { blush: 1.15, browSad: 1.12, wobble: 1.2, squint: .42, smile: -.40, gloss: .9, sweat: .9, uneasy: 1 },
+  concerned: { browSad: 1, browUp: .22, smile: -.50, open: .16, wide: .15, blush: .30, sweat: .5, gloss: .25, uneasy: .7 },
+  panicked: { wide: 1.1, browSad: 1.1, browUp: .65, open: .85, smile: -.35, wobble: .5, blush: .6, sweat: 1, gloss: .8, uneasy: .7 },
+  determined: { browAngry: .25, browSad: .38, press: .9, smile: -.05, blush: .38, uneasy: .3 },
+  relieved: { smile: .48, browSad: .82, squint: .22, open: .10, blush: .55, gloss: .5, uneasy: .35 },
+  drinking: { blinkL: 1, blinkR: 1, browUp: .1, browSad: .75, pucker: 1, open: .16, smile: 0, blush: .3 },
 };
 
 export interface Beat { after: number; hold: number; mood: Mood; pose?: PoseName; look?: LookAt; line?: string }
@@ -32,176 +37,207 @@ export interface Context { first: boolean; shape: Shape; height: number; dose: n
 
 const CEILING_CLOSE = 3.0;
 
-/** Beats that play as the change begins. */
+/** Beats that play as the change begins. She says what she can feel, as she feels it. */
 export function onOnset(id: string, c: Context): Beat[] {
-  const again = !c.first;
+  const strong = c.dose >= 1, again = !c.first, m = (first: Mood): Mood => (again ? 'apprehensive' : first);
+  /** What she says on the first tasting, on later ones, and when the dose is large enough to be alarming either way. */
+  const say = (first: string, later: string, much?: string) => (strong && much ? much : again ? later : first);
   switch (id) {
-    case '01': return [b(.1, 1.3, again ? 'determined' : 'surprised', 'balance', 'self', again ? 'Here we go. Knees soft.' : 'Oh! Oh, the floor is leaving.'), b(1.4, 2.6, again ? 'curious' : 'concerned', 'balance', c.height > 2.2 ? 'floor' : 'door')];
-    case '02': return [b(.1, 1.3, 'surprised', 'guard', 'up', again ? 'Down we go.' : 'Is the shelf getting taller?'), b(1.4, 2.4, 'concerned', 'balance', 'door')];
-    case '07': return [b(.1, 1, 'suspicious', 'guard', 'self', again ? 'One.' : 'My knees just hiccupped.')];
-    case '09': return [b(.1, 3.2, again ? 'curious' : 'surprised', 'inspectHands', 'hands', again ? 'Fingers first, same as before.' : 'My hands feel... roomy.')];
-    case '10': return [b(.1, 3, again ? 'curious' : 'surprised', 'balance', 'floor', again ? 'Everyone stand clear of my toes.' : 'Why are my toes arriving before I do?')];
-    case '11': return [b(.1, 3.2, 'surprised', 'balance', 'floor', again ? 'Stilts, take two.' : 'I’m going up, but only the bottom half.')];
-    case '20': return [b(.1, 2, 'surprised', 'holdSkirt', 'floor', again ? 'Hold the skirt first this time.' : 'I feel like I forgot something heavy.'), b(2, 2.2, 'concerned', 'balance', 'floor')];
-    case '27': return [b(.6, 2.8, 'confused', 'hairLock', 'side', again ? 'And there it goes.' : 'Something is tickling my elbows.')];
-    case '28': return [b(.2, 2.4, 'surprised', 'hairLock', 'side', again ? 'Come on, something flattering.' : 'That is not my hair. That is not my hair!')];
-    case '29': return [b(.2, 2.6, 'curious', 'inspectHands', 'hands', again ? 'Lights on.' : 'Is it brighter in here, or is it me?')];
-    case '33': return [b(.1, 1.9, 'surprised', 'cheeks', 'up', again ? 'Ears. Tail. Yes, hello.' : 'Something just moved under my hat.')];
-    case '03': return [b(.1, 1.6, 'panicked', 'guard', 'self', again ? 'I said never again. I am a liar.' : 'Oh no. Oh, this one is quick.'), b(1.7, 2.4, 'panicked', 'balance', 'floor')];
-    case '04': return [b(.1, 1.6, 'surprised', 'guard', 'up', again ? 'Goodbye, furniture.' : 'The ceiling is running away from me!'), b(1.7, 2.6, 'panicked', 'balance', 'up')];
-    case '05': return [b(1.2, 3, 'suspicious', 'think', 'door', again ? 'Slowly, slowly. That is how it gets you.' : 'Was the door always that height?')];
-    case '06': return [b(1.2, 3, 'suspicious', 'think', 'door', again ? 'Going down. No rush, apparently.' : 'Have my sleeves always been... no. Wait.')];
-    case '08': return [b(.1, 2.2, 'surprised', 'balance', 'self', again ? 'Up we go. And then not.' : 'Up! Oh, good, just up.'), b(4.6, 2.6, 'confused', 'balance', 'floor', again ? undefined : 'Down? You were just going up!')];
-    case '12': return [b(.1, 3.2, 'surprised', 'inspectHands', 'hands', again ? 'Longer. Yes. Thank you.' : 'My hands are getting further away.')];
-    case '13': return [b(.1, 3.2, again ? 'suspicious' : 'surprised', 'cheeks', 'up', again ? 'Steady. Chin up. Heavy chin.' : 'My hat is shrinking. Tell me my hat is shrinking.')];
-    case '14': return [b(.1, 3.2, 'surprised', 'inspectHands', 'hands', again ? 'Oof. Hello, shoulders.' : 'Why are my sleeves complaining?')];
-    case '15': return [b(.1, 3, 'suspicious', 'balance', 'self', again ? 'Which one? Which one is it this time?' : 'Only half of me noticed that.')];
-    case '16': return [b(.1, 3.4, 'panicked', 'balance', 'self', again ? 'Everybody pick a size and stay there!' : 'Those are all moving at different speeds!')];
-    case '17': return [b(.1, 2.8, 'surprised', 'inspectHands', 'hands', again ? 'Boing.' : 'My elbows just... stretched?')];
-    case '52': return [b(.1, 3, 'surprised', 'inspectHands', 'self', again ? 'Seconds of Second Helping.' : 'Oh. Oh, that is cozy.')];
-    case '53': return [b(.1, 3, 'curious', 'holdSkirt', 'self', again ? 'Hold the skirt. Hold the skirt.' : 'My belt just sighed.')];
-    case '54': return [b(.1, 3.2, 'surprised', 'balance', 'self', again ? 'My skirt has opinions about this.' : 'I can hear sand. Why can I hear sand?')];
-    case '55': return [b(.1, 3, 'surprised', 'guard', 'self', again ? 'Good thing it’s a stretchy knit.' : 'This sweater used to be roomier.')];
-    case '56': return [b(.1, 3, 'surprised', 'balance', 'floor', again ? 'And down it goes.' : 'Something is settling. It’s me.')];
-    case '57': return [b(.1, 3.2, 'confused', 'inspectHands', 'hands', again ? 'Fetch the big comb.' : 'My arms are tickling themselves.')];
-    case '51': return [b(.1, 2.2, 'surprised', 'guard', 'self', again ? 'Ropes! Somebody hold the ropes!' : 'I squeaked. Why did I squeak?'), b(2.6, 2.8, 'panicked', 'balance', 'floor', again ? 'Mind the roof. Sorry, roof.' : 'My seams have seams!')];
-    case '19': return [b(.1, 3.2, 'mortified', 'holdSkirt', 'self', again ? 'Belt off first. I always forget the belt.' : 'I only had toast this morning!')];
-    case '21': return [b(.1, 3, 'concerned', 'balance', 'floor', again ? 'And down comes the anvil.' : 'Did the floor just creak at me?')];
-    case '22': return [b(.3, 3.2, 'panicked', 'guard', 'floor', again ? 'Pick a flattering pose. Quickly.' : 'I can’t feel my toes. I can hear them, though. They clinked.')];
-    case '23': return [b(.1, 3, 'surprised', 'inspectHands', 'hands', again ? 'Wobble responsibly.' : 'I can see the bubbles in my own thumb.')];
-    case '24': return [b(.1, 3, 'surprised', 'inspectHands', 'hands', again ? 'Careful. Careful. No clapping.' : 'I’m... ringing? Very faintly?')];
-    case '25': return [b(.1, 2.6, 'confused', 'balance', 'self', again ? 'Mind the draft.' : 'I feel like a bookmark.')];
-    case '26': return [b(.1, 2.4, 'surprised', 'balance', 'floor', again ? 'Here we bounce.' : 'Whoa! Whoa! Who’s doing that?')];
-    case '30': return [b(.2, 3.4, 'concerned', 'inspectHands', 'hands', again ? 'Bye, me.' : 'I can see the floor through my hand.')];
-    case '31': return [b(.1, 2.4, 'surprised', 'holdSkirt', 'self', again ? 'Velvet o’clock.' : 'These are not the clothes I put on!')];
-    case '32': return [b(.1, 2.4, 'mortified', 'holdSkirt', 'floor', again ? 'It’s only elbows. Everyone has elbows.' : 'My stockings! Where did my stockings go?')];
-    case '34': return [b(.1, 2.6, 'surprised', 'cheeks', 'side', again ? 'Stretch. Flutter. Good.' : 'Something is unfolding. Behind me. Attached to me.')];
-    case '35': return [b(.3, 2.6, 'surprised', 'guard', 'side', again ? 'Oh. Hello again. Me.' : 'Who’s... oh. Oh, no. Is that what I look like?')];
-    case '36': return [b(.1, 2.4, 'panicked', 'holdSkirt', 'up', again ? 'Hold onto the hat.' : 'Down is that way. Down is that way!')];
-    case '37': return [b(.1, 2.4, 'surprised', 'balance', 'self', 'Why\u200bdoes\u200beverything\u200bhave\u200bto\u200btake\u200bso\u200blong?')];
-    case '38': return [b(.1, 4, 'confused', 'balance', 'self', 'Whyyyy... is my aaarm... doing thaaat...')];
-    case '39': return [b(.1, 3, 'suspicious', 'guard', 'up', again ? 'It isn’t me. It’s the shop.' : 'I’m growing. Am I growing? The ruler says I’m not.')];
-    case '40': return [b(.1, 3, 'confused', 'guard', 'up', again ? 'Room to swing a cat. Not that I would.' : 'I’m shrinking! ...No. My boots still fit.')];
-    // Modifiers: she reacts to the brew itself, since what it does shows up elsewhere.
-    case '18': return [b(.3, 2.6, 'surprised', 'inspectHands', 'self', 'Oh! Everything’s shuffling back into place.'), b(3, 2.6, 'relieved', 'clasp', 'player', 'Same height. Sensible arrangement.')];
-    case '41': return [b(.2, 2.4, 'panicked', 'balance', 'self', 'Wrong way! It’s all going the wrong way!'), b(3.2, 2.6, 'curious', 'think', 'door', 'So it turns things around. Exactly around.')];
-    case '42': return [b(.2, 2.2, 'suspicious', 'think', 'self', 'Tastes like the last one.'), b(2.8, 2.4, 'concerned', 'guard', 'self', 'Again? Again!')];
-    case '43': return [b(.1, 2, 'determined', 'fist', 'player', c.pick(['Surprise me.', 'All right. Be reasonable.', 'Heads, tails, or wings?']))];
-    case '45': return [b(.2, 2.6, 'surprised', 'guard', 'self', 'It’s all getting stronger. All of it at once!')];
-    case '47': return [b(.1, 2.6, 'panicked', 'guard', 'self', 'One... there’s another one coming, isn’t there?')];
-    case '48': return [b(.4, 2.6, 'panicked', 'guard', 'self', 'It isn’t stopping. Why isn’t it stopping?')];
-    case '49': return [b(.2, 2.6, 'relieved', 'clasp', 'self', 'Off comes the last one. Just the last one.')];
+    case '01': return [b(.1, 1.6, strong ? 'panicked' : m('surprised'), 'balance', 'self', say('I think I’m... growing? Oh no!', 'Here it comes again... I can feel it.', 'Oh... oh, I’m growing. It’s so fast!')), b(1.9, 2.6, 'nervous', 'balance', c.height > 2.2 ? 'floor' : 'self', c.height > 2.2 ? 'The floor’s getting so far away...' : 'My sleeves feel tight...')];
+    case '02': return [b(.1, 1.6, strong ? 'panicked' : m('surprised'), 'guard', 'up', say('Is everything... getting taller?', 'I’m getting smaller again...', 'I’m shrinking... I’m really shrinking!')), b(1.9, 2.4, 'nervous', 'clasp', 'door', 'Oh... it’s me. I’m the one changing.')];
+    case '03': return [b(.1, 1.6, 'panicked', 'guard', 'self', say('Oh no. Oh no, it’s so fast...', 'Not this one again... oh!')), b(1.8, 2.6, 'panicked', 'balance', 'floor', 'I can’t see the floor anymore!')];
+    case '04': return [b(.1, 1.6, 'panicked', 'guard', 'up', say('The ceiling... it’s moving away from me!', 'I’m going to be tiny again...')), b(1.8, 2.6, 'nervous', 'balance', 'up', 'It’s all so big... I feel dizzy.')];
+    case '05': return [b(1.2, 3, 'suspicious', 'think', 'door', say('I feel... a little taller? Maybe?', 'It’s the slow one. It’s started already...')), b(6.5, 3, 'nervous', 'guard', 'up', 'It’s still going... I don’t think it stops.')];
+    case '06': return [b(1.2, 3, 'suspicious', 'think', 'door', say('Was the door always that tall?', 'It’s the slow one... I’m shrinking, aren’t I?')), b(6.5, 3, 'nervous', 'guard', 'up', 'I’m still getting smaller...')];
+    case '07': return [b(.1, 1.4, m('surprised'), 'guard', 'self', say('Ah! Something just... jumped.', 'It comes in jumps, I remember...'))];
+    case '08': return [b(.1, 2.4, m('surprised'), 'balance', 'self', say('Oh! I’m going up...', 'Up first... and then down.')), b(4.6, 2.8, 'nervous', 'balance', 'floor', 'Now I’m sinking... I feel a bit sick.')];
+    case '09': return [b(.1, 3.2, strong ? 'concerned' : m('surprised'), 'inspectHands', 'hands', say('My fingers are tingling... they’re swelling!', 'There go my hands again...', 'My hands... they won’t stop growing!'))];
+    case '10': return [b(.1, 3, strong ? 'concerned' : m('surprised'), 'balance', 'floor', say('My feet feel so tight in here...', 'My toes are pushing against my boots again...', 'Ow... my boots are too small!'))];
+    case '11': return [b(.1, 3.2, m('surprised'), 'balance', 'floor', say('My legs feel... stretched. Am I higher up?', 'My legs are stretching again... careful.'))];
+    case '12': return [b(.1, 3.2, m('surprised'), 'inspectHands', 'hands', say('My arms feel heavy... are they longer?', 'My arms are stretching again... it’s such an odd feeling.'))];
+    case '13': return [b(.1, 3.2, m('confused'), 'cheeks', 'up', say('My head feels... full. And so heavy.', 'My head’s getting heavy again...'))];
+    case '14': return [b(.1, 3.2, m('surprised'), 'inspectHands', 'hands', say('My arms feel so hard... and my sleeves are tight.', 'My shoulders are pulling again...'))];
+    case '15': return [b(.1, 3, m('confused'), 'balance', 'self', say('Something feels... uneven.', 'Which side will it be this time?'))];
+    case '16': return [b(.1, 3.4, 'concerned', 'balance', 'self', say('Everything’s pulling in different directions...', 'Oh, I don’t like this part...'))];
+    case '17': return [b(.1, 3, m('surprised'), 'inspectHands', 'hands', say('My arms feel... loose. Too loose.', 'They’ve gone all stretchy again...'))];
+    case '19': return [b(.1, 2.2, 'embarrassed', 'holdSkirt', 'self', say('Ohhh, I feel so full...', 'I’m filling up again... oh dear.', 'Oh no... I’m getting so round!')), b(2.4, 2.6, 'nervous', 'balance', 'self', 'My belt’s so tight...')];
+    case '20': return [b(.1, 3, m('surprised'), 'holdSkirt', 'floor', say('I feel so light... my heels are lifting.', 'I’m going light again... hold still.')), b(3.2, 2.2, 'nervous', 'balance', 'floor')];
+    case '21': return [b(.1, 3, 'concerned', 'balance', 'floor', say('I feel so heavy all of a sudden...', 'My legs feel heavy again...'))];
+    case '22': return [b(.3, 3.2, strong ? 'panicked' : 'concerned', 'guard', 'floor', say('My toes have gone cold... I can’t move them.', 'It’s starting in my feet again...', 'It’s climbing up... I can’t move my legs!'))];
+    case '23': return [b(.1, 3, m('surprised'), 'inspectHands', 'hands', say('I feel all... wobbly. And cold.', 'I’m going soft again...'))];
+    case '24': return [b(.1, 3, m('surprised'), 'inspectHands', 'hands', say('My skin feels so smooth... and hard.', 'It’s turning to glass again... careful, careful.'))];
+    case '25': return [b(.1, 3, m('confused'), 'balance', 'self', say('I feel... thin? I can hardly feel my middle.', 'I’m going flat again...'))];
+    case '26': return [b(.1, 2.6, m('surprised'), 'balance', 'floor', say('Whoa... I can’t stand still!', 'It’s the bouncy one... oh no.'))];
+    case '27': return [b(.6, 3, m('confused'), 'hairLock', 'side', say('Something’s tickling my back... is that my hair?', 'My hair’s growing again, I can feel it.'))];
+    case '28': return [b(.2, 2.8, m('surprised'), 'hairLock', 'side', say('My scalp’s tingling... wait, my hair!', 'It’s changing again... what color is it?'))];
+    case '29': return [b(.2, 2.8, 'curious', 'inspectHands', 'hands', say('I feel warm... is it getting brighter?', 'There’s that warm feeling again...'))];
+    case '30': return [b(.2, 3.4, 'concerned', 'inspectHands', 'hands', say('My hand... I can see through my hand!', 'I’m fading again...'))];
+    case '31': return [b(.1, 2.8, m('surprised'), 'holdSkirt', 'self', say('My clothes feel different... heavier.', 'They’re changing again...'))];
+    case '32': return [b(.1, 2.8, 'embarrassed', 'holdSkirt', 'floor', say('My arms are cold... where did my sleeves go?', 'It’s the summer one... it’s a bit chilly.'))];
+    case '33': return [b(.1, 2.6, m('surprised'), 'cheeks', 'up', say('My ears itch... no, higher up. Oh!', 'They’re coming back, I can feel them...'))];
+    case '34': return [b(.1, 2.8, m('surprised'), 'cheeks', 'side', say('Something’s moving on my back...', 'There’s that tug between my shoulders again...'))];
+    case '35': return [b(.3, 2.8, 'apprehensive', 'guard', 'side', say('Is someone... standing next to me?', 'She’s back... um, hello.'))];
+    case '36': return [b(.1, 2.8, 'panicked', 'holdSkirt', 'up', say('My stomach just dropped... which way is down?', 'I’m going to fall up again, aren’t I...'))];
+    case '37': return [b(.1, 2.4, 'nervous', 'balance', 'self', say('My heart’s going so fast... everything is!', 'It’s the quick one... I can’t keep still!'))];
+    case '38': return [b(.1, 4, 'confused', 'balance', 'self', say('I feel... so... slow...', 'It’s... the slow... one...'))];
+    case '39': return [b(.1, 3, 'apprehensive', 'guard', 'up', say('The walls are getting closer... or is it me?', 'The room’s shrinking again...'))];
+    case '40': return [b(.1, 3, m('confused'), 'guard', 'up', say('Everything’s moving away from me...', 'The room’s getting so big again...'))];
+    case '51': return [b(.1, 2.3, 'surprised', 'guard', 'self', say('Something’s filling me up... everywhere...', 'Not the big one... it’s starting...')), b(2.6, 2.8, 'panicked', 'balance', 'floor', 'I can’t put my arms down... I’m so full!'), b(6, 3, 'panicked', 'balance', 'floor', 'I’m... I’m not touching the ground!')];
+    case '52': return [b(.1, 3, 'embarrassed', 'inspectHands', 'self', say('I feel heavier... and softer. Is that me?', 'I’m filling out again...', 'I’m so full... it’s all happening so fast.'))];
+    case '53': return [b(.1, 3, m('curious'), 'holdSkirt', 'self', say('My clothes feel loose...', 'I’m getting lighter again... thinner, I think.'))];
+    case '54': return [b(.1, 3.2, 'embarrassed', 'clasp', 'self', say('My clothes are sitting differently...', 'My shape’s changing again...'))];
+    case '55': return [b(.1, 3, 'embarrassed', 'guard', 'self', say('My sweater feels snug...', 'My sweater’s getting snug again...'))];
+    case '56': return [b(.1, 3, 'embarrassed', 'balance', 'floor', say('My skirt feels snug...', 'My skirt’s getting snug again...'))];
+    case '57': return [b(.1, 3.2, m('confused'), 'inspectHands', 'hands', say('My arms itch... is that... hair?', 'I’m getting itchy again...', 'It’s everywhere... I’m so itchy!'))];
+    // Modifiers: she notices what happens to the changes already at work.
+    case '18': return [b(.3, 2.6, 'surprised', 'inspectHands', 'self', 'Everything’s shifting... is it evening out?'), b(3, 2.8, 'relieved', 'clasp', 'player', 'That feels better... more like me.')];
+    case '41': return [b(.2, 2.6, 'panicked', 'balance', 'self', 'Wait... it’s going the other way!'), b(3.2, 2.8, 'nervous', 'clasp', 'self', 'Did everything just... turn around?')];
+    case '42': return [b(.2, 2.4, 'suspicious', 'think', 'self', 'This tastes like the last one...'), b(2.8, 2.6, 'concerned', 'guard', 'self', 'It’s happening again... the same thing!')];
+    case '43': return [b(.1, 2.6, 'nervous', 'clasp', 'self', c.pick(['I don’t know what this will do...', 'My stomach’s fluttering... what’s coming?', 'Something’s about to happen. I can feel it.']))];
+    case '45': return [b(.2, 2.8, 'concerned', 'guard', 'self', 'It’s all getting stronger... all of it at once.')];
+    case '47': return [b(.1, 2.8, 'panicked', 'guard', 'self', 'There’s more than one coming... I can feel it.')];
+    case '48': return [b(.4, 2.8, 'panicked', 'guard', 'self', 'It isn’t stopping... why isn’t it stopping?')];
+    case '49': return [b(.2, 2.8, 'relieved', 'clasp', 'self', 'The last one’s wearing off... just that one, I think.')];
   }
-  const w = BREWS.find((q) => q.id === id); if (w) return [b(.1, 3.4, 'suspicious', 'inspectHands', 'self', w.onset)];
+  const w = BREWS.find((q) => q.id === id); if (w) return [b(.1, 3.4, m('nervous'), 'inspectHands', 'self', w.onset)];
   return [];
 }
 
-/** Beats that play once the change has finished. Severity and history decide the tone. */
+/** Beats that play once the change has finished. How far it went, and whether she knew it was coming, decide the tone. */
 export function onSettled(id: string, c: Context): Beat[] {
-  const h = c.height, big = h > CEILING_CLOSE, s = c.shape;
+  const h = c.height, big = h > CEILING_CLOSE, s = c.shape, say = (first: string, later: string) => (c.first ? first : later);
   switch (id) {
     case '01':
-      if (h > 6) return [b(0, 2.6, 'mortified', 'cheeks', 'floor', c.pick(['The whole village can see me. The whole village can see me!', 'I owe the roof an apology. And a roof.'])), b(2.8, 3, 'determined', 'clasp', 'player', 'Right. Twenty-one feet. Writing it down before I lose my nerve.')];
-      if (big) return [b(0, 2.4, 'embarrassed', 'guard', 'up', 'Nobody sneeze. That beam is right there.'), b(2.6, 2.6, 'determined', 'clasp', 'door', 'I could not fit through my own front door.')];
-      return c.first ? [b(0, 2.6, 'surprised', 'think', 'door', 'Wait. I used to have to reach for that shelf.'), b(2.8, 2.6, 'pleased', 'clasp', 'player', 'Taller. Definitely taller. I’ll write that down.')]
-        : [b(0, 2.6, 'curious', 'think', 'door', c.pick(['Consistent with last time. Good science.', 'I know what happened last time. I just needed to check one thing.']))];
+      if (h > 6) return [b(0, 2.8, 'mortified', 'cheeks', 'floor', c.pick(['Everyone can see me... I wish I could hide.', 'I’m so high up... my knees are shaking.'])), b(3, 3, 'nervous', 'clasp', 'player', 'I should... I should write down how tall I am.')];
+      if (big) return [b(0, 2.6, 'nervous', 'guard', 'up', 'Don’t move... my head’s right by the beam.'), b(2.8, 2.8, 'embarrassed', 'clasp', 'door', 'I feel enormous... I couldn’t fit through the door.')];
+      return c.first ? [b(0, 2.6, 'nervous', 'think', 'door', 'I’m taller... that shelf used to be higher.'), b(2.8, 2.8, 'curious', 'clasp', 'self', 'It’s strange... my legs feel a bit wobbly.')]
+        : [b(0, 2.8, 'nervous', 'clasp', 'door', c.pick(['It feels the same as last time.', 'I don’t think I’ll ever get used to that...']))];
     case '02':
-      if (h < .5) return [b(0, 2.8, 'panicked', 'guard', 'up', 'The doorknob is a moon. Why is the doorknob a moon?'), b(3, 2.6, 'determined', 'fist', 'player', 'Still a professional. A very portable professional.')];
-      if (Math.abs(s.scale - 1) < .02) return [b(0, 2.6, 'relieved', 'clasp', 'door', 'Back to five foot four. They cancel out!')];
-      return c.first ? [b(0, 2.6, 'embarrassed', 'clasp', 'up', 'I’ve become the shorter customer.'), b(2.8, 2.4, 'curious', 'think', 'door', 'The handle is at eye level. Noted.')] : [b(0, 2.4, 'curious', 'clasp', 'up', 'Smaller again. The dust is worse down here.')];
-    case '07': return [b(0, 2.8, big ? 'mortified' : 'suspicious', 'guard', 'self', big ? 'Is it done? Please be done, I like this ceiling.' : 'Is it finished? I’m going to stand very still.')];
-    case '09': return s.hands > 3.5 ? [b(0, 3, 'mortified', 'inspectHands', 'hands', 'I could shake hands with a cottage.')]
-      : [b(0, 2.6, c.first ? 'confused' : 'curious', 'inspectHands', 'hands', c.first ? 'Just the hands? Who asked for just the hands?' : 'Big mitts. Tiny quill. Same problem.'), b(2.8, 2.4, 'embarrassed', 'clasp', 'player', c.first ? 'How am I supposed to write this down?' : undefined)];
-    case '10': return [b(0, 2.6, 'embarrassed', 'balance', 'floor', c.first ? 'Well. Nobody is tipping me over.' : 'Enormous. Sturdy, but enormous.'), b(2.8, 2, 'determined', 'clasp', 'player')];
-    case '11': return [b(0, 2.6, c.first ? 'pleased' : 'curious', 'balance', 'door', c.first ? 'I can see the top of the door frame. It’s filthy.' : 'Legs for days. Balance for seconds.')];
-    case '20': return s.buoyancy > .3 ? [b(0, 3, 'embarrassed', 'holdSkirt', 'floor', c.first ? 'I’m floating. Thank goodness the shop is closed.' : 'Up again. Someone should put a rope on me.')] : [b(0, 2.6, 'pleased', 'balance', 'floor', 'Light on my feet. Suspiciously light.')];
-    case '27': return [b(0, 3, 'mortified', 'hairLock', 'floor', 'It has reached the floor. It is sweeping the floor.')];
-    case '28': return [b(0, 2.8, c.first ? 'embarrassed' : 'pleased', 'hairLock', 'side', c.first ? 'It’s... actually, is it nice? Don’t answer that.' : 'Ooh. That one goes on the swatch card.')];
-    case '29': return [b(0, 2.8, 'pleased', 'inspectHands', 'hands', c.first ? 'I’m glowing. Literally. I can read by my own elbow.' : 'Still the best lamp in the shop.')];
-    case '33': return [b(0, 2.6, 'mortified', 'cheeks', 'floor', c.first ? 'There is a tail. It is mine. I can feel it judging me.' : 'I am not going to say it. ...Meow. Fine.')];
-    case '03': return h > 8 ? [b(0, 2.8, 'mortified', 'cheeks', 'floor', 'I can see the sea. We are not near the sea.'), b(3, 3, 'determined', 'clasp', 'player', 'Fifty-three feet. Underlined twice.')] : [b(0, 2.8, 'mortified', 'guard', 'up', 'That was one swallow. One!')];
-    case '04': return h < .4 ? [b(0, 2.8, 'panicked', 'guard', 'up', 'Hello? Is this the floor or the countryside?'), b(3, 2.6, 'determined', 'fist', 'player', 'If I meet a spider, we are negotiating.')] : [b(0, 2.6, 'concerned', 'clasp', 'up', 'Everything is a cathedral now.')];
-    case '05': return [b(0, 3, 'mortified', 'cheeks', 'floor', 'It stopped. It stopped because there is no more of it to do.')];
-    case '06': return [b(0, 3, 'panicked', 'guard', 'up', 'That’s as small as it goes. Please let that be as small as it goes.')];
-    case '12': return [b(0, 2.8, c.first ? 'pleased' : 'curious', 'balance', 'hands', c.first ? 'I could reach the beam without the ladder. I am going to.' : 'I could hug the whole shop.')];
-    case '13': return [b(0, 2.8, 'embarrassed', 'cheeks', 'floor', c.first ? 'Do I sound cleverer? I feel mostly wobblier.' : 'Big ideas. Bigger hat size.')];
-    case '14': return [b(0, 2.8, 'pleased', 'fist', 'player', c.first ? 'Oh. Oh, look at that. Somebody hand me a barrel.' : 'I should carry something. Anything.')];
-    case '15': { const who = (['armL', 'armR', 'legL', 'legR'] as const).reduce((a, x) => (Math.abs(s[x] - 1) > Math.abs(s[a] - 1) ? x : a), 'armL' as 'armL' | 'armR' | 'legL' | 'legR'); return [b(0, 2.8, 'confused', who.startsWith('arm') ? 'inspectHands' : 'balance', who.startsWith('arm') ? 'hands' : 'floor', `The ${who.endsWith('L') ? 'left' : 'right'} ${who.startsWith('arm') ? 'arm' : 'leg'}. Just the ${who.endsWith('L') ? 'left' : 'right'} ${who.startsWith('arm') ? 'arm' : 'leg'}. Why?`)]; }
-    case '16': return [b(0, 3, 'mortified', 'cheeks', 'player', c.first ? 'Nobody draw me like this.' : 'A different committee, same portrait.')];
-    case '17': return [b(0, 2.8, 'pleased', 'balance', 'hands', c.first ? 'I can’t stop flapping. It’s wonderful. It’s terrible.' : 'Wheee. I mean: noted.')];
-    case '52': return [b(0, 3, 'pleased', 'clasp', 'player', c.first ? 'I feel like a very good sofa.' : 'Cozier still.')];
-    case '53': return [b(0, 3, 'pleased', 'clasp', 'player', s.heft < -.05 ? 'Slender, and there it stops. How considerate.' : 'Back to my own measurements.')];
-    case '54': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'An hourglass. Literally on time, for once.' : 'Still an hourglass.')];
-    case '55': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'Half an hourglass. Noted, with better posture.' : 'Upper half, accounted for.')];
-    case '56': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'The other half of the hourglass. Doorways, beware.' : 'Lower half, accounted for.')];
-    case '57': return [b(0, 3.2, s.fur > .6 ? 'mortified' : 'confused', 'inspectHands', s.fur > .6 ? 'player' : 'hands', s.fur > .9 ? 'I am a rug. A warm, well-spoken rug.' : 'Hairy arms. Hairy legs. Noted, with a comb.')];
-    case '51': return [b(0, 3.2, 'mortified', 'balance', 'player', c.first ? 'I am a parade. I am the whole parade.' : 'And a wave to the left. And a wave to the right.')];
-    case '19': return s.buoyancy > .4 ? [b(0, 3, 'mortified', 'holdSkirt', 'floor', 'I am a balloon. An actual balloon!')] : [b(0, 2.8, 'mortified', 'holdSkirt', 'self', c.first ? 'I’m a dumpling. A professional dumpling.' : 'Round again. Nobody poke me.')];
-    case '21': return [b(0, 2.8, 'concerned', 'balance', 'floor', c.first ? 'I don’t look any different. The floorboards disagree.' : 'Nobody ask me to jump.')];
-    case '22': return [b(0, 3, s.stone > .9 ? 'panicked' : 'concerned', undefined, 'side', s.stone > .9 ? 'Fully marble. Someone will put me in a garden.' : 'It stopped at... there. Right. Nobody chip me.')];
-    case '23': return [b(0, 2.8, 'embarrassed', 'balance', 'hands', c.first ? 'If anyone brings a spoon, I will scream.' : 'Lime. It’s always lime.')];
-    case '24': return [b(0, 2.8, 'pleased', 'inspectHands', 'hands', c.first ? 'All right, that is beautiful. Terrifying, but beautiful.' : 'I’m throwing rainbows on the wall again.')];
-    case '25': return [b(0, 3, 'confused', 'balance', 'side', c.first ? 'I turned sideways and lost myself.' : 'Thin as gossip.')];
-    case '26': return [b(0, 2.8, 'embarrassed', 'balance', 'floor', c.first ? 'It keeps—going—does it—stop?' : 'Boing. Boing. Science.')];
-    case '30': return s.fade > .7 ? [b(0, 3, 'suspicious', 'balance', 'player', 'I’m over here. No. Here. Follow the voice.')] : [b(0, 2.8, 'curious', 'inspectHands', 'hands', 'Half here. Which half, I couldn’t say.')];
-    case '31': return [b(0, 2.8, 'pleased', 'clasp', 'player', c.first ? 'I hate how much I like it.' : 'Brooding. Successfully.')];
-    case '32': return [b(0, 2.8, 'embarrassed', 'clasp', 'floor', c.first ? 'Bare feet. In a shop. With broken glass in it.' : 'It is quite nice to feel the floor.')];
-    case '34': return [b(0, 2.8, 'pleased', 'balance', 'floor', c.first ? 'I’m flying! It’s only four inches, but I’m flying!' : 'And we’re up.')];
-    case '35': return [b(0, 3, 'suspicious', 'think', 'side', 'One of us should be taking notes. ...Not it.')];
-    case '36': return s.gravity > .4 ? [b(0, 3, 'mortified', 'holdSkirt', 'floor', c.first ? 'I’m on the ceiling. I’m standing on the ceiling!' : 'There’s dust up here. So much dust.')] : [b(0, 2.8, 'concerned', 'balance', 'up', 'The ceiling is sort of... calling me.')];
-    case '37': return [b(0, 1.6, 'surprised', 'fist', 'player', 'Done\u200btesting\u200bnext\u200bbottle\u200bplease!')];
-    case '38': return [b(0, 4, 'confused', 'think', 'side', 'I’ll have a reaction... any... minute...')];
-    case '39': return [b(0, 2.8, 'embarrassed', 'guard', 'up', c.first ? 'I am the same height. The shop is a dollhouse.' : 'Cozy. Aggressively cozy.')];
-    case '40': return [b(0, 2.8, 'surprised', 'clasp', 'up', c.first ? 'Hello! ...It echoes. It never echoed.' : 'I’ll need a map to the door.')];
+      if (h < .5) return [b(0, 2.8, 'panicked', 'guard', 'up', 'I’m so small... everything’s enormous.'), b(3, 2.8, 'nervous', 'clasp', 'player', 'Can you... can you still hear me?')];
+      if (Math.abs(s.scale - 1) < .02) return [b(0, 2.8, 'relieved', 'clasp', 'door', 'Oh... I’m back to normal. I think.')];
+      return c.first ? [b(0, 2.6, 'embarrassed', 'clasp', 'up', 'I’m short... I can’t reach that shelf now.'), b(2.8, 2.6, 'curious', 'think', 'door', 'The door handle’s right at my eyes...')] : [b(0, 2.6, 'nervous', 'clasp', 'up', 'I’m little again... I feel a bit exposed.')];
+    case '03': return h > 8 ? [b(0, 2.8, 'mortified', 'cheeks', 'floor', 'I’m so big... I’m scared to move my feet.'), b(3, 3, 'nervous', 'clasp', 'player', 'Is everyone all right down there?')] : [b(0, 2.8, 'mortified', 'guard', 'up', 'I’m huge... I can hardly turn around.')];
+    case '04': return h < .4 ? [b(0, 2.8, 'panicked', 'guard', 'up', 'I’m tiny... please don’t step on me.'), b(3, 2.8, 'nervous', 'clasp', 'floor', 'It’s cold down here on the floor...')] : [b(0, 2.8, 'concerned', 'clasp', 'up', 'I’ve gotten so small... I don’t like looking up.')];
+    case '05': return [b(0, 3, 'mortified', 'cheeks', 'floor', 'It stopped... I think it finally stopped.')];
+    case '06': return [b(0, 3, 'panicked', 'guard', 'up', 'It stopped... I couldn’t be any smaller.')];
+    case '07': return [b(0, 2.8, big ? 'mortified' : 'nervous', 'guard', 'self', big ? 'Is it over? There’s no room left...' : 'Was that the last one? I’m afraid to move.')];
+    case '09': return s.hands > 3.5 ? [b(0, 3, 'mortified', 'inspectHands', 'hands', 'They’re so heavy... I can’t close my fingers.')]
+      : [b(0, 2.6, 'embarrassed', 'inspectHands', 'hands', say('They’re huge... I can feel my pulse in them.', 'So big again... they feel clumsy.')), b(2.8, 2.4, 'nervous', 'clasp', 'player', c.first ? 'I don’t know where to put them...' : undefined)];
+    case '10': return [b(0, 2.6, 'embarrassed', 'balance', 'floor', say('My feet are so big... I nearly tripped.', 'They’re enormous again...')), b(2.8, 2.4, 'nervous', 'clasp', 'floor', c.first ? 'The floor feels cold...' : undefined)];
+    case '11': return [b(0, 2.8, 'nervous', 'balance', 'floor', say('I’m so high up... my balance is all wrong.', 'My legs are too long... don’t fall.'))];
+    case '12': return [b(0, 2.8, 'embarrassed', 'balance', 'hands', say('My hands are nearly at my knees...', 'They’re so long again... they keep swinging.'))];
+    case '13': return [b(0, 2.8, 'embarrassed', 'cheeks', 'floor', say('It’s so heavy... I have to hold my neck still.', 'My neck’s going to ache again...'))];
+    case '14': return [b(0, 2.8, 'embarrassed', 'inspectHands', 'self', say('I feel... strong. I’m scared I’ll break something.', 'I’m so solid again... I can hardly bend my arms.'))];
+    case '15': { const who = (['armL', 'armR', 'legL', 'legR'] as const).reduce((a, x) => (Math.abs(s[x] - 1) > Math.abs(s[a] - 1) ? x : a), 'armL' as 'armL' | 'armR' | 'legL' | 'legR'), arm = who.startsWith('arm'); return [b(0, 3, 'confused', arm ? 'inspectHands' : 'balance', arm ? 'hands' : 'floor', `It’s just my ${who.endsWith('L') ? 'left' : 'right'} ${arm ? 'arm' : 'leg'}... the rest feels normal.`)]; }
+    case '16': return [b(0, 3, 'mortified', 'cheeks', 'floor', say('Nothing’s the right size... please don’t stare.', 'It’s all mixed up again... I feel lopsided.'))];
+    case '17': return [b(0, 2.8, 'nervous', 'balance', 'hands', say('They keep swinging... I can’t hold them still.', 'My arms are all floppy again...'))];
+    case '19': return s.buoyancy > .4 ? [b(0, 3, 'mortified', 'balance', 'floor', 'I’m so full of air... I’m floating!')] : [b(0, 3, 'mortified', 'balance', 'self', say('I’m so round... I can’t see my feet.', 'I feel so full... I can’t put my arms down.'))];
+    case '20': return s.buoyancy > .3 ? [b(0, 3, 'nervous', 'holdSkirt', 'floor', say('I’m floating... I can’t get back down.', 'I’m up again... there’s nothing to hold on to.'))] : [b(0, 2.8, 'nervous', 'balance', 'floor', say('I’m on my tiptoes... I’m not even trying.', 'So light again... one push and I’d drift off.'))];
+    case '21': return [b(0, 2.8, 'concerned', 'balance', 'floor', say('The floor’s creaking... can it hold me?', 'I’m scared the boards will give...'))];
+    case '22': return [b(0, 3, s.stone > .9 ? 'panicked' : 'concerned', undefined, 'side', s.stone > .9 ? 'I can’t move... I can’t move at all.' : 'It stopped there... I’m stiff and so cold.')];
+    case '23': return [b(0, 2.8, 'embarrassed', 'balance', 'hands', say('I wobble when I breathe...', 'I’m all soft again... I feel cold inside.'))];
+    case '24': return [b(0, 2.8, 'nervous', 'inspectHands', 'hands', say('I’m glass... it’s pretty, but I’m afraid to move.', 'I can hear myself ringing... don’t bump anything.'))];
+    case '25': return [b(0, 3, 'confused', 'balance', 'side', say('I’m so flat... I can feel the draft moving me.', 'I’m thin as paper again... I don’t like the draft.'))];
+    case '26': return [b(0, 2.8, 'embarrassed', 'balance', 'floor', say('I can’t... make it... stop...', 'My knees won’t... stay... still...'))];
+    case '27': return [b(0, 3, 'embarrassed', 'hairLock', 'floor', 'It’s on the floor now... my head feels so heavy.')];
+    case '28': return [b(0, 2.8, 'embarrassed', 'hairLock', 'side', say('It’s a different color... does it look strange?', 'Another color... I’m not sure about this one.'))];
+    case '29': return [b(0, 2.8, 'curious', 'inspectHands', 'hands', say('It’s me... I’m the one glowing.', 'I’m glowing again... it’s sort of nice, actually.'))];
+    case '30': return s.fade > .7 ? [b(0, 3, 'panicked', 'guard', 'player', 'I’m still here... can you see me at all?')] : [b(0, 2.8, 'nervous', 'inspectHands', 'hands', 'I’m half gone... it doesn’t hurt, it’s just... odd.')];
+    case '31': return [b(0, 2.8, 'embarrassed', 'clasp', 'side', say('Do I look all right? It isn’t really me...', 'I feel shy in this one...'))];
+    case '32': return [b(0, 2.8, 'embarrassed', 'clasp', 'floor', say('My feet are bare... the floor’s cold.', 'It’s light... I feel a bit underdressed.'))];
+    case '33': return [b(0, 2.8, 'embarrassed', 'cheeks', 'side', say('I have ears... and a tail. I can feel it moving.', 'I can hear everything... it’s so loud.'))];
+    case '34': return [b(0, 2.8, 'nervous', 'balance', 'floor', say('They’re wings... they’re holding me up!', 'I’m off the ground again... slowly, slowly.'))];
+    case '35': return [b(0, 3, 'apprehensive', 'clasp', 'side', say('She looks just like me... it’s making me nervous.', 'I still can’t look her in the eye...'))];
+    case '36': return s.gravity > .4 ? [b(0, 3, 'mortified', 'holdSkirt', 'floor', say('I’m on the ceiling... the blood’s rushing to my head.', 'I’m upside down again... I feel sick.'))] : [b(0, 2.8, 'concerned', 'balance', 'up', 'I keep tipping upward... I don’t feel steady.')];
+    case '37': return [b(0, 2, 'nervous', 'clasp', 'side', 'I’m out of breath... I can’t slow down!')];
+    case '38': return [b(0, 4, 'confused', 'think', 'side', 'My thoughts... are so... far apart...')];
+    case '39': return [b(0, 2.8, 'nervous', 'guard', 'up', say('It’s the room... it’s so tight in here.', 'It’s cramped again... I feel shut in.'))];
+    case '40': return [b(0, 2.8, 'nervous', 'clasp', 'up', say('It’s so big... it echoes. I feel lost.', 'So much space... I feel tiny in it.'))];
+    case '51': return [b(0, 3.2, 'mortified', 'balance', 'floor', say('I’m so big... and I’m floating. Everyone can see!', 'I’m so full... please hold on to the ropes.'))];
+    case '52': return [b(0, 3, 'embarrassed', 'clasp', 'self', say('I’m so soft... my clothes are all tight.', 'I feel so full... and warm.'))];
+    case '53': return [b(0, 3, 'curious', 'clasp', 'self', s.heft < -.05 ? 'I feel thin... and a little cold.' : 'I think... I think I’m back to my usual size.')];
+    case '54': return [b(0, 3, 'embarrassed', 'clasp', 'side', say('My shape’s different... I feel a bit shy.', 'It’s the same as before... please don’t stare.'))];
+    case '55': return [b(0, 3, 'embarrassed', 'guard', 'side', say('My sweater’s tighter than it was...', 'It’s snug again... I feel self-conscious.'))];
+    case '56': return [b(0, 3, 'embarrassed', 'clasp', 'side', say('I’m wider than I was... I bumped the counter.', 'I keep bumping into things again...'))];
+    case '57': return [b(0, 3.2, s.fur > .6 ? 'mortified' : 'embarrassed', 'inspectHands', s.fur > .6 ? 'self' : 'hands', s.fur > .9 ? 'It’s all over me... it’s so warm.' : 'My arms are so hairy... and it tickles.')];
   }
-  const w = BREWS.find((q) => q.id === id); if (w) return [b(0, 3.4, c.first ? 'surprised' : 'curious', 'balance', 'player', w.done)];
+  const w = BREWS.find((q) => q.id === id); if (w) return [b(0, 3.4, c.first ? 'nervous' : 'embarrassed', 'balance', 'self', w.done)];
   return [];
+}
+
+/** What is on her mind when nothing new is happening: whichever change she feels most. */
+export function onLinger(s: Shape, height: number, pick: Context['pick']): Beat | null {
+  const all: [boolean, Mood, PoseName, LookAt, string[]][] = [
+    [s.plump > .4, 'mortified', 'balance', 'floor', ['I can’t bend at all...', 'I’m so full... I daren’t move.']],
+    [s.inflate > .35, 'embarrassed', 'balance', 'self', ['I still feel so full...', 'I can’t reach my own middle...']],
+    [s.stone > .8, 'panicked', 'rest', 'side', ['My nose itches... I can’t move.', 'It’s so cold in here...']],
+    [s.gravity > .4, 'nervous', 'holdSkirt', 'floor', ['My head’s throbbing...', 'I can’t tell which way is up anymore...']],
+    [height > 5, 'mortified', 'guard', 'floor', ['Don’t step on anything... don’t step on anything.', 'I feel so exposed up here...']],
+    [height > 2.4, 'nervous', 'guard', 'up', ['I keep ducking...', 'My neck’s getting stiff...']],
+    [height < .9, 'nervous', 'clasp', 'up', ['Everything looks so far away...', 'I feel so small down here...']],
+    [s.fur > .5, 'embarrassed', 'inspectHands', 'self', ['I’m so warm under all this...', 'It itches everywhere...']],
+    [s.heft > .4, 'embarrassed', 'clasp', 'self', ['I feel so heavy...', 'My clothes are pinching...']],
+    [s.muscle > .5, 'embarrassed', 'inspectHands', 'self', ['My arms won’t relax...', 'Everything feels so stiff...']],
+    [s.fade > .5, 'nervous', 'inspectHands', 'hands', ['I can’t see my own feet...', 'Am I still all here?']],
+    [s.crystal > .6, 'nervous', 'inspectHands', 'hands', ['I’m afraid I’ll crack...']],
+    [s.flat > .5, 'nervous', 'balance', 'side', ['That draft keeps pushing me...']],
+    [s.buoyancy > .3, 'nervous', 'balance', 'floor', ['I wish I could reach the floor...', 'I keep drifting...']],
+    [s.hands > 1.6, 'embarrassed', 'inspectHands', 'hands', ['My hands feel so heavy...']],
+    [s.head > 1.4, 'nervous', 'cheeks', 'floor', ['My neck’s getting tired...']],
+    [s.feet > 1.6, 'embarrassed', 'balance', 'floor', ['My feet ache a little...']],
+    [s.hair > 2.5, 'nervous', 'hairLock', 'side', ['It keeps pulling at my scalp...']],
+    [s.cat > .3, 'embarrassed', 'cheeks', 'side', ['The tail won’t keep still...', 'What was that noise?']],
+    [s.double > .3, 'apprehensive', 'clasp', 'side', ['She keeps looking at me...']],
+  ], hit = all.filter((a) => a[0]); if (!hit.length) return null; const [, mood, pose, look, lines] = pick(hit.slice(0, 3)); return b(0, 3.6, mood, pose, look, pick(lines));
 }
 
 /** What she says when a piece of clothing starts to go, and when it is gone. */
 export const GARMENT_LINES: Record<GarmentId, { split: string; broken: string[]; toes?: string }> = {
-  capelet: { split: 'The clasp! Hold, clasp. Hold.', broken: ['There goes the cape.', 'That was my good cape!'] },
-  belt: { split: 'My belt is making a noise.', broken: ['Who just shot a buckle at the wall? Me. It was me.', 'That was the last notch. That was all of them.'] },
-  bootL: { split: 'My boots are pinching. My boots are losing.', broken: ['I can feel the floorboards. I liked those boots.'] }, bootR: { split: 'My boots are pinching. My boots are losing.', broken: ['I can feel the floorboards. I liked those boots.'] },
-  skirt: { split: 'Was that a seam? Please don’t be a seam.', broken: ['Don’t look! ...Fine. They’re shorts. Everyone has shorts.','That skirt had pockets!'] },
-  hat: { split: 'Not the hat. Anything but the hat.', broken: ['My hat! That was my grandmother’s hat!'] },
-  turtleneck: { split: 'My sleeves are giving up.', broken: ['I knitted that myself! Thank goodness for grandmother’s enchantments.'] },
-  tights: { toes: 'My toes are through. Both stockings. Already?', split: 'That’s a ladder. That’s several ladders.', broken: ['And there go the stockings.'] },
+  capelet: { split: 'My cape’s pulling at my neck...', broken: ['Oh... my cape came off.', 'The clasp broke... my cape!'] },
+  belt: { split: 'My belt’s digging in...', broken: ['My belt just snapped!', 'Oh! It came off... I can breathe a little.'] },
+  bootL: { split: 'My boots are pinching...', broken: ['My boot split... the floor’s cold.', 'Oh no, my boot...'] }, bootR: { split: 'My boots are pinching...', broken: ['My boot split... the floor’s cold.', 'Oh no, my boot...'] },
+  skirt: { split: 'I heard a rip... was that my skirt?', broken: ['Oh no, my skirt... I liked that one.', 'Oh no, my skirt... at least I’ve got shorts on.'] },
+  hat: { split: 'My hat’s squeezing my head...', broken: ['My hat... it was my grandmother’s.'] },
+  turtleneck: { split: 'My sleeves are so tight...', broken: ['My sweater’s torn right through... this is so embarrassing.'] },
+  tights: { toes: 'My toes poked through... I can feel the air.', split: 'My stockings are ripping...', broken: ['My stockings are ruined... my legs are cold.'] },
 };
 
-export const TROUSER_LINES = { split: 'Those were my mushroom trousers!', broken: ['Trousers: gone. Shorts: heroic.'] };
+export const TROUSER_LINES = { split: 'My trousers are splitting...', broken: ['My trousers... oh no. I’m glad I wore shorts.'] };
 /** Said on changing clothes. */
 export const OUTFIT_LINES: Record<OutfitId, string> = {
-  witch: 'Back to basics. Basics have pockets.', stargazer: 'I counted the stars once. Two hundred and six.', hedge: 'I smell faintly of moss now. On purpose.',
-  field: 'Trousers! Ready for mushrooms and minor explosions.', midwinter: 'Snug. Extremely snug. Is it hot in here?',
+  witch: 'My usual clothes... I feel better in these.', stargazer: 'It’s so long... does it look all right?', hedge: 'It’s a bit scratchy... but it’s warm.',
+  field: 'I’m not used to trousers... they’re comfortable, though.', midwinter: 'It’s so thick... I’m warm already.',
 };
 
 export const LINES = {
-  noFit: ['Nothing in the wardrobe is going to go over this.', 'I need to be my own size to change.'],
-  opening: ['One sip. Then I’ll write it down.', 'Grandmother labeled nothing. Not one bottle.', 'Shop’s closed, notebook’s open. Which one first?'],
-  returning: ['Where were we? Ah. Poor decisions.', 'Notebook’s open. Let’s fill another page.'],
-  selectUnknown: ['No label. Naturally.', 'Smells like... no, no idea.', 'What do you do, I wonder?', 'This one looks harmless. They all look harmless.'],
-  selectKnown: ['I know this one.', 'This again? For science.'],
-  noTarget: ['Nothing. Maybe it needs something to work on?', 'Flat as dishwater. It must want company.'],
-  combo: ['Those two know each other!', 'Together they do THAT?'],
-  brewing: ['Stand back. Further. That’s not back.', 'Grandmother’s first rule: never lean over it.', 'It’s supposed to do that. I think it’s supposed to do that.', 'In they go. No refunds.'],
-  brewed: ['Well, that’s not either of the things I put in.', 'It changed color. Twice. While I was looking at it.', 'I have made... something.'],
-  rebrewed: ['That again! So there’s more than one way to make it.'],
-  cured: ['Oh! Everything. Even the stitching!'],
-  tornRelief: ['Back to me. My wardrobe, less so.', 'Five foot four, and in need of a needle.'],
-  mended: ['Good as new. Better than my stitching.', 'There. Decent again.'],
-  tooBigToMend: ['It would only split again. I need to be smaller first.'],
-  shelf: ['There was another cupboard back there? Grandmother!'],
-  hush: ['...Nothing. I don’t trust that.'],
-  late: ['Any second now. Any second.', 'It’s late. Why is it late?'],
-  relief: ['Oh, thank goodness. Five foot four.', 'Much better. Everything’s where I left it.', 'And breathe. Back to me.'],
-  notNeeded: ['Tastes like tap water. I’m already me.'],
-  putDown: ['Good. I wasn’t ready.'],
-  beam: ['That was the beam. That was definitely the beam.'],
-  ceiling: ['Sorry! Sorry, ceiling!'],
-  capped: ['I don’t think it goes any further than this.'],
-  rebuilt: ['Good as new. We never speak of it.'],
-  tooTall: ['I can’t fix the roof while I’m wearing it.'],
+  noFit: ['I don’t think anything would fit me now...', 'I can’t change like this... I’m the wrong size.'],
+  opening: ['All right... just a sip. I’m a bit nervous.'],
+  returning: ['Um... shall we try another one?', 'I’m still a little shaky from last time...'],
+  selectUnknown: ['I don’t know what this one does...', 'It smells a bit strange...', 'I’m not sure about this one...', 'Um... this one?'],
+  selectKnown: ['I remember this one...', 'This one again? ...All right.'],
+  noTarget: ['I don’t feel anything... should I?', 'Nothing’s different... I don’t think so, anyway.'],
+  combo: ['Something’s different... they’re mixing!', 'That’s not what it did before...'],
+  brewing: ['It’s bubbling a lot... is that normal?', 'I’m going to stand back a bit...', 'It smells hot... I hope I did that right.', 'My hands are shaking...'],
+  brewed: ['It’s changed color... I don’t know what it is.', 'It isn’t like either of them... I’m a bit scared to try it.', 'I think it worked? I’m not sure what I made.'],
+  rebrewed: ['It’s the same one again... I recognize the smell.'],
+  cured: ['Oh... everything’s back. Even my clothes.'],
+  tornRelief: ['I’m back... but my clothes are ruined.', 'I’m the right size again... oh, look at my clothes.'],
+  mended: ['That’s better... I feel less exposed.', 'It’s mended... good. That was embarrassing.'],
+  tooBigToMend: ['It won’t close... I’m still too big for it.'],
+  shelf: ['There are more of them... I didn’t know they were there.'],
+  hush: ['I don’t feel anything... that worries me.'],
+  late: ['Is it going to happen? I keep waiting...', 'Still nothing... my heart’s pounding.'],
+  slowKnown: ['Nothing yet... the next one will be late.'],
+  doubleKnown: ['The next one’s going to be stronger... oh dear.'],
+  relief: ['Oh, thank goodness... I’m me again.', 'It’s gone... I can breathe.', 'I’m back... I feel a little dizzy.'],
+  notNeeded: ['It just tastes like water... I’m all right already.'],
+  putDown: ['Oh... all right. I wasn’t quite ready anyway.'],
+  beam: ['I hit the beam... I felt it crack!'],
+  ceiling: ['The ceiling! I’m sorry, I’m so sorry!'],
+  capped: ['I don’t think it goes any further than this...'],
+  rebuilt: ['It’s all fixed... I feel awful about that.'],
+  tooTall: ['I’m still too tall... I’d only break it again.'],
+  bursts: ['It’s happening again...', 'Another one... I can’t brace for it!', 'Please... let that be the last one.'],
 };
 
 /** Small line for whichever channel hit its limit, so a saturated dose is never silent. */

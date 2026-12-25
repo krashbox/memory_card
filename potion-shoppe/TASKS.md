@@ -33,6 +33,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Limits raised as far as the numbers hold (see the table)
 - Pinch, wheel and key zoom
 - Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
+- Plain, nervous dialogue in place of quips, and a face that shows it: two new moods, wandering eyes, uneasy blinking
+- A village, hills and garden outside
 - Sound effects made in code, optional reading aloud, and a resolution that adjusts itself on slow devices
 - Brewing: two bottles and a method, 24 brews that behave like no ordinary potion, recipes, hunches, a cauldron in the shop
 
