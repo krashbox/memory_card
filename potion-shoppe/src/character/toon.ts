@@ -59,6 +59,9 @@ const NEARER = '\n{ float nk = uNearer * smoothstep(1.435, 1.385, position.y); v
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
+/** Shadows cast by one part on another keep a clean, drawn edge, however softly they fall on the room. */
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap([^;]*?)vDirectionalShadowCoord\[ i \] \)/, 'smoothstep(.36, .64, getShadow( directionalShadowMap$1vDirectionalShadowCoord[ i ] ))').replace('directionalLightShadow.shadowRadius', 'min(directionalLightShadow.shadowRadius, 1.6)');
+
 export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({
     color: o.color, side: o.side ?? THREE.FrontSide, vertexColors: o.vertexColors ?? false,
@@ -88,6 +91,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
           float d = dot( normal, lightDirection ) + uBias;
           return vec3( smoothstep( -0.015, 0.035, d ) );
         }`)
+      .replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
@@ -117,7 +121,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
   const key = new THREE.Color(color).getHexString() + scale;
   const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
-  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : {}) });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth ? { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 } : {}) });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body, soft.drop, soft.cage);
     if (body) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`);

@@ -145,7 +145,7 @@ export class Tessa {
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';
     const all: Record<string, () => { mat: THREE.Material; ink?: string; inkScale?: number }> = {
-      skin: () => ({ mat: T({ color: SKIN, shade: [1.16, 1.0, .92] }), ink: '#7a3d33', inkScale: .85 }),
+      skin: () => ({ mat: T({ color: SKIN, shade: [1.16, 1.0, .92], bias: mesh === 'ears' ? .55 : 0 }), ink: '#7a3d33', inkScale: .85 }),
       face: () => ({
         mat: T({ color: SKIN, shade: [1.16, 1.0, .92], bias: .55, uniforms: { uFace: { value: this.face.texture } }, fragment: 'vec4 fp = texture2D(uFace, vToonUv); if (vToonUv.y > 0.) diffuseColor.rgb = fp.rgb;' }),
         ink: '#7a3d33', inkScale: .85,
@@ -172,7 +172,7 @@ export class Tessa {
       lining: () => ({ mat: T({ color: '#241d2b', side: THREE.DoubleSide }) }),
       ribbon: () => ({ mat: T({ color: '#3148c6', shade: [.74, .74, .84], post: LIFT }), ink: '#121a52' }),
       knit: () => ({
-        mat: T({ color: '#2f2b34', fragment: 'float rib = abs(fract(vToonUv.x*165.) - .5)*2.; float aa = clamp(fwidth(vToonUv.x*165.)*1.2,0.,1.); diffuseColor.rgb *= mix(mix(.62,1.12, smoothstep(.12,.5,rib)), .95, aa);' }),
+        mat: T({ color: '#2f2b34', fragment: 'float ru = (arm(vRest).y < .075 && abs(vRest.x) > .10 ? vToonUv.x : atan(vRest.x, vRest.z - .01) * .115) * 165., rib = abs(fract(ru) - .5)*2.; float aa = clamp(min(fwidth(vToonUv.x), .02)*165.*1.2,0.,1.); diffuseColor.rgb *= mix(mix(.62,1.12, smoothstep(.12,.5,rib)), .95, aa);' }),
         ink: '#0d0b11',
       }),
       tights: () => ({ mat: T({ color: '#8d6860', fragment: 'if (uGothic * uAltMix > 0.) diffuseColor.rgb *= mix(1., mix(.32, 1.5, smoothstep(.48, .52, tri(vRest.y * 9.))), uAltMix);', post: `${fresnel} outgoingLight *= mix(1.06, .56, smoothstep(.25,.95,fres));` }), ink: '#2f1d20', inkScale: .85 }),

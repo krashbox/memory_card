@@ -132,7 +132,7 @@ export class Shop {
       for (const q of windows) {
         const y0 = 1.0, y1 = 2.55, h = y1 - y0, f = .10; const pane = new THREE.Mesh(new THREE.PlaneGeometry(q.w, h).translate(q.x, (y0 + y1) / 2, -.03), glass); g.add(pane);
         for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 + f / 2), (y0 + y1) / 2, .04, f, h + f * 2, .08, TONE.frame, 'y');
-        c.board(q.x, y1 + f / 2, .04, q.w, f, .08, TONE.frame).board(q.x, y0 - f / 2, .07, q.w + .34, f * .8, .16, TONE.rail);
+        c.board(q.x, y1 + f / 2, .04, q.w, f, .08, TONE.frame).board(q.x, y0 - f / 2 + .012, .07, q.w + .34, f * .94, .16, TONE.rail);
         for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 - .01), (y0 + y1) / 2, -.07, .02, h, .14, '#64361f', 'y'); c.board(q.x, y0 + .01, -.07, q.w, .02, .14, '#8a4d30'); for (let i = 1; i < 3; i++) c.board(q.x - q.w / 2 + q.w * i / 3, (y0 + y1) / 2, .028, .028, h, .03, TONE.frame, 'y'); for (let i = 1; i < 4; i++) c.board(q.x, y0 + h * i / 4, .026, q.w, .028, .026, TONE.frame, 'x');
       }
       g.add(c.build(this.wood, this.ink)); g.position.copy(at); g.rotation.y = turn; to.add(g); return g;

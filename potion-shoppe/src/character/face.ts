@@ -155,7 +155,7 @@ export class FacePainter {
     const mm = PX / 1000 * 1.14, x = X(f.skew * .0042), cy = Y(.0345), w = (11.6 + 2.6 * Math.max(0, f.smile) + 1.2 * f.press + 2.2 * Math.min(1, f.wobble)) * (1 - f.pucker * .56), up = f.smile * (f.smile < 0 ? 5.6 : 4.4), o = f.open * 12.5 * (1 + f.pucker * .25), thin = 1 - f.press * .72;
     const Q = (u: number, v: number): Pt => [x + u * mm, cy - v * mm], lip = (a: number) => `rgba(214,92,92,${a})`;
     // u runs corner to corner; the seam lifts at the corners when she smiles
-    const n = 56, wob = (t: number) => f.wobble * (1 - clamp01(f.open * 4) * .75) * 1.7 * Math.sin(t * Math.PI * 5) * Math.pow(Math.sin(t * Math.PI), .35), seam = (t: number) => f.skew * 2.4 * (t * 2 - 1) + up * Math.pow(Math.abs(t * 2 - 1), 1.7) - up * .30 + wob(t), arc = (t: number) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2));
+    const n = 56, wob = (t: number) => f.wobble * (1 - clamp01(f.open * 4) * .75) * 1.15 * Math.sin(t * Math.PI * 3.0 + .4) * Math.sin(t * Math.PI), seam = (t: number) => f.skew * 2.4 * (t * 2 - 1) + up * Math.pow(Math.abs(t * 2 - 1), 1.7) - up * .30 + wob(t), arc = (t: number) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2));
     const row = (fn: (t: number) => number) => Array.from({ length: n + 1 }, (_, i) => Q((i / n * 2 - 1) * w, fn(i / n)));
     const topIn = (t: number) => seam(t) + o * .22 * arc(t), lowIn = (t: number) => seam(t) - o * .92 * Math.pow(arc(t), .8);
     const bow = (t: number) => { const u = Math.abs(t * 2 - 1); return arc(t) * (2.3 - .9 * Math.exp(-((u / .16) ** 2))) * (1 - f.wobble * .4) * thin + f.pucker * .8 * arc(t); };

@@ -182,12 +182,28 @@ class Mesh:
             if extra[a]: setattr(s, a, np.concatenate([getattr(s, a), np.array(extra[a])]))
         s.t = np.array(tris, int).reshape(-1, 3); return s.compact()
 
+def refine(m, near):
+    """Splits every edge whose two ends are both flagged, leaving no cracks at the border of the refined patch."""
+    near = np.asarray(near, bool); at = [a for a in 'v w'.split() if getattr(m, a) is not None]; ex = {a: [] for a in at}; key = {}; T = []; n0 = len(m.v)
+    def mid(i, j):
+        k = (min(i, j), max(i, j))
+        if k not in key:
+            key[k] = n0 + len(key)
+            for a in at: A = getattr(m, a); ex[a].append((A[i] + A[j]) / 2)
+        return key[k]
+    hot = near[m.t]; T += m.t[hot.sum(1) < 2].tolist()
+    for t in m.t[hot.sum(1) >= 2]:
+        if near[t].all(): a, b, c = t; ab, bc, ca = mid(a, b), mid(b, c), mid(c, a); T += [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+        else: i = int(np.argmin(near[t])); a, b, c = t[i], t[(i + 1) % 3], t[(i + 2) % 3]; q = mid(b, c); T += [[a, b, q], [a, q, c]]
+    r = Mesh(np.concatenate([m.v, np.array(ex['v'])]), np.array(T, int), None if m.w is None else np.concatenate([m.w, np.array(ex['w'])])); return r
+
 def merge(ms):
     o = 0; T = []
     for m in ms: T.append(m.t + o); o += len(m.v)
     g = lambda a: None if getattr(ms[0], a) is None else np.concatenate([getattr(m, a) for m in ms])
     return Mesh(np.concatenate([m.v for m in ms]), np.concatenate(T), g('w'), g('n'), g('uv'), g('c'))
 
+peak = lambda u: 1 - np.sqrt(np.clip(1 - u, 0, 1))      # turns a rounded fold signal into one whose shading starts in a point
 def grid(P, closed=False, flip=False):
     """Triangulate P[rows, cols, 3]; closed wraps the columns."""
     r, c = P.shape[:2]; idx = np.arange(r * c).reshape(r, c); T = []
@@ -279,7 +295,9 @@ def past_wrist(v, w):
 def part(f): m = skin.copy(); return m.clip(f(m.v, m.w))
 wr = lambda v, w: past_wrist(v, w) + .035
 leg = lambda v, w: np.minimum(.80 - v[:, 1], .2 - arm_w(w))
-out['skin_hands'] = (part(wr), 'skin')
+hands = part(wr); hands.n = None; m_ = smooth(-.020, -.004, past_wrist(hands.v, hands.w)); hands = refine(hands, m_ > .02); m_ = smooth(-.020, .002, past_wrist(hands.v, hands.w))
+for _ in range(5): hands.relax(1, .55, m_); hands.relax(1, -.57, m_)      # rounds off the coarse facets without thinning the fingers
+hands.normals(); out['skin_hands'] = (hands.soft_normals(4), 'skin')
 neck_f = lambda v, w: v[:, 1] - 1.366
 
 out['skin_torso'] = (part(lambda v, w: np.minimum(np.minimum(-wr(v, w), -leg(v, w)), -neck_f(v, w))), 'skin')
@@ -287,24 +305,26 @@ out['skin_legs'] = (part(leg), 'skin')
 
 # ------------------------------------------------------------------ tights
 ti = body.copy(); ti = ti.clip(np.minimum(np.minimum(.99 - ti.v[:, 1], .2 - arm_w(ti.w)), 1))
-ti = ti.clip(.80 - ti.v[:, 1]); ti.normals(); out['tights'] = (offset(ti, .0022).normals().soft_normals(14, smooth(.10, .16, ti.v[:, 1])), 'tights')
+ti = ti.clip(.74 - ti.v[:, 1]); ti.normals(); out['tights'] = (offset(ti, .0022).normals().soft_normals(14, smooth(.10, .16, ti.v[:, 1])), 'tights')
 
 # ------------------------------------------------------------------ turtleneck
-tn = body.copy(); tn = tn.clip(np.minimum(np.maximum(tn.v[:, 1] - .965, arm_w(tn.w) - .4), -past_wrist(tn.v, tn.w) - .012))
+tn = body.copy(); tn = tn.clip(np.minimum(np.maximum(tn.v[:, 1] - .965, arm_w(tn.w) - .4), -past_wrist(tn.v, tn.w) - .044))
 tn = tn.clip(1.384 - tn.v[:, 1])
 front = smooth(.0, .05, tn.v[:, 2]) * (1 - smooth(.07, .12, np.abs(tn.v[:, 0]))) * smooth(1.10, 1.14, tn.v[:, 1]) * (1 - smooth(1.33, 1.36, tn.v[:, 1]))
 tn.relax(40, .5, front); tn.relax(3, .4); tn.normals()
 ax__ = np.abs(tn.v[:, 0]); tn.relax(30, .5, smooth(1.335, 1.352, tn.v[:, 1]) * smooth(1.384, 1.380, tn.v[:, 1])); tn.relax(14, .5, smooth(.085, .105, ax__) * smooth(.175, .155, ax__) * smooth(1.13, 1.17, tn.v[:, 1]) * smooth(1.30, 1.27, tn.v[:, 1]))
 tn.normals(); cuff = smooth(-.05, -.035, past_wrist(tn.v, tn.w))
-tn = offset(tn, .0075 + .003 * cuff); tn.normals()
+tn = offset(tn, .0075 + .0005 * cuff); tn.normals()
 # keep the knit outside the undergarment everywhere, without letting it cling
-bt = cKDTree(bra.v); tt_ = np.where((np.abs(tn.v[:, 0]) < .17) & (arm_w(tn.w) < .5))[0]
+un_ = merge([bra.copy(), sh_.copy()]); bt = cKDTree(un_.v); tt_ = np.where((np.abs(tn.v[:, 0]) < .17) & (arm_w(tn.w) < .5))[0]
 for _ in range(3):
-    d_, i_ = bt.query(tn.v[tt_], k=5); gap = ((tn.v[tt_][:, None] - bra.v[i_]) * bra.n[i_]).sum(2); near = d_[:, 0] < .035
+    d_, i_ = bt.query(tn.v[tt_], k=5); gap = ((tn.v[tt_][:, None] - un_.v[i_]) * un_.n[i_]).sum(2); near = d_[:, 0] < .035
     push = np.where(near, np.clip(.0065 - gap.min(1), 0, .004), 0); f_ = np.zeros((len(tn.v), 1)); f_[tt_, 0] = push
-    tn.v += f_ * tn.n; tn.relax(2, .4, front)
-d_, i_ = bt.query(tn.v[tt_], k=5); gap = ((tn.v[tt_][:, None] - bra.v[i_]) * bra.n[i_]).sum(2)
+    tn.v += f_ * tn.n; tn.relax(2, .4, front); tn.relax(12, .5, smooth(1.0, 1.03, tn.v[:, 1]) * smooth(1.19, 1.14, tn.v[:, 1]) * (arm_w(tn.w) < .3)); tn.normals()
+d_, i_ = bt.query(tn.v[tt_], k=5); gap = ((tn.v[tt_][:, None] - un_.v[i_]) * un_.n[i_]).sum(2)
 f_ = np.zeros((len(tn.v), 1)); f_[tt_, 0] = np.where(d_[:, 0] < .035, np.clip(.005 - gap.min(1), 0, .005), 0); tn.v += f_ * tn.n
+# a level hem
+e_ = np.sort(np.concatenate([tn.t[:, [0, 1]], tn.t[:, [1, 2]], tn.t[:, [2, 0]]]), 1); u_, k_ = np.unique(e_, axis=0, return_counts=True); rim_ = np.unique(u_[k_ == 1]); rim_ = rim_[(tn.v[rim_, 1] < 1.0) & (arm_w(tn.w[rim_]) < .5)]; tn.v[rim_, 1] = .966
 tn.normals()
 rel = tn.v[:, 1]
 u = np.arctan2(tn.v[:, 0], tn.v[:, 2] - .01) * .115
@@ -318,6 +338,16 @@ for S, sg in (('L', 1), ('R', -1)):    # rib coordinate wraps each sleeve around
     e = np.cross(d, [0, 0, 1.]); e /= np.linalg.norm(e, axis=1, keepdims=True); g = np.cross(d, e)
     u[sel] = np.arctan2((q * e).sum(1), (q * g).sum(1)) * .042
 tn.uv = np.stack([u, rel], 1)
+# ribbed cuffs: snug bands with a turned-in edge, so a wrist never sits in a dark hollow
+cuffs = []
+for S, sg in (('L', 1), ('R', -1)):
+    b, c = jp('lowerarm01.' + S), jp('wrist.' + S); d = (c - b) / np.linalg.norm(c - b); e = np.cross(d, [0, 0, 1.]); e /= np.linalg.norm(e); g_ = np.cross(d, e); sel = (np.sign(body.v[:, 0]) == sg) & (arm_w(body.w) > .6); q = body.v[sel] - c; pw = q @ d; qe, qg = q @ e, q @ g_; ca_ = np.linspace(-np.pi, np.pi, 41)[:-1]; P = []; U = []
+    for t_, o in ((-.060, .0060), (-.050, .0088), (-.044, .0100), (-.030, .0098), (-.014, .0092), (-.0085, .0086), (-.0070, .0066), (-.0090, .0035), (-.020, .0005)):
+        near_ = np.argsort(np.abs(pw - t_))[:26]; pe, pg = qe[near_], qg[near_]; me, mg = (pe.min() + pe.max()) / 2, (pg.min() + pg.max()) / 2; re_, rg_ = (pe.max() - pe.min()) / 2, (pg.max() - pg.min()) / 2
+        P.append(c + d * t_ + np.outer(me + np.sin(ca_) * (re_ + o), e) + np.outer(mg + np.cos(ca_) * (rg_ + o), g_)); U.append(np.stack([ca_ * .042, np.full_like(ca_, 1.)], 1))
+    P = np.array(P); k_ = gaussian_filter1d(P, 1.0, axis=0, mode='nearest'); P[:6] = k_[:6]; cf = grid(P, closed=True); cf.uv = np.concatenate(U); cf.normals()
+    if ((cf.v - (c - d * .03)) * cf.n).sum() < 0: cf.t = cf.t[:, ::-1]; cf.normals()
+    body_weights(cf); cuffs.append(cf)
 # rolled collar tube around the neck
 nk = body.v[(body.v[:, 1] > 1.35) & (body.v[:, 1] < 1.41) & (np.abs(body.v[:, 0]) < .075)]
 ta = np.linspace(-np.pi, np.pi, 73)[:-1]; P = []; U = []
@@ -329,7 +359,7 @@ for y, o in ((1.352, .020), (1.366, .0135), (1.378, .0125), (1.390, .0125), (1.3
 ct = grid(np.array(P)[::-1], closed=True); ct.uv = np.concatenate(U[::-1]); ct.normals()
 if ((ct.v - [0, 1.38, .015]) * ct.n * [1, 0, 1])[-144:].sum() < 0: ct.t = ct.t[:, ::-1]; ct.normals()
 body_weights(ct)
-tn.soft_normals(16); tn = merge([tn, ct])
+tn.soft_normals(16); tn = merge([tn, ct] + cuffs)
 out['turtleneck'] = (tn, 'knit')
 
 # clean neck column between the chest and the custom head
@@ -379,7 +409,7 @@ P = []; U = []
 for t in ts:
     y = 1.045 + (.632 - 1.045) * t + np.zeros_like(th)
     ph_ = np.sin(th * 7 + 1.5 + .7 * np.sin(th * 2)); fold = .0065 * t * ph_
-    P.append(polar(th, hipR(th, y) + .014 + fold, y)); U.append(np.stack([np.clip(-ph_, 0, 1) * smooth(.25, .95, t) * .80, np.full_like(th, t)], 1))
+    P.append(polar(th, hipR(th, y) + .014 + fold, y)); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * smooth(.25, .95, t) * .88, np.full_like(th, t)], 1))
 main = grid(np.array(P), closed=True); main.uv = np.concatenate(U)
 # wrap flap: overlaps from her right side, its free edge sweeping down to a low front corner
 P = []; U = []; us = np.linspace(0, 1, 90)
@@ -391,15 +421,15 @@ for t in np.linspace(0, 1, 44):
     fan = np.sin(kt * 13.5 + .9) ; env = smooth(.012, .06, kr) * (1 - smooth(.20, .40, kr)) * smooth(-.35, .10, kt) * (1 - smooth(1.25, 1.55, kt))
     drape = fan * env * .0055 + np.exp(-((us - 1 + .25 * t) / .10) ** 2) * .004 * (1 - t)
     lift = .0075 * smooth(0, .12, us)
-    P.append(polar(a, hipR(a, y) + .0145 + lift + drape, y)); U.append(np.stack([np.full_like(a, -1.), np.full_like(a, t)], 1))
+    P.append(polar(a, hipR(a, y) + .0170 + lift + drape, y)); U.append(np.stack([np.full_like(a, -1.), np.full_like(a, t)], 1))
 flap = grid(np.array(P)); flap.uv = np.concatenate(U)      # uv.x of -1 marks the flap, whose folds the shader draws
 rim = np.array(P)[:, -1]; inner = rim.copy(); inner[:, [0, 2]] *= (1 - .009 / np.hypot(rim[:, 0], rim[:, 2]))[:, None]
 lip = grid(np.stack([rim, inner], 1)); lip.uv = np.zeros((len(lip.v), 2)); lip.uv[:, 1] = np.repeat(np.linspace(0, 1, len(rim)), 2); lip.uv[:, 0] = -1
 loops = []
 for la in (-.50, .62, -1.25, 1.30, -2.25, 2.25):                 # belt loops, sewn to the waistband
     P = []
-    for y, o in ((1.018, .022), (1.0185, .0345), (1.030, .0365), (1.056, .0365), (1.0655, .0345), (1.066, .014)):
-        w_ = np.array([-.0075, -.0075, -.0045, .0045, .0075, .0075]) / .13; P.append(polar(la + w_, hipR(la + w_, np.full(6, 1.043)) + o - np.array([.012, .001, 0, 0, .001, .012]) * (.012 < o), np.full(6, y)))
+    for y, o in ((1.018, .022), (1.0185, .0345), (1.030, .0365), (1.056, .0365), (1.0650, .0345), (1.0652, .0285)):
+        w_ = np.array([-.0075, -.0075, -.0045, .0045, .0075, .0075]) / .13; P.append(polar(la + w_, hipR(la + w_, np.full(6, 1.043)) + o - np.array([.008, .001, 0, 0, .001, .008]), np.full(6, y)))
     l_ = grid(np.array(P)[::-1]); l_.uv = np.zeros((len(l_.v), 2)); l_.normals()
     if (l_.n * (l_.v - [0, 1.04, 0]) * [1, 0, 1]).sum() < 0: l_.t = l_.t[:, ::-1]
     loops.append(l_)
@@ -414,7 +444,7 @@ P = []; U = []
 for t in np.linspace(0, 1, 44):
     y = 1.046 + (.300 - 1.046) * t; hang = smooth(.80, .30, y); yy_ = np.full_like(th, max(y, .632))
     ph_ = np.sin(th * 9 + .6 + .8 * np.sin(th * 2)); fold = (.004 * smooth(1.0, .8, y) + .016 * hang) * ph_
-    P.append(polar(th, hipR(th, yy_) + .015 + max(.90 - y, 0) * .125 + max(.632 - y, 0) * .06 + .008 * hang + fold, np.full_like(th, y))); U.append(np.stack([np.clip(-ph_, 0, 1) * (.35 + .55 * hang) * smooth(.12, .4, t), np.full_like(th, t)], 1))
+    P.append(polar(th, hipR(th, yy_) + .015 + max(.90 - y, 0) * .125 + max(.632 - y, 0) * .06 + .008 * hang + fold, np.full_like(th, y))); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * (.40 + .55 * hang) * smooth(.12, .4, t), np.full_like(th, t)], 1))
 def long_weights(m):
     y = m.v[:, 1]; k = skirt_weights(m).w; s = smooth(-.13, .13, m.v[:, 0]); low = smooth(.62, .34, y); m.w = k * (1 - low)[:, None]
     m.w[:, BI['shinL']] += low * .92 * s; m.w[:, BI['shinR']] += low * .92 * (1 - s); m.w[:, BI['hips']] += low * .08; return m
@@ -490,8 +520,8 @@ for t in np.linspace(0, 1, rows):
     y = cape_top(b) + (cape_hem(b) - cape_top(b)) * t + .016 * np.clip(-rad_ / .03, 0, 1) * 0
     r_ = capeR(b, y) + .004 + stand + rad_ + ga + .016 * np.exp(-((b - e0) / .10) ** 2) * smooth(.55, 1, t)
     w_ = 1 + 5 * np.abs(th_) / 2; cs_ = np.cumsum(w_); k_ = np.interp(np.linspace(cs_[0], cs_[-1], half), cs_, np.arange(1400))
-    f_ = lambda q: np.interp(k_, np.arange(1400), q); L_ = polar(f_(b), f_(r_), f_(y)); u_ = np.clip(-f_(rad_) / .022, 0, 1)
-    R_ = L_[::-1][1:] * [-1, 1, 1]; P.append(np.concatenate([L_, R_])); U.append(np.stack([np.r_[u_, u_[::-1][1:]] * .8 * smooth(.3, .8, t), np.full(half * 2 - 1, t)], 1))
+    f_ = lambda q: np.interp(k_, np.arange(1400), q); L_ = polar(f_(b), f_(r_), f_(y)); u_ = peak(np.clip(-f_(rad_) / max(.004, -rad_.min()), 0, 1))
+    R_ = L_[::-1][1:] * [-1, 1, 1]; P.append(np.concatenate([L_, R_])); U.append(np.stack([np.r_[u_, u_[::-1][1:]] * .92 * smooth(.3, .9, t), np.full(half * 2 - 1, t)], 1))
 P = np.array(P); cape = grid(P); cape.uv = np.concatenate(U)
 def cape_weights(m):
     m.w = np.zeros((len(m.v), NBN)); x, y = m.v[:, 0], m.v[:, 1]
@@ -634,7 +664,7 @@ def lock(p, W, thick=.34, shade=1., root=.5, belly=.42, taper=.60, n=44, nr=12, 
     """One lock of hair: `p` is its centre line in head space, dense or sparse. It widens from the root and ends in a flame-shaped tip."""
     p = np.array(p, float); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; s = np.linspace(0, 1, n) ** .94; p = (CubicSpline(L / L[-1], p)(s) if len(p) < 20 else np.stack([np.interp(s, L / L[-1], p[:, i]) for i in range(3)], 1)) + O
     rad = p - (O + [0, 0, -.012]); rad[:, 1] *= .15 + .75 * smooth(.12, .20, p[:, 1] - CHIN); rad /= np.linalg.norm(rad, axis=1, keepdims=True)
-    tan = np.gradient(p, axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True); side = np.cross(tan, rad); side /= np.linalg.norm(side, axis=1, keepdims=True); side = gaussian_filter1d(side, 1.2, axis=0, mode='nearest'); side /= np.linalg.norm(side, axis=1, keepdims=True); nrm = np.cross(side, tan)
+    tan = np.gradient(p, axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True); side = np.cross(tan, rad); side /= np.linalg.norm(side, axis=1, keepdims=True); side = gaussian_filter1d(side, 1.6, axis=0, mode='nearest'); side /= np.linalg.norm(side, axis=1, keepdims=True); nrm = np.cross(side, tan)
     w = W * (root + (1 - root) * smooth(0, belly, s)) * np.maximum(1 - np.clip((s - taper) / (1 - taper), 0, 1) ** sharp, 0) + .0005
     a = np.linspace(-np.pi / 2, 1.5 * np.pi, nr, endpoint=False); ca, sa = np.cos(a), np.sin(a); prof = np.stack([ca, np.where(sa > 0, sa * thick, sa * thick * .45)], 1)
     P = p[:, None] + side[:, None] * (prof[:, 0][None] * w[:, None])[..., None] + nrm[:, None] * (prof[:, 1][None] * w[:, None])[..., None]
@@ -658,7 +688,7 @@ def fall(a_top, a_ear, a_low, tip, off=.010, amp=.017, ph=0., z0=0., extra=0., c
     env = smooth(.10, -.12, y); k_ = np.clip((d_ - d_[-1] * .80) / (d_[-1] * .20), 0, 1); an = np.arctan2(p[:, 0], p[:, 2]); tang = np.stack([np.cos(an), 0 * an, -np.sin(an)], 1); out_ = np.stack([np.sin(an), 0 * an, np.cos(an)], 1)
     phs = (.06 - y) / WAVE * 2 * np.pi + ph
     sway = np.sin(phs) * env * amp + split * smooth(.45, 1, d_ / d_[-1]) + curl * (1 - .75 * np.abs(np.sin(a_low))) * k_ ** 2; lift = (np.cos(phs) * .5 + .42) * env * amp * .9 + abs(curl) * (.4 + .35 * np.abs(np.sin(a_low))) * np.sin(k_ * 1.9) ** 2
-    return p + tang * sway[:, None] + out_ * (lift * (1 + .35 * np.abs(np.sin(an))))[:, None] + [0, 1, 0] * (abs(curl) * .7 * k_ ** 2.6)[:, None] - O
+    return gaussian_filter1d(p + tang * sway[:, None] + out_ * (lift * (1 + .35 * np.abs(np.sin(an))))[:, None] + [0, 1, 0] * (abs(curl) * .7 * k_ ** 2.6)[:, None], 2.0, axis=0, mode='nearest') - O
 # under layer: a dark, full curtain that closes every gap
 for i, a_ in enumerate(np.linspace(1.78, 2 * np.pi - 1.78, 11)):
     b_ = a_ if a_ <= np.pi else a_ - 2 * np.pi; q = (a_ - np.pi) / 1.36
@@ -669,11 +699,11 @@ for sg in (1, -1):
     for i, (a0, a1, a2, tip, w, sh_c) in enumerate(OUTER):
         j_ = lambda k: float(rng.normal(0, k)); ph = .9 * np.sin(a2 * 1.4) + (.5 if sg < 0 else 0) + i * .25; z0 = [.030, .012, -.004, -.018, -.030][i]; tp = tip + (.018 if sg < 0 else 0) + j_(.008); cu = [.030, .026, -.022, .024, -.020][i]
         base_ = dict(off=.013 + .003 * (i % 2), z0=z0, start=.10)
-        lock(mir(fall(a0, a1, a2, tp, amp=.018, ph=ph, extra=.012 + .004 * (i % 2), curl=cu, **base_), sg), w, [.62, .54, .44, .38, .36][i], sh_c, root=.55, taper=.56, n=50)
-        if i: lock(mir(fall(a0 + .03, a1 + .04, a2 + .05, tp + .050 + j_(.01), amp=.020, ph=ph + .35, extra=.020, curl=-cu * 1.2, split=.018 if i % 2 else -.018, **base_), sg), w * .56, [.70, .60, .46, .42, .42][i], sh_c * 1.06, root=.35, taper=.60, n=46)
-        if i > 1: lock(mir(fall(a0 - .05, a1 - .03, a2 - .08, tp - .022 + j_(.01), amp=.021, ph=ph - .45, extra=.008, curl=cu * 1.3, split=-.022 if i % 2 else .020, **base_), sg), w * .40, [.75, .65, .5, .46, .46][i], sh_c * .92, root=.3, taper=.62, n=46)
-lock(fall(np.pi, np.pi, np.pi - .02, -.352, .016, .018, .3, z0=-.036, extra=.018, curl=.024, start=.10), .031, .36, 1.0, root=.5, taper=.56, n=50)
-lock(fall(np.pi - .06, np.pi - .06, np.pi - .10, -.300, .017, .020, .75, z0=-.036, extra=.026, curl=-.026, split=.016, start=.10), .016, .42, 1.07, root=.35, taper=.6, n=46)
+        lock(mir(fall(a0, a1, a2, tp, amp=.018, ph=ph, extra=.012 + .004 * (i % 2), curl=cu, **base_), sg), w, [.62, .54, .44, .38, .36][i], sh_c, root=.55, taper=.56, n=68)
+        if i: lock(mir(fall(a0 + .03, a1 + .04, a2 + .05, tp + .050 + j_(.01), amp=.020, ph=ph + .35, extra=.020, curl=-cu * 1.2, split=.018 if i % 2 else -.018, **base_), sg), w * .56, [.70, .60, .46, .42, .42][i], sh_c * 1.06, root=.35, taper=.60, n=64)
+        if i > 1: lock(mir(fall(a0 - .05, a1 - .03, a2 - .08, tp - .022 + j_(.01), amp=.021, ph=ph - .45, extra=.008, curl=cu * 1.3, split=-.022 if i % 2 else .020, **base_), sg), w * .40, [.75, .65, .5, .46, .46][i], sh_c * .92, root=.3, taper=.62, n=64)
+lock(fall(np.pi, np.pi, np.pi - .02, -.352, .016, .018, .3, z0=-.036, extra=.018, curl=.024, start=.10), .031, .36, 1.0, root=.5, taper=.56, n=68)
+lock(fall(np.pi - .06, np.pi - .06, np.pi - .10, -.300, .017, .020, .75, z0=-.036, extra=.026, curl=-.026, split=.016, start=.10), .016, .42, 1.07, root=.35, taper=.6, n=64)
 for sg in (1, -1):
     # curtain bangs: rise off the parting, arch over the forehead and swing out past the cheekbones
     R_ = lambda x, y, z: [sg * PX_ + x, y, z]
@@ -688,7 +718,7 @@ for sg in (1, -1):
     lock(mir([[.0700, .124, .0520], [.0790, .098, .0480], [.0800, .066, .0450], [.0750, .034, .0470], [.0755, .004, .0490], [.0840, -.018, .0540]], sg), .0046, .55, 1.04, root=.5, belly=.3, taper=.45, n=30, nr=8)
     # loose curls that break the outline
     for a0, a2, tip, ph, cu, w in ((1.55, 1.72, -.205, 0., .042, .0058), (2.75, 2.50, -.325, .4, -.036, .0052)):
-        lock(mir(fall(a0, max(a0, 2.0), a2, tip + float(rng.normal(0, .008)), .020, .027, ph + sg * .4, extra=.030, curl=cu, flare=.012, start=.10), sg), w, .6, 1.08, root=.35, belly=.4, taper=.45, n=54, nr=8)
+        lock(mir(fall(a0, max(a0, 2.0), a2, tip + float(rng.normal(0, .008)), .020, .027, ph + sg * .4, extra=.030, curl=cu, flare=.012, start=.10), sg), w, .6, 1.08, root=.35, belly=.4, taper=.45, n=84, nr=6)
 # scalp shell keeps every angle covered
 sh = grid(np.array([head_pt(aa, np.full_like(aa, y), .007) for y in np.r_[np.linspace(.03, .125, 24), .125 + (HEAD_H - .125) * np.sin(np.linspace(0, np.pi / 2, 18)[1:])]]), closed=True, flip=True)
 lx, lY, lz = np.abs(sh.v[:, 0]), sh.v[:, 1], sh.v[:, 2]

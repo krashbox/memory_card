@@ -36,7 +36,7 @@ async function start() {
   // ---------------------------------------------------------------- scene
   const scene = new THREE.Scene(), shop = new Shop(), stage = new StageCamera(), her = new Figure(tessa), { animator } = her, debris = new Debris(), veil = new Veil();
   scene.add(shop.group, tessa.group, debris.group, new THREE.AmbientLight('#f3e6ee', Math.PI * .74));
-  const sun = new THREE.DirectionalLight('#fff3dc', Math.PI * .36); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .012; scene.add(sun, sun.target);
+  const sun = new THREE.DirectionalLight('#fff3dc', Math.PI * .36); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .020; scene.add(sun, sun.target);
   const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(214,226,255,.75)', 'rgba(170,196,255,0)'), transparent: true, depthWrite: false, opacity: 0 })); scene.add(aura);
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(255,255,255,1)', 'rgba(235,244,255,0)'), transparent: true, depthWrite: false, depthTest: false, opacity: 0 })); flash.renderOrder = 10; scene.add(flash);
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial('rgba(60,20,8,.62)', 'rgba(60,20,8,0)'), transparent: true, depthWrite: false })); contact.position.y = .006; contact.renderOrder = 1; scene.add(contact);
@@ -340,16 +340,17 @@ async function start() {
 
 /** Photographs each bottle once so the interface shows exactly what stands on the shelf. */
 function renderIcons(renderer: THREE.WebGLRenderer, slots: number[]): [string[], string] {
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 160, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, stencilBuffer: true, colorSpace: THREE.SRGBColorSpace });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 240, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, stencilBuffer: true, colorSpace: THREE.SRGBColorSpace });
   cam.position.set(0, .24, 1.62); cam.lookAt(0, .195, 0);
   const buf = new Uint8Array(size * .8 * size * 4), c = document.createElement('canvas'); c.width = size * .8; c.height = size; const g = c.getContext('2d')!;
   // Bottles share compiled shaders, which would be thrown away and rebuilt each time if every one were disposed straight after its picture.
   const used: Bottle[] = [];
   const shoot = (b: Bottle) => {
     scene.add(b.group); b.group.updateWorldMatrix(true, true); b.settle(1); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam); renderer.readRenderTargetPixels(rt, 0, 0, size * .8, size, buf); renderer.setRenderTarget(null);
-    const im = g.createImageData(c.width, c.height); for (let y = 0; y < c.height; y++) im.data.set(buf.subarray((c.height - 1 - y) * c.width * 4, (c.height - y) * c.width * 4), y * c.width * 4); g.putImageData(im, 0, 0); b.group.removeFromParent(); used.push(b); return c.toDataURL();
+    const im = g.createImageData(c.width, c.height); for (let y = 0; y < c.height; y++) im.data.set(buf.subarray((c.height - 1 - y) * c.width * 4, (c.height - y) * c.width * 4), y * c.width * 4); for (let i = 0; i < im.data.length; i += 4) { const a = im.data[i + 3] / 255; if (a > 0 && a < 1) for (let k = 0; k < 3; k++) im.data[i + k] /= a; } g.putImageData(im, 0, 0); b.group.removeFromParent(); used.push(b); return c.toDataURL();
   };
-  const icons: string[] = []; for (const n of slots) icons[n] = shoot(new Bottle(BOTTLE_DESIGNS[n])); const neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); for (const b of used) b.dispose(); return [icons, neutral];
+  const screen = toonGlobals.uResolution.value.clone(); toonGlobals.uResolution.value.set(size * .8, size);
+  const icons: string[] = []; for (const n of slots) icons[n] = shoot(new Bottle(BOTTLE_DESIGNS[n])); const neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); for (const b of used) b.dispose(); toonGlobals.uResolution.value.copy(screen); return [icons, neutral];
 }
 
 start().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = `The shop could not open: ${e instanceof Error ? e.message : e}. This game needs WebGL 2; try reloading or using a current browser.`; });
