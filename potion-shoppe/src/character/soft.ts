@@ -147,7 +147,7 @@ export class Soft {
   }
   /** Before the bones are written: hair, tail and wobble. */
   strands(dt: number, root: THREE.Matrix4, size: number, lift: number, ball: { wide: number; middle: number; blend: number }, soft: number, calm: boolean) {
-    this.carry.begin(root, size); this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
+    this.carry.begin(root, size); this.tessa.nearer.value = .024 * size; this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
     for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }

@@ -5,7 +5,7 @@
 export const FABRIC_LIB = `
   float tri(float x) { return abs(fract(x) - .5) * 2.; }
   float jag(vec3 p) { return (tri(p.y * 47. + p.x * 21.) - .5) * .010 + (tri(p.y * 113. - p.z * 60.) - .5) * .005; }
-  float gap(vec3 p, vec3 c, vec3 r) { r = max(r, vec3(1e-4)); vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
+  float gap(vec3 p, vec3 c, vec3 r) { if (min(r.x, min(r.y, r.z)) < 4e-4) return -1.; vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
   float slit(float along, float across, float w) { return along <= 0. ? -.05 : w * sqrt(min(along, 1.)) - abs(across) + jag(vec3(across, along * .3, 0.)) * min(1., along * 6.); }
   // Position along an arm (0 shoulder, 1 wrist) and distance from its axis.
   vec2 arm(vec3 p) { vec2 d = vec2(.274, -.300), q = vec2(abs(p.x), p.y) - vec2(.135, 1.284); float t = dot(q, d) / dot(d, d); return vec2(t, length(q - d * t)); }
@@ -57,13 +57,13 @@ export const FABRICS: Record<string, Fabric> = {
       float left = step(0., p.x), rung = step(.17 + .10 * sin(p.y * 41.), fract(p.y * 46. + sin(p.y * 61.) * .55 + an * .5)), loose_ = .72 + .28 * sin(p.y * 38. + left * 2.) + .22 * sin(p.y * 87.);
       vec3 c1 = mix(vec3(.36, -.45, .22), vec3(.55, .50, .29), left), c2 = mix(vec3(.62, 2.5, .13), vec3(.27, -2.2, .20), left);      // height, angle, reach
       float t1 = 1. - pow((p.y - c1.x) / (c1.z * k + .001), 2.), t2 = 1. - pow((p.y - c2.x) / (c2.z * k + .001), 2.);
-      if (t1 > 0.) run = max(run, (.013 * k) * loose_ * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0.) run = max(run, (.011 * k) * loose_ * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
+      if (t1 > 0. && k > .02) run = max(run, (.013 * k) * loose_ * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0. && k > .02) run = max(run, (.011 * k) * loose_ * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
       float h = max(run, gap(p, mix(vec3(-.120, .665, .100), vec3(.098, .575, .115), left), mix(vec3(.026, .036, .05), vec3(.036, .050, .05), left) * k)); h = max(h, gap(p, mix(vec3(-.105, .445, .095), vec3(.130, .380, .080), left), mix(vec3(.036, .046, .05), vec3(.020, .030, .05) * max(0., k - .3) * 1.4, left) * k));
       h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
       h = max(h, p.y - .790);      // the shorts take over from here
       // Toes first: the tip wears through, then the knit rolls back over the foot.
       float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .13) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, -.090, tv - 1.), back = p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007; h = max(h, min(back, .116 - p.y + (tri(atan(q.x, q.y) * 5.) - .5) * .016 + (tri(atan(q.x, q.y) * 13.) - .5) * .008)); }`,
-    crease: [.09, .47, .03],
+    displace: 'transformed -= normal * mix(.0065, .0105, smoothstep(.11, .17, position.z)) * (position.x > 0. ? uShod.x : uShod.y) * smoothstep(.150, .110, position.y);', crease: [.09, .47, .03],
   },
   boot: {
     hole: `${side} float h = gap(m, vec3(.170, .040, .190), vec3(.060, .034, .046) * k); h = max(h, gap(m, vec3(.205, .125, .010), vec3(.035, .075, .024) * k)); h = max(h, gap(m, vec3(.122, .07, .085), vec3(.03, .022, .05) * max(0., k - .3) * 1.4)); if (p.y < .004) h = -.05;`,
@@ -82,3 +82,36 @@ export const FABRICS: Record<string, Fabric> = {
 };
 /** Which recipe each garment mesh uses. */
 export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_lining: 'skirt', skirt_long: 'skirt_long', skirt_long_lining: 'skirt_long', trousers: 'trousers', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };
+
+/**
+ * Folds and seams drawn like ink on paper, but in rest-pose metres, so they are as sharp up close as far away and move with the cloth.
+ * `fold` is a tapering, bowed sliver from a to b: positive inside, in metres. `cov` turns that into a smooth-edged mask.
+ */
+export const FOLD_LIB = `
+  float fold_(vec2 p, vec2 a, vec2 b, float bow, float w0, float w1, float w2) { vec2 d = b - a; float L = length(d); d /= L; vec2 q = p - a; float t = dot(q, d) / L, c = clamp(t, 0., 1.);
+    float s = dot(q, vec2(-d.y, d.x)) - bow * 4. * c * (1. - c), w = c < .5 ? mix(w0, w1, smoothstep(0., .5, c)) : mix(w1, w2, smoothstep(.5, 1., c)); return w - abs(s) - max(0., abs(t - .5) - .5) * L; }
+  float cov(float d) { return clamp(.5 + d / max(fwidth(d), 1e-5), 0., 1.); }
+  float ink_(vec2 p, vec2 a, vec2 b, float bow, float w) { return cov(fold_(p, a, b, bow, 0., w, 0.)); }`;
+const SH = 'vec3(.70, .67, .74)', INK = 'vec3(.40, .36, .44)';
+const paint = (shade: string[], ink: string[]) => `{ float sh = 0., ln = 0.; ${shade.map((f) => `sh = max(sh, cov(fold_(${f})));`).join(' ')} ${ink.map((f) => `ln = max(ln, ink_(${f}));`).join(' ')} diffuseColor.rgb *= mix(vec3(1.), ${SH}, sh) * mix(vec3(1.), ${INK}, ln); }`;
+/** Drawn folds, by mesh. They run after the pattern and before the tears. */
+export const FOLDS: Record<string, string> = {
+  skirt: `if (gl_FrontFacing) { float an = atan(vRest.x, vRest.z); vec2 q = vec2(an * .155, vRest.y);
+    if (vToonUv.x < -.5) ${paint(['q, vec2(.080, 1.018), vec2(-.128, .800), .030, 0., .0125, 0.', 'q, vec2(.080, 1.012), vec2(-.098, .612), .026, 0., .0170, .012', 'q, vec2(.078, 1.000), vec2(.020, .660), .012, 0., .0070, 0.', 'q, vec2(-.215, .990), vec2(-.200, .620), -.010, 0., .010, .016'], ['q, vec2(.080, 1.020), vec2(-.045, .930), .016, .0011', 'q, vec2(.080, 1.016), vec2(-.080, .760), .040, .0012', 'q, vec2(.079, 1.010), vec2(-.020, .700), .030, .0012', 'q, vec2(.079, 1.005), vec2(.046, .800), .008, .0010'])}
+    else if (vRest.z > 0.) ${paint(['q, vec2(.096, 1.015), vec2(.130, .700), -.006, 0., .0070, .010', 'q, vec2(.190, .960), vec2(.215, .620), 0., 0., .009, .014'], ['q, vec2(.098, 1.018), vec2(.118, .880), -.004, .0010', 'q, vec2(.108, 1.018), vec2(.150, .930), -.004, .0009'])}
+    else { vec2 b = vec2(atan(vRest.x, -vRest.z) * .155, vRest.y); ${paint(['b, vec2(-.060, .860), vec2(-.120, .628), .008, 0., .012, .018', 'b, vec2(.080, .880), vec2(.045, .628), -.010, 0., .012, .016', 'b, vec2(.015, .800), vec2(-.020, .628), 0., 0., .006, .010'], ['b, vec2(.072, 1.020), vec2(.066, .930), 0., .0011', 'b, vec2(-.072, 1.020), vec2(-.066, .930), 0., .0011', 'b, vec2(0., 1.030), vec2(0., .600), 0., .0008'])} }
+    diffuseColor.rgb *= mix(1., .62, cov(.0005 - abs(vToonUv.y - .972) * .42)); }`,
+  capelet: `if (gl_FrontFacing) { float an = atan(vRest.x, vRest.z), b = abs(an); vec2 q = vec2(b * .17, vRest.y);
+    if (b < 2.) ${paint(['q, vec2(.012, 1.316), vec2(.172, 1.226), -.012, 0., .0085, 0.', 'q, vec2(.012, 1.310), vec2(.112, 1.120), -.022, 0., .0105, 0.', 'q, vec2(.150, 1.300), vec2(.176, 1.010), .006, 0., .0100, .015', 'q, vec2(.232, 1.310), vec2(.246, 1.000), -.004, 0., .0090, .015', 'q, vec2(.305, 1.290), vec2(.312, 1.000), .004, 0., .0080, .014'], ['q, vec2(.012, 1.313), vec2(.130, 1.262), -.012, .0011', 'q, vec2(.012, 1.305), vec2(.082, 1.180), -.018, .0011'])}
+    else { vec2 k = vec2(atan(vRest.x, -vRest.z) * .17, vRest.y); ${paint(['k, vec2(.028, 1.300), vec2(.066, .960), .006, 0., .011, .018', 'k, vec2(-.045, 1.320), vec2(-.098, .960), -.006, 0., .012, .018', 'k, vec2(.112, 1.330), vec2(.160, .980), .004, 0., .010, .017'], [])} }
+    diffuseColor.rgb *= mix(1., .62, cov(.0005 - abs(vToonUv.y - .976) * .32)); }
+    else diffuseColor.rgb *= mix(1., .58, smoothstep(.985, .80, vToonUv.y));`,
+  hat_cloth: `if (vToonUv.y < 1.5) diffuseColor.rgb *= .84 * mix(1., .66, cov(.0005 - abs(vToonUv.y - .952) * .17)) * mix(.68, 1., cov((vToonUv.y - .10 - .05 * sin(vRest.x * 30.)) * .17));
+    else if (vToonUv.y < 3.5) diffuseColor.rgb *= mix(vec3(.50, .46, .52), vec3(.80, .76, .84), cov((vToonUv.y - 2.46 - .30 * sin(atan(vRest.x, vRest.z - .02) + .5)) * .17)) * mix(1., .72, cov(.0005 - abs(vToonUv.y - 2.952) * .17));
+    else diffuseColor.rgb *= .84 * mix(.72, 1., cov((vToonUv.y - 4.115) * .3));`,
+  belt: `{ float e = min(abs(vRest.y - 1.0325), abs(vRest.y - 1.0545)); diffuseColor.rgb *= mix(1., 1.55, cov(.0004 - e) * step(.30, fract(atan(vRest.x, vRest.z) * 42.))); float hx = vRest.x; vec2 hq = vec2(abs(hx - .058), abs(vRest.y - 1.0435)); if (vRest.z > 0. && hx > .034 && hx < .10) { hq.x = abs(fract((hx - .046) / .017 + .5) - .5) * .017; diffuseColor.rgb *= mix(1., .35, cov(.0017 - length(hq))); } }`,
+  boot: `if (vToonUv.y < 9.) { float bx = abs(abs(vToonUv.x - .5) - .25), by = vToonUv.y, bw = .030 + .30 * max(0., by - .070) - .55 * max(0., by - .135), el = min((bw - bx) * .23, by - .074), k = cov(el);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.52, .49, .56) * mix(.82, 1.14, smoothstep(.25, .6, abs(fract(vToonUv.x * 72.) - .5) * 2.)), k); diffuseColor.rgb *= mix(1., .45, cov(.0009 - abs(el))); diffuseColor.rgb *= mix(1., .72, cov(.0010 - abs(by - .162)) * (1. - k)); if (by > .1655) diffuseColor.rgb *= .6; }
+    else diffuseColor.rgb *= mix(1., .55, cov(.0007 - abs(vRest.y + .0098)));`,
+};
+FOLDS.bootL = FOLDS.bootR = FOLDS.boot;

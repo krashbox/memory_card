@@ -145,7 +145,7 @@ export class Animator {
       // The capelet lifts with the upper arm but lags behind it.
       const dir = V().copy(by['forearm' + S].P).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13 + .25 * f); dir.normalize();   // cloth never folds across the chest
       this.capeLift[S] = damp(this.capeLift[S], this.relaxed[S].angleTo(dir), 8, dt);
-      by['cape' + S].q.slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(this.relaxed[S], dir), .80);
+      by['cape' + S].q.slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(this.relaxed[S], dir), .46);
     }
 
     // -------------------------------------------------- hair, hat, tail: secondary motion
