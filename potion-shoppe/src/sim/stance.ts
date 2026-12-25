@@ -19,7 +19,8 @@ export const SLUMP: Posture = { sit: 0, crossed: 0, knees: .04, kneel: 0, crouch
 
 /** How high her hip joints sit in each low position, in her own size. `legs` is the height they have when she stands. */
 export function hipsIn(p: Low, s: Shape, legs: number): number {
-  const pad = .035 * Math.min(4, Math.max(0, s.heft)) + .012 * Math.min(4, s.muscle), floor = .118 + pad;
+  // Measured on the model, so that her seat rests on the boards at any weight.
+  const seat = .077 + .004 * Math.min(4, Math.max(0, s.heft)) + .012 * Math.min(4, s.muscle), pad = .035 * Math.min(4, Math.max(0, s.heft)) + .012 * Math.min(4, s.muscle), floor = p === 'knees' ? seat - .006 : seat;
   return Math.min(legs, p === 'kneel' ? .245 + pad : p === 'crouch' ? Math.max(floor, .40 * legs) : floor);
 }
 /** Too round, too stiff, afloat or on the ceiling: she stays as she is. */

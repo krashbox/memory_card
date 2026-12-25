@@ -96,10 +96,10 @@ export class Animator {
     this.yaw = damp(this.yaw, wantYaw, 5, dt); this.eyePitch = damp(this.eyePitch, wantPitch, 9, dt); this.pitch = damp(this.pitch, Math.max(wantPitch * .8, -.30), 5, dt);      // looking down is mostly done with the eyes, so the hat never covers her face
     const sip = W('sip') * d.tip, shy = W('cheeks');
     const E = (j: Joint, x: number, y: number, z: number) => j.q.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
-    const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06, hipTilt);
+    const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06 + .62 * lo.sit, hipTilt);
     const curlUp = lo.knees * .20 + lo.crouch * .30 + lo.crossed * .07, side = lo.sit * .10;
-    E(by.spine, curlUp + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05, -hipTilt * .6 + Math.sin(t * 4.7) * .02 * wob);
-    E(by.waist, curlUp * .5, this.yaw * .05, -hipTilt * .5 - side * .6); E(by.chest, curlUp * .6 + duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, 0, this.yaw * .03, 0);
+    E(by.spine, curlUp + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05 - .20 * lo.sit, -hipTilt * .6 + Math.sin(t * 4.7) * .02 * wob);
+    E(by.waist, curlUp * .5, this.yaw * .05 - .20 * lo.sit, -hipTilt * .5 - side * .6); E(by.chest, curlUp * .6 + duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06 - .16 * lo.sit, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, 0, this.yaw * .03, 0);
     const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
     E(by.neck, -down * .40 - sip * .14 + shy * .06, this.yaw * .22, 0);
     E(by.head, -curlUp * 1.5 - down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
@@ -217,7 +217,7 @@ export class Animator {
   private leg(p: Low, S: 'L' | 'R', L: number, shape: Shape): { p: THREE.Vector3; pole: THREE.Vector3 } {
     const by = this.tessa.rig.by, s = S === 'L' ? 1 : -1, hip = by['thigh' + S].P, y = .052 * by['shin' + S].girth, F = shape.feet, sole = by.footL.rest.y * F;
     switch (p) {
-      case 'sit': return S === 'L' ? { p: V(hip.x + .36 * L, y, hip.z + .06 * L), pole: V(-.10, .22, 1) } : { p: V(hip.x + .40 * L, y, hip.z + .24 * L), pole: V(-.45, .30, 1) };
+      case 'sit': return S === 'L' ? { p: V(hip.x + .50 * L, y, hip.z - .06 * L), pole: V(.62, .22, .9) } : { p: V(hip.x + .56 * L, y, hip.z + .14 * L), pole: V(.42, .30, 1) };
       case 'crossed': return { p: V(-s * .13 * L, y + (S === 'L' ? .055 : 0), hip.z + (S === 'L' ? .24 : .32) * L), pole: V(s, .30, .55) };
       case 'knees': return { p: V(s * .065 * Math.max(1, F * .8), sole, hip.z + .33 * L), pole: V(s * .04, 1, .35) };
       case 'kneel': { const at = .058 * by['shin' + S].girth, A = by['shin' + S].rest.distanceTo(by['thigh' + S].rest) * L, B = by['foot' + S].rest.distanceTo(by['shin' + S].rest) * L; return { p: V(s * .066, at, hip.z + Math.sqrt(Math.max(.01, A * A - (hip.y - at) ** 2)) - B), pole: V(-s * .03, -.35, 1) }; }
