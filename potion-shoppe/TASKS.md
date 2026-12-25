@@ -34,6 +34,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Pinch, wheel and key zoom
 - Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
 - Plain, nervous dialogue in place of quips, and a face that shows it: two new moods, wandering eyes, uneasy blinking
+- Nine positions to put her in, and sitting down by herself to stay under the beams
 - The sandbox: a dial for every change, random mixes, saved looks, and a way to skip ahead
 - Racks rock when the building is hit and slide aside when she grows into them; the door swings open when the roof goes
 - A village, hills and garden outside

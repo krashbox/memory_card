@@ -5,7 +5,7 @@ import type { Channel } from '../sim/catalog';
 import type { Shape } from '../sim/simulation';
 import { BREWS } from '../sim/brews';
 
-export type PoseName = 'rest' | 'think' | 'inspectHands' | 'cheeks' | 'balance' | 'clasp' | 'holdSkirt' | 'fist' | 'guard' | 'hairLock' | 'hold' | 'sip';
+export type PoseName = 'rest' | 'think' | 'inspectHands' | 'cheeks' | 'balance' | 'clasp' | 'holdSkirt' | 'fist' | 'guard' | 'hairLock' | 'hold' | 'sip' | 'brace';
 export type Mood = 'neutral' | 'curious' | 'nervous' | 'apprehensive' | 'suspicious' | 'pleased' | 'surprised' | 'confused' | 'embarrassed' | 'mortified' | 'concerned' | 'panicked' | 'determined' | 'relieved' | 'drinking';
 export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf' | 'cauldron';
 
@@ -210,6 +210,11 @@ export const OUTFIT_LINES: Record<OutfitId, string> = {
 };
 
 export const LINES = {
+  /** The ceiling is getting close and she sits down to stay under it. */
+  duckDown: ['I’d better sit down... the beams are so close.', 'I’m going to hit my head... I’ll sit down.', 'Maybe if I sit... I don’t want to break anything.'],
+  noUse: ['I can’t get any lower... I’m still growing!', 'I tried... I really tried to stay small.', 'It isn’t enough... I’m too big even sitting down.'],
+  standAgain: ['I think I can stand up again... slowly.', 'There’s room again... my legs are all stiff.'],
+  sitting: ['I’ll just stay down here... it feels safer.', 'My head’s almost touching... don’t move.'],
   noFit: ['I don’t think anything would fit me now...', 'I can’t change like this... I’m the wrong size.'],
   opening: ['All right... just a sip. I’m a bit nervous.'],
   returning: ['Um... shall we try another one?', 'I’m still a little shaky from last time...'],

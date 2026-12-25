@@ -9,12 +9,15 @@ import { OUTFITS, type OutfitId } from '../sim/outfits';
 import { LOOKS } from '../character/looks';
 import { BREWS, FINISHES, isBrew, type Finish } from '../sim/brews';
 import { DIALS, fromDial, toDial, type Dial } from '../sim/sandbox';
+import { STANCES, isLow, type Stance } from '../sim/stance';
 import { BREW_SLOT, PER_SHELF, type Recipe, type SaveFile } from '../sim/save';
 import { BOTTLE_DESIGNS } from '../world/bottles';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
   select(slot: number): void; drink(): void; brew(a: string, b: string, finish: Finish): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  /** Asks for a position; returns why not, if she cannot. */
+  pose(p: Stance): string | null;
   /** Sandbox: current value of everything, set one thing, finish a change, and the buttons. */
   dials: { read(c: Dial['channel']): number; set(d: Dial, value: number): void; done(): void; surprise(): void; reset(): void; keep(): string; load(i: number): void; drop(i: number): void }; opened(): void;
   /** Called with every line she says. */
@@ -61,6 +64,8 @@ export class Interface {
       act.newJournal(); this.wipeArmed = false; $<HTMLDialogElement>('menu').close();
     };
     $('skip').onclick = () => { if ($('skip').dataset.armed) { save.openAll(); act.opened(); $('menuNote').textContent = 'Every shelf, every dose and the sandbox are open. The potions still keep their names to themselves.'; $('skip').hidden = true; this.refresh(); } else { $('skip').dataset.armed = '1'; $('skip').textContent = 'Open everything now?'; $('menuNote').textContent = 'This puts every bottle on the shelves and unlocks the sandbox, without waiting for discoveries. Press again to confirm.'; } };
+    $('poses').append(...STANCES.map((p) => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.pose = p.id; b.onclick = () => { const why = act.pose(p.id); if (why) this.notice(why); else if (matchMedia('(max-width: 620px), (max-height: 480px)').matches) this.togglePoses(false); }; return b; }));
+    $('openPoses').onclick = () => this.togglePoses(); document.addEventListener('pointerdown', (e) => { if (!(e.target as Element).closest?.('#poses, #openPoses')) this.togglePoses(false); });
     $('openSandbox').onclick = () => this.toggleSandbox(); $('closeSandbox').onclick = () => { this.toggleSandbox(false); $('openSandbox').focus(); };
     $('surprise').onclick = () => { act.dials.surprise(); this.renderDials(); }; $('undial').onclick = () => { act.dials.reset(); this.renderDials(); }; $('keepLook').onclick = () => { this.notice(act.dials.keep(), 1800); this.tab = DIALS.length; this.renderDials(); };
     addEventListener('keydown', (e) => this.key(e));
@@ -78,6 +83,10 @@ export class Interface {
     $('pager').hidden = shelves.length < 2; $('shelfNo').textContent = this.shelfName; $<HTMLButtonElement>('prevShelf').disabled = this.page === shelves[0]; $<HTMLButtonElement>('nextShelf').disabled = this.page === shelves[shelves.length - 1];
   }
   turnShelf(by: number) { const all = this.save.shelves, p = all[all.indexOf(this.page) + by]; if (p === undefined) return; const here = this.save.filled.filter((s) => Math.floor(s / PER_SHELF) === p); this.act.select(Math.min(here[here.length - 1], p * PER_SHELF + this.slot % PER_SHELF)); }
+
+  togglePoses(on = !!$('poses').hidden) { if ($('poses').contains(document.activeElement) && !on) $('openPoses').focus(); $('poses').hidden = !on; $('openPoses').setAttribute('aria-expanded', String(on)); }
+  private posed = ''; /** Marks the position she is in. */
+  pose(p: Stance, ducking: boolean) { const now = ducking ? 'sit' : p; if (now === this.posed) return; this.posed = now; for (const b of $('poses').children as unknown as HTMLElement[]) b.setAttribute('aria-pressed', String(b.dataset.pose === now)); document.getElementById('stage')!.setAttribute('aria-label', `Tessa Belladonna ${isLow(now as Stance) ? 'sitting low' : 'standing'} in her potion shop`); }
 
   // ------------------------------------------------------------ the sandbox
   private tab = 0;
@@ -130,6 +139,8 @@ export class Interface {
     else if (k === 'd') this.act.drink();
     else if (k === 'j') $('openJournal').click();
     else if (k === 'b') this.openBrewing();
+    else if (k === 'p') this.togglePoses();
+    else if (k === 'escape') this.togglePoses(false);
     else if (k === 'x' && this.save.sandbox) this.toggleSandbox();
     else if (k === 'm') { const box = $<HTMLInputElement>('optSound'); box.click(); this.notice(box.checked ? 'Sound on' : 'Sound off', 1400); }
     else if (k === '[') this.setDose(this.dose - 1);

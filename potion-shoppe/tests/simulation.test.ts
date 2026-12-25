@@ -246,3 +246,20 @@ describe('the sandbox', () => {
     const g = new SaveFile(memory(), 3); for (const p of CATALOG.slice(0, 50)) { g.discover(p.id, 1); g.unlock(); } expect(g.sandbox).toBe(true);
   });
 });
+
+describe('positions', () => {
+  const run = (s: Simulation, seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 1 / 30) { s.advance(1 / 30); each?.(); } };
+  it('sits down by herself to stay under the beams, and stands again once she fits', () => {
+    const s = new Simulation(2), seen: string[] = []; const look = () => { for (const e of s.drainEvents()) if (e.type === 'posture') seen.push(e.change); };
+    s.drink('01', 1); run(s, 14, look); expect(s.ducking).toBe(true); expect(s.posture.sit).toBe(1); expect(s.damage.beam).toBe(false); expect(s.crownHeight()).toBeLessThan(s.height() * .7); expect(seen).toEqual(['sat']);
+    s.neutralize(); run(s, 4, look); expect(seen).toEqual(['sat', 'rose']); expect(s.crownHeight()).toBeCloseTo(s.height(), 5); baseline(s);
+  });
+  it('outgrows the room sitting down if the potion takes her that far, then stands up through the roof', () => {
+    const s = new Simulation(2), seen: string[] = []; let seatedWhenItBroke = 0; const look = () => { for (const e of s.drainEvents()) { if (e.type === 'posture') seen.push(e.change); if (e.type === 'damage') { if (e.part === 'beam') seatedWhenItBroke = s.posture.sit; seen.push(e.part); } } };
+    s.drink('01', 1); run(s, 14, look); s.drink('01', 1); run(s, 16, look); expect(seatedWhenItBroke).toBe(1); expect(seen).toEqual(['sat', 'beam', 'failed', 'ceiling', 'roof']); expect(s.ducking).toBe(false); expect(s.crownHeight()).toBeCloseTo(s.height(), 5);
+  });
+  it('does what the player asks, and says why when she cannot', () => {
+    const s = new Simulation(2); for (const p of ['sit', 'crossed', 'knees', 'kneel', 'crouch'] as const) { expect(s.pose(p)).toBeNull(); s.advance(2); expect(s.posture[p]).toBe(1); expect(Object.values(s.posture).reduce((a, b) => a + b)).toBe(1); expect(s.height()).toBeCloseTo(1.6256, 4); expect(s.crownHeight()).toBeLessThan(1.35); } s.pose('stand'); s.advance(2); expect(s.crownHeight()).toBeCloseTo(1.6256, 4);
+    s.drink('01', 1); run(s, 14); expect(s.ducking).toBe(true); s.pose('stand'); run(s, 3); expect(s.ducking).toBe(false); expect(s.crownHeight()).toBeCloseTo(s.height(), 5); s.neutralize(); s.advance(3); s.become({ inflate: 2 }); s.advance(4); expect(s.pose('sit')).toMatch(/round/);
+  });
+});

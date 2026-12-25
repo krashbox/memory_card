@@ -226,7 +226,7 @@ def f_bra(v, w):
     neck = np.maximum(scoop - y + .9 * np.clip(x - .03, 0, .05), (x - .070) * 1.2)
     arm = np.minimum(.42 - arm_w(w), np.interp(y, [1.12, 1.24, 1.30, 1.36], [.3, .16, .128, .122]) - x)
     return np.minimum(np.minimum(low, neck), arm * .5)
-def f_shorts(v, w, top=.998, hem=.738):
+def f_shorts(v, w, top=.998, hem=.708):
     return np.minimum(np.minimum(top - v[:, 1], v[:, 1] - hem), .4 - arm_w(w))
 
 def even(m, f, it=14):
@@ -244,14 +244,14 @@ front = smooth(.0, .05, bra.v[:, 2]) * (1 - smooth(.06, .095, np.abs(bra.v[:, 0]
 bra.relax(22, .5, front); bra.normals(); bra = offset(bra, .0045); low_ = bra.v[:, 1] < 1.123; bra.v[low_, 1] = 1.117; bra.normals()
 out['bra'] = (bra, 'indigo')
 
-sh_ = body.copy(); sh_ = sh_.clip(np.minimum(np.minimum(1.03 - sh_.v[:, 1], sh_.v[:, 1] - .70), .4 - arm_w(sh_.w))); sh_ = halve(sh_); sh_ = sh_.clip(f_shorts(sh_.v, sh_.w)); sh_.normals()
+sh_ = body.copy(); sh_ = sh_.clip(np.minimum(np.minimum(1.03 - sh_.v[:, 1], sh_.v[:, 1] - .67), .4 - arm_w(sh_.w))); sh_ = halve(sh_); sh_ = sh_.clip(f_shorts(sh_.v, sh_.w)); sh_.normals()
 # Close-fitting, with a slightly raised band at the waist and each hem.
-sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.750, .754, sh_.v[:, 1]))).normals()
+sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.720, .724, sh_.v[:, 1]))).normals()
 out['shorts'] = (sh_, 'indigo')
 # A fuller version that only sets how much room the skirt and belt leave around the hips.
-bl = body.copy(); bl = bl.clip(f_shorts(bl.v, bl.w, 1.030, .690)); bl.normals()
+bl = body.copy(); bl = bl.clip(f_shorts(bl.v, bl.w, 1.030, .660)); bl.normals()
 yy = bl.v[:, 1]; ang = np.arctan2(bl.v[:, 0], bl.v[:, 2])
-puff = smooth(1.030, .93, yy) * smooth(.690, .735, yy)
+puff = smooth(1.030, .93, yy) * smooth(.660, .705, yy)
 side = .35 + .65 * smooth(.02, .11, np.abs(bl.v[:, 0]))
 bl.relax(6, .5, puff)
 bl.normals(); bl = offset(bl, .006 + puff * side * (.014 + .003 * np.sin(ang * 22))).normals()

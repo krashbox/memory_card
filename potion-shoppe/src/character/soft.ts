@@ -48,7 +48,7 @@ class Strand {
   }
 }
 
-const COLS = 24, ROWS = 8;
+const COLS = 24, ROWS = 8, LAP = [7, 16], OUT = V(0, .7, .7), v0 = V();
 /** GLSL shared by the cloth, its outline and its shadow. */
 export const DROP_LIB = `
   attribute vec3 aDrop; uniform sampler2D uDrop; uniform vec3 uDropK;
@@ -70,6 +70,7 @@ const DRAPES: Record<string, { pinned: number; stiff: [number, number]; limp: nu
 class Drape {
   readonly uniforms: Record<string, THREE.IUniform>;
   private nodes: number[] = []; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private T: THREE.Vector3[] = [];
+  /** Seated: the front of the skirt lies across her lap instead of sinking between her legs. */ lap = 0; private skin: THREE.Vector3[] = [];
   private data = new Uint16Array(COLS * ROWS * 4); private map: THREE.DataTexture;
   constructor(readonly name: string, private mesh: THREE.SkinnedMesh, lining?: THREE.SkinnedMesh) {
     const g = mesh.geometry, pos = g.attributes.position, uv = g.attributes.uv, turn = (x: number, z: number) => Math.atan2(x, z) / (2 * Math.PI) + .5, out = new Float32Array(pos.count * 3);
@@ -90,6 +91,8 @@ class Drape {
   update(dt: number, c: Carry, balls: Ball[], floor: number, ease: number, calm: boolean) {
     const k = DRAPES[this.name], on = this.mesh.visible && ease > .01; this.uniforms.uDropK.value.x = on ? ease * c.size : 0; if (!on) { this.p.length = 0; return; }
     const T = this.nodes.map((i, n) => this.mesh.getVertexPosition(i, this.T[n] ??= V()).sub(c.at).applyQuaternion(c.qi).divideScalar(c.size)), fresh = c.jumped || !this.p.length;
+    T.forEach((t, i) => (this.skin[i] ??= V()).copy(t));
+    if (this.lap > .01 && !k.open) for (let r = k.pinned; r < ROWS; r++) { const a = this.skin[r * COLS + LAP[0]], b = this.skin[r * COLS + LAP[1]]; for (let q = LAP[0] + 1; q < LAP[1]; q++) { const f = (q - LAP[0]) / (LAP[1] - LAP[0]), t = T[r * COLS + q]; v0.lerpVectors(a, b, f).addScaledVector(OUT, .10 * a.distanceTo(b) * Math.sin(f * Math.PI)); if (this.name === 'skirt_long') { t.lerp(v0, this.lap); continue; } v0.sub(t); const sunk = v0.dot(OUT); if (sunk > 0) t.addScaledVector(OUT, sunk * this.lap); } }
     if (fresh) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else this.p.forEach((p, i) => { c.over_(p); c.over_(this.o[i]); });
     const { p, o } = this, id = (r: number, q: number) => r * COLS + (q + COLS) % COLS, links: [number, number, number][] = [];
     for (let r = k.pinned; r < ROWS; r++) for (let q = 0; q < COLS; q++) { links.push([id(r - 1, q), id(r, q), 0]); if (!k.open || q < COLS - 1) links.push([id(r, q), id(r, q + 1), 0]); } for (const l of links) l[2] = T[l[0]].distanceTo(T[l[1]]);
@@ -106,7 +109,7 @@ class Drape {
         const f = (Math.floor(i / COLS) - k.pinned + 1) / (ROWS - k.pinned), most = f * lerp(k.stray, k.strayOver, c.over); v.copy(p[i]).sub(T[i]); if (v.length() > most) p[i].copy(T[i]).add(v.setLength(most)); if (p[i].y < floor) p[i].y = Math.min(floor, T[i].y);
       }
     }
-    const H = THREE.DataUtils.toHalfFloat; for (let i = 0; i < p.length; i++) { v.copy(p[i]).sub(T[i]).applyQuaternion(c.q); this.data[i * 4] = H(v.x); this.data[i * 4 + 1] = H(v.y); this.data[i * 4 + 2] = H(v.z); } this.map.needsUpdate = true;
+    const H = THREE.DataUtils.toHalfFloat; for (let i = 0; i < p.length; i++) { v.copy(p[i]).sub(this.skin[i]).applyQuaternion(c.q); this.data[i * 4] = H(v.x); this.data[i * 4 + 1] = H(v.y); this.data[i * 4 + 2] = H(v.z); } this.map.needsUpdate = true;
   }
 }
 
@@ -149,7 +152,7 @@ export class Soft {
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
   /** After the bones are written: capelet and skirts. */
-  cloth(dt: number, ease: number, calm: boolean) { const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
+  cloth(dt: number, ease: number, calm: boolean, lap = 0) { for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
   /** The same balls in the world, for debris to bump into. */
   world(): Ball[] { const c = this.carry; return this.balls.map((b) => ({ c: b.c.clone().multiplyScalar(c.size).applyQuaternion(c.q).add(c.at), r: b.r * c.size })); }
 }

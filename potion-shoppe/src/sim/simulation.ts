@@ -1,4 +1,5 @@
 import type { Envelope } from './brews';
+import { LOW, SETTLE, SLUMP, canSit, hipsIn, isLow, upright, type Low, type Stance } from './stance';
 import { isTimes, restOf, type Tuning } from './sandbox';
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
@@ -66,6 +67,8 @@ export type SimEvent =
   | { type: 'capped'; channel: Channel }
   | { type: 'damage'; part: 'beam' | 'ceiling' | 'roof' }
   | { type: 'neutralized'; hadEffects: boolean }
+  /** She sat down to stay clear of the beams, found it was no use, or could stand again. */
+  | { type: 'posture'; change: 'sat' | 'failed' | 'rose' }
   /** A modifier had nothing to act on. */
   | { type: 'noTarget'; potion: string; reason: string }
   | { type: 'combo'; id: ComboId }
@@ -128,6 +131,28 @@ export class Simulation {
   /** What the player is doing: radians walked around her so far (signed), and whether they are behind her. Eased in `step`. */
   private player = { turned: 0, unseen: 0, sips: 0, watched: 1 }; private aim = { turned: 0, behind: false, sips: 0 };
   observe(turned: number, behind: boolean) { this.aim.turned = turned; this.aim.behind = behind; }
+
+  // ------------------------------------------------------------ position
+  /** What the player asked for. */ stance: Stance = 'stand';
+  /** She sat down by herself, to keep her head below the beams. */ ducking = false;
+  /** 0..1 for each low position, moving at a steady rate. */ readonly posture = upright();
+  /** The player told her to stand, or sitting did not help. She will not try again until she fits. */ private stubborn = false; private wasTall = -1; private riseAt = Infinity;
+  /** Asks for a position. Returns why she cannot take it, if she cannot. */
+  pose(p: Stance): string | null { const why = isLow(p) ? canSit(this.shape()) : null; if (why) return why; this.stance = p; if (this.ducking || p === 'stand') this.stubborn = true; this.ducking = false; this.riseAt = Infinity; return null; }
+  /** How far her head is below its standing height, in her own size. */
+  sunk(s = this.shape()): number { const least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * s.feet * least; let d = 0; for (const p of LOW) if (this.posture[p] > 0) d += ease(this.posture[p]) * (legs - hipsIn(p, s, legs) + SLUMP[p]); return Math.max(0, d); }
+  private settle(h: number, s: Shape) {
+    const tall = this.height(s); if (this.wasTall < 0) this.wasTall = tall; const whole = this.damage, k = s.room, over = (!whole.beam ? LANDMARKS.beam : LANDMARKS.ceiling) * k, soon = tall + Math.max(0, (tall - this.wasTall) / h) * SETTLE * 1.1; this.wasTall = tall;
+    const able = !canSit(s), least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * s.feet * least, seated = tall - s.scale * (legs - hipsIn('sit', s, legs));
+    if (tall < over * .86) { this.stubborn = false; }
+    if (!this.ducking && !this.stubborn && !isLow(this.stance) && able && !whole.beam && soon > over * .93 && seated < over * .97) { this.ducking = true; this.riseAt = Infinity; this.events.push({ type: 'posture', change: 'sat' }); }
+    if (this.ducking) {
+      // Once something has cracked over her head there is nothing left to be careful of.
+      if (whole.beam || !able) { if (this.riseAt === Infinity) { this.riseAt = this.time + (able ? 1.5 : 0); if (able) this.events.push({ type: 'posture', change: 'failed' }); } if (this.time >= this.riseAt) { this.ducking = false; this.stubborn = true; } }
+      else if (soon < over * .88) { this.ducking = false; this.events.push({ type: 'posture', change: 'rose' }); }
+    }
+    const want: Low | null = !able ? null : this.ducking ? 'sit' : isLow(this.stance) ? this.stance : null; for (const p of LOW) this.posture[p] = Math.min(1, Math.max(0, this.posture[p] + (p === want ? 1 : -1) * h / SETTLE));
+  }
 
   // ------------------------------------------------------------ sandbox
   /** What the dials add on top of the potions: doublings for sizes, plain amounts otherwise. `dial` follows `goal` smoothly. */
@@ -227,7 +252,7 @@ export class Simulation {
     }
     const s = this.shape();
     for (const c of s.capped) if (!this.capped.has(c)) { this.capped.add(c); this.events.push({ type: 'capped', channel: c }); }
-    this.strain(s); this.contact(s); this.combine(s);
+    this.settle(h, s); this.strain(s); this.contact(s); this.combine(s);
   }
 
   private swallow(potion: string, dose: number) {
@@ -389,7 +414,7 @@ export class Simulation {
     const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;
     return Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6)) + fly * Math.max(.5, Math.min(s.scale, 2));
   }
-  crownHeight(s = this.shape()): number { return this.height(s) + this.lift(s); }
+  crownHeight(s = this.shape()): number { return this.height(s) - (s.gravity > .4 ? 0 : this.sunk(s) * s.scale) + this.lift(s); }
 
   /** With gravity reversed: height of the ceiling she stands on, soles up. */
   footing(s = this.shape()): number { return Math.max(LANDMARKS.ceiling * s.room, this.height(s) + .34 * s.scale * s.head); }
