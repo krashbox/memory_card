@@ -153,9 +153,10 @@ export class Carpenter {
     for (let i = 0; i < uv.count; i++) { const U = Math.abs(n.getX(i)) > .5 ? d : w, V = Math.abs(n.getY(i)) > .5 ? d : h, u = uv.getX(i), v = uv.getY(i); e.set([u * U, (1 - u) * U, v * V, (1 - v) * V], i * 4); }
     return this.add(g, colour, new THREE.Matrix4().makeTranslation(x, y, z), grain ?? (h >= w && h >= d ? 'y' : w >= d ? 'x' : 'z'), new THREE.BoxGeometry(w, h, d), e);
   }
-  build(mat: THREE.Material, ink: LineMaterial, around: Block[] = []) {
-    const g = new THREE.Group(), merged = mergeGeometries(this.geos), p = merged.attributes.position, nn = merged.attributes.normal, lit = new Float32Array(p.count * 2), v = new THREE.Vector3(), n = new THREE.Vector3(), all = [...this.blocks, ...around], seen = new Map<string, number>();
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); n.fromBufferAttribute(nn, i); const key = this.fine ? `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)},${n.x.toFixed(1)},${n.y.toFixed(1)},${n.z.toFixed(1)}` : `${n.x.toFixed(1)},${n.y.toFixed(1)},${n.z.toFixed(1)}`; let l = seen.get(key); if (l === undefined) seen.set(key, l = lightAt(v, n, this.fine ? all : [])); lit[i * 2] = lit[i * 2 + 1] = l; }
+  /** `shaded` works out the light at every corner even though the boards were left whole; the boards then do not shade each other. */
+  build(mat: THREE.Material, ink: LineMaterial, around: Block[] = [], shaded = this.fine) {
+    const g = new THREE.Group(), merged = mergeGeometries(this.geos), p = merged.attributes.position, nn = merged.attributes.normal, lit = new Float32Array(p.count * 2), v = new THREE.Vector3(), n = new THREE.Vector3(), all = this.fine ? [...this.blocks, ...around] : around, seen = new Map<string, number>();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); n.fromBufferAttribute(nn, i); const key = shaded ? `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)},${n.x.toFixed(1)},${n.y.toFixed(1)},${n.z.toFixed(1)}` : `${n.x.toFixed(1)},${n.y.toFixed(1)},${n.z.toFixed(1)}`; let l = seen.get(key); if (l === undefined) seen.set(key, l = lightAt(v, n, shaded ? all : [])); lit[i * 2] = lit[i * 2 + 1] = l; }
     merged.setAttribute('lit', new THREE.BufferAttribute(lit, 2)); g.add(new THREE.Mesh(merged, mat));
     if (this.lines.length) g.add(new LineSegments2(new LineSegmentsGeometry().setPositions(this.lines), ink));
     return g;

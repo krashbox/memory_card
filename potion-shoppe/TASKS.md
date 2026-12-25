@@ -59,7 +59,11 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 ## Next
 
-**Known rough spots.** A small notch in the crop top under each arm on the balloon and on very strong arms; muscle, balloon and hands still cut into each other at the largest doses.
+**Third pass.** Furniture along the shop front, seen from behind her (`src/world/bench.ts`): workbench, shelf, herbs, bookcase, barrel, crate, broom, plants. Fairy wings lie level under the ceiling, curve forward once wider than the room, beat slower as they grow, and stay whole on screen in the usual view. Clean crop top and shorts edges on the balloon and strong arms. The skirt covers one oversized leg. Shelf contents vanish with the shelf when the camera swings behind it.
+
+**Tried and dropped.** Skipping the countryside while it is out of sight: it is only 3 to 4% of the triangles.
+
+**Known rough spots.** Muscle, balloon and hands still cut into each other at the largest doses; the widest wings run off the sides of the screen around doses 9 to 12.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 

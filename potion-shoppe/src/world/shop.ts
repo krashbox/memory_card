@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Ball } from '../character/soft';
 import { Rubble, type Part } from './rubble';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { bench } from './bench';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import type { Body } from 'cannon-es';
@@ -30,9 +31,11 @@ class Section {
     const own = new Map<THREE.Material, THREE.Material>();
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.material || Array.isArray(m.material)) return; let c = own.get(m.material); if (!c) { c = m.material.clone(); c.onBeforeCompile = m.material.onBeforeCompile; c.customProgramCacheKey = m.material.customProgramCacheKey; own.set(m.material, c); this.mats.push({ m: c, opacity: c.opacity, clear: c.transparent }); if ((c as LineMaterial).isLineMaterial) inks.push(c as LineMaterial); } m.material = c; });
   }
-  get shown() { return this.k > .5; }
+  private wanted = 1;
+  /** False from the moment it starts to melt, so that nothing standing on it is left hanging in the air. */
+  get shown() { return this.wanted > 0 && this.k > .5; }
   update(dt: number, view: View, calm: boolean) {
-    const want = this.hidden(view) ? 0 : 1, was = this.k; this.k = calm || dt === 0 ? want : THREE.MathUtils.clamp(this.k + Math.sign(want - this.k) * dt * 4.5, 0, 1); if (this.k === was) return;
+    const want = this.wanted = this.hidden(view) ? 0 : 1, was = this.k; this.k = calm || dt === 0 ? want : THREE.MathUtils.clamp(this.k + Math.sign(want - this.k) * dt * 4.5, 0, 1); if (this.k === was) return;
     this.group.visible = this.k > 0;
     for (const s of this.mats) { s.m.opacity = s.opacity * this.k; const t = s.clear || this.k < 1; if (s.m.transparent !== t) { s.m.transparent = t; s.m.needsUpdate = true; } }
   }
@@ -125,16 +128,16 @@ export class Shop {
   private walls() {
     const H = LANDMARKS.ceiling, depth = FRONT_Z - WALL_Z, glass = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', uniforms: { opacity: { value: 1 } },
       fragmentShader: 'varying vec2 vUv; uniform float opacity; void main(){ float d = vUv.x + vUv.y * .8, g = smoothstep(.52, .60, d) * (1. - smoothstep(.78, .84, d)) + smoothstep(.90, .93, d) * (1. - smoothstep(.98, 1.01, d)); gl_FragColor = vec4(1., .98, .90, (.05 + .13 * g + .10 * (1. - vUv.y)) * opacity); }' });
-    const wall = (w: number, tint: string, windows: { x: number; w: number }[], to: THREE.Group, at: THREE.Vector3, turn: number) => {
+    const wall = (w: number, tint: string, windows: { x: number; w: number }[], to: THREE.Group, at: THREE.Vector3, turn: number, stuff: Block[] = []) => {
       const g = new THREE.Group(), c = new Carpenter(true), place = new THREE.Matrix4().makeRotationY(turn).setPosition(at);
       // The plaster is laid in strips around the window openings, so that what you see through them is really outside.
-      const xs = [-w / 2, ...windows.flatMap((q) => [q.x - q.w / 2, q.x + q.w / 2]), w / 2], skin = makePlaster(tint), strip = (x0: number, x1: number, y0: number, y1: number) => { const p = new THREE.PlaneGeometry(x1 - x0, y1 - y0, Math.ceil((x1 - x0) / .14), Math.ceil((y1 - y0) / .14)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), near = [this.beamBlock, ...this.shell.slice(0, 2)]; g.add(new THREE.Mesh(shadePlane(p, near, near, place), skin)); };
+      const xs = [-w / 2, ...windows.flatMap((q) => [q.x - q.w / 2, q.x + q.w / 2]), w / 2], skin = makePlaster(tint), strip = (x0: number, x1: number, y0: number, y1: number) => { const p = new THREE.PlaneGeometry(x1 - x0, y1 - y0, Math.ceil((x1 - x0) / .14), Math.ceil((y1 - y0) / .14)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), near = [this.beamBlock, ...this.shell.slice(0, 2), ...stuff]; g.add(new THREE.Mesh(shadePlane(p, near, near, place), skin)); };
       xs.slice(1).forEach((x1, i) => { if (i % 2) { strip(xs[i], x1, 0, 1); strip(xs[i], x1, 2.55, H); } else strip(xs[i], x1, 0, H); });
-      c.board(0, .075, .02, w, .15, .04, TONE.trim).board(0, LANDMARKS.beam + .16, .10, w, .32, .20, TONE.beam);
+      c.board(0, .075, .023, w, .15, .04, TONE.trim).board(0, LANDMARKS.beam + .16, .103, w, .32, .20, TONE.beam);
       for (const q of windows) {
         const y0 = 1.0, y1 = 2.55, h = y1 - y0, f = .10; const pane = new THREE.Mesh(new THREE.PlaneGeometry(q.w, h).translate(q.x, (y0 + y1) / 2, -.03), glass); g.add(pane);
-        for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 + f / 2), (y0 + y1) / 2, .04, f, h + f * 2, .08, TONE.frame, 'y');
-        c.board(q.x, y1 + f / 2, .04, q.w, f, .08, TONE.frame).board(q.x, y0 - f / 2 + .012, .07, q.w + .34, f * .94, .16, TONE.rail);
+        for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 + f / 2), (y0 + y1) / 2, .043, f, h + f * 2, .08, TONE.frame, 'y');
+        c.board(q.x, y1 + f / 2, .043, q.w, f, .08, TONE.frame).board(q.x, y0 - f / 2 + .012, .083, q.w + .34, f * .94, .16, TONE.rail);
         for (const s of [-1, 1]) c.board(q.x + s * (q.w / 2 - .01), (y0 + y1) / 2, -.07, .02, h, .14, '#64361f', 'y'); c.board(q.x, y0 + .01, -.07, q.w, .02, .14, '#8a4d30'); for (let i = 1; i < 3; i++) c.board(q.x - q.w / 2 + q.w * i / 3, (y0 + y1) / 2, .028, .028, h, .03, TONE.frame, 'y'); for (let i = 1; i < 4; i++) c.board(q.x, y0 + h * i / 4, .026, q.w, .028, .026, TONE.frame, 'x');
       }
       g.add(c.build(this.wood, this.ink)); g.position.copy(at); g.rotation.y = turn; to.add(g); return g;
@@ -142,7 +145,8 @@ export class Shop {
     const zc = (FRONT_Z + WALL_Z) / 2;
     wall(depth, '#f7ead9', [], this.sides[0].group, new THREE.Vector3(-HALF_W, 0, zc), Math.PI / 2);
     wall(depth, '#e9d3bd', [{ x: -.1, w: 1.9 }], this.sides[1].group, new THREE.Vector3(HALF_W, 0, zc), -Math.PI / 2);
-    wall(HALF_W * 2, '#efdac4', [{ x: -2.75, w: 1.7 }, { x: 2.75, w: 1.7 }], this.front.group, new THREE.Vector3(0, 0, FRONT_Z), Math.PI);
+    const kit = bench(this.wood, this.ink, 2.75, HALF_W, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
+    wall(HALF_W * 2, '#efdac4', [{ x: -2.75, w: 1.7 }, { x: 2.75, w: 1.7 }], this.front.group, new THREE.Vector3(0, 0, FRONT_Z), Math.PI, kit.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(-b.x, a.y, FRONT_Z - b.z), b: new THREE.Vector3(-a.x, b.y, FRONT_Z - a.z) }))).add(kit.group);
     // One framed print on the long blank wall.
     const art = new THREE.Group(), f = new Carpenter(); f.board(0, .48, 0, 1.5, .07, .05, TONE.rail).board(0, -.48, 0, 1.5, .07, .05, TONE.rail).board(-.72, 0, 0, .07, .9, .05, TONE.rail).board(.72, 0, 0, .07, .9, .05, TONE.rail); art.add(f.build(this.wood, this.ink), new THREE.Mesh(new THREE.PlaneGeometry(1.4, .92), new THREE.MeshBasicMaterial({ map: moonChart() })));
     art.position.set(-HALF_W + .04, 1.85, zc + .5); art.rotation.y = Math.PI / 2; this.sides[0].group.add(art);
