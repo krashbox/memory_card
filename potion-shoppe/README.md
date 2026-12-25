@@ -42,7 +42,7 @@ Sound effects are made in code and start after the first tap or key press; `M` o
 
 Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `X` opens the sandbox, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
 
-The journal, bottle assignments and settings are kept in the browser's local storage. Active effects and damage are deliberately not saved; reloading finds Tessa at her normal size with her clothes and shop whole.
+The journal, bottle assignments and settings are kept in the browser's local storage. The scene is kept there too: after a reload Tessa has the same shape, position and torn clothes, potions still at work carry on, and a broken roof is still broken. A scene that cannot be read is ignored. The menu's scene reset clears it and keeps the journal.
 
 ## How it fits together
 

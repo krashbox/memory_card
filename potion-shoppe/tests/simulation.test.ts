@@ -247,6 +247,20 @@ describe('the sandbox', () => {
   });
 });
 
+describe('leaving and coming back', () => {
+  it('goes on exactly where it stopped, for every potion and brew', () => {
+    for (const id of [...CATALOG.map((p) => p.id), 'nothing']) {
+      const a = new Simulation(5); a.drink('01', 1); a.advance(6); if (id !== 'nothing') a.drink(id, 1); a.advance(4.3);
+      const b = new Simulation(99); expect(b.resume(JSON.stringify(a.snapshot())), id).toBe(true);
+      expect(b.shape(), id).toEqual(a.shape()); expect(b.damage).toEqual(a.damage); expect(b.garments).toEqual(a.garments); expect(b.sunk()).toBeCloseTo(a.sunk(), 9); expect(b.touched).toBe(a.touched); if (id === 'nothing' || id === '02') expect(b.touched).toBe(true);
+    }
+  });
+  it('refuses anything broken or unfamiliar and changes nothing', () => {
+    const good = new Simulation(5); good.drink('01', 1); good.advance(8); const text = JSON.stringify(good.snapshot()), s = new Simulation(1); s.drink('02', 1); s.advance(6); const was = JSON.stringify(s.snapshot());
+    for (const bad of [null, '', '{', '{}', 'null', '[]', text.replace('"v":1', '"v":7'), text.replace('"potion":"01"', '"potion":"zz"'), text.replace(/"time":[\d.]+/, '"time":null'), text.replace('"outfit":"witch"', '"outfit":"none"'), text.replace(/"closet":/, '"cupboard":')]) { expect(s.resume(bad), String(bad).slice(0, 30)).toBe(false); expect(JSON.stringify(s.snapshot())).toBe(was); }
+  });
+});
+
 describe('positions', () => {
   const run = (s: Simulation, seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 1 / 30) { s.advance(1 / 30); each?.(); } };
   it('sits down by herself to stay under the beams, and stands again once she fits', () => {

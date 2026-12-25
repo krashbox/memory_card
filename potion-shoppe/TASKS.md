@@ -34,6 +34,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Pinch, wheel and key zoom
 - Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
 - Plain, nervous dialogue in place of quips, and a face that shows it: two new moods, wandering eyes, uneasy blinking
+- The scene survives closing the page: shape, potions at work, clothes, position and room damage
 - Nine positions to put her in, and sitting down by herself to stay under the beams
 - The sandbox: a dial for every change, random mixes, saved looks, and a way to skip ahead
 - Racks rock when the building is hit and slide aside when she grows into them; the door swings open when the roof goes
@@ -43,7 +44,6 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 ## Active
 
-- [ ] Clothing damage is not saved across a reload
 
 ## Next
 
@@ -67,7 +67,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 | Slow Burn | 15 s times the dose, spent on the next potion |
 | Size limits | Overall 1/10,000 to 1,000,000x; hands, feet and head to 100x; arms and legs to 200x; muscle and balloon to 30 full bottles' worth. The hourglass stops at a natural full figure. Doses past a limit still count and a notice says so |
 | Brewing | Open from the start. The order of the bottles does not matter, each method gives a different brew, and a brew never changes anything that either bottle changes |
-| Active effects after a reload | Not restored; Tessa starts at baseline |
+| Active effects after a reload | Restored exactly, with clothes, room damage and position. The brief asks only for discoveries and bottle assignments |
 
 ## Known differences from the reference art
 

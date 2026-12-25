@@ -217,6 +217,8 @@ export const LINES = {
   sitting: ['I’ll just stay down here... it feels safer.', 'My head’s almost touching... don’t move.'],
   noFit: ['I don’t think anything would fit me now...', 'I can’t change like this... I’m the wrong size.'],
   opening: ['All right... just a sip. I’m a bit nervous.'],
+  stillChanged: ['You’re back... it hasn’t worn off.', 'Oh! I’ve been like this the whole time...', 'It’s still not gone back to normal...'],
+  stillBroken: ['The room’s still a mess... sorry.', 'I didn’t dare touch anything while you were away...'],
   returning: ['Um... shall we try another one?', 'I’m still a little shaky from last time...'],
   selectUnknown: ['I don’t know what this one does...', 'It smells a bit strange...', 'I’m not sure about this one...', 'Um... this one?'],
   selectKnown: ['I remember this one...', 'This one again? ...All right.'],

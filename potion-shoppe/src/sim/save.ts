@@ -29,7 +29,7 @@ export interface SaveData {
   settings: { measure: boolean; calm: boolean; sound: boolean; voice: boolean; outfit: OutfitId };
 }
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
-export const SAVE_KEY = 'potion-shoppe/save';
+export const SAVE_KEY = 'potion-shoppe/save', SCENE_KEY = 'potion-shoppe/scene';
 
 function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 

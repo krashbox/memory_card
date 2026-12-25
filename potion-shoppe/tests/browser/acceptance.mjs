@@ -233,6 +233,19 @@ async function brews(from, to) {
   check(`brews ${from + 1} to ${to}: finite, covered and fully undone`, !bad.length && !p.errors.length, [...bad, ...p.errors.slice(0, 2)].join('; ')); await ctx.close();
 }
 
+/** Closing the page and opening it again, as a phone does to a tab in the background. */
+async function returning() {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } }), p = await open(ctx); await step(p, 1.2);
+  const look = () => p.evaluate(() => { const s = window.__shoppe, w = s.sim.garments; return { height: +s.sim.height().toFixed(2), head: +s.tessa.rig.by.head.bone.matrixWorld.elements[13].toFixed(1), broken: Object.keys(w).filter((g) => w[g].broken).join(), damage: Object.values(s.sim.damage).join(), stance: s.sim.stance, outfit: s.sim.outfit, colour: JSON.stringify(s.sim.shape().hairColor), pieces: s.shop.rubble.count, settled: s.shop.rubble.settled, known: s.save.known }; });
+  const again = async () => { await p.reload(); await p.waitForFunction(() => document.body.dataset.ready === '1'); return p.evaluate(() => performance.now()); };
+  await p.evaluate(() => { const s = window.__shoppe; s.ui.act.wear('stargazer'); s.sim.drink('01', 1); s.step(8, false); s.sim.drink('01', 1); s.step(16, false); s.ui.act.pose('kneel'); s.step(3); }); const was = await look(), wait = await again(); await step(p, .1); const now = await look();
+  check('after a reload she, her clothes and the room are as they were', JSON.stringify({ ...now, pieces: 0 }) === JSON.stringify({ ...was, pieces: 0 }) && now.damage === 'true,true,true', JSON.stringify([was, now])); check('the fallen roof is already lying there', now.settled && now.pieces > 40, `${now.pieces} pieces, open after ${(wait / 1000).toFixed(1)} s`); await shot(p, '22-back-again');
+  await p.click('#neutralizer'); await step(p, 5); check('the Neutralizer still cures her afterwards', await p.evaluate(() => { const s = window.__shoppe.sim, h = s.height(); return Math.abs(h - 1.6256) < .02; }));
+  await p.evaluate(() => { const s = window.__shoppe; s.ui.act.resetScene(); s.step(5); }); await again(); check('a reset scene stays reset', await p.evaluate(() => !window.__shoppe.sim.touched));
+  await step(p, 1.5); await p.evaluate(() => { window.__shoppe.step(0, false); }); await ctx.addInitScript(() => { if (!sessionStorage.spoiled) { sessionStorage.spoiled = 1; localStorage.setItem('potion-shoppe/scene', '{"v":1,"time":"soon"}'); } }); await again(); check('a spoiled scene is ignored and the journal is kept', await p.evaluate(() => !window.__shoppe.sim.touched && window.__shoppe.save.known > 0));
+  check('coming back: no errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
+}
+
 /** Seated, kneeling and other positions, chosen by the player or taken by herself under a low ceiling. */
 async function positions() {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } }), p = await open(ctx); await step(p, 1);
@@ -316,7 +329,7 @@ async function layout(name, width, height, touch) {
   if (p.errors.length) check(`${name} errors`, false, p.errors[0]); await ctx.close();
 }
 
-const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { sound, sandbox, positions, brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { sound, sandbox, positions, returning, brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
 const queue = Object.entries(jobs).filter(([n]) => !only || only.includes(n)).sort(([a], [b]) => ['wardrobe', 'first', 'second', 'gameplay'].indexOf(b) - ['wardrobe', 'first', 'second', 'gameplay'].indexOf(a));
 await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = queue.shift());) { const t = Date.now(); try { await j[1](); } catch (e) { check(`${j[0]} ran to completion`, false, e.stack.slice(0, 600)); } console.log(`      ${j[0]} took ${((Date.now() - t) / 1000).toFixed(0)} s`); } }));
 console.log(`\n${passed} passed, ${failed} failed`); await browser.close(); await server.close(); process.exit(failed ? 1 : 0);

@@ -1,5 +1,5 @@
 import type { Envelope } from './brews';
-import { LOW, SETTLE, SLUMP, canSit, hipsIn, isLow, upright, type Low, type Stance } from './stance';
+import { LOW, SETTLE, SLUMP, STANCES, canSit, hipsIn, isLow, upright, type Low, type Stance } from './stance';
 import { isTimes, restOf, type Tuning } from './sandbox';
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
@@ -163,6 +163,35 @@ export class Simulation {
   /** Turns her into a saved shape. Potions at work are set aside; clothes and damage are not touched. */
   become(values: Tuning) { const s = this.shape(); this.clear(); for (const c of [...MULTIPLIED, ...ADDED]) { const from = this.measure(c, s[c]), to = this.measure(c, values[c] ?? restOf(c)); if (Math.abs(from) > 1e-6 || Math.abs(to) > 1e-6) { this.dial[c] = from; this.goal[c] = to; } } }
   get tuned() { return Object.keys(this.goal).length > 0; }
+
+  // ------------------------------------------------------------ leaving and coming back
+  /** Everything about the scene as plain data, so it can be picked up again after the page has been closed. A bottle she has not yet drunk from is put back. */
+  snapshot() {
+    const { time, effects, pending, notes, armedDelay, armedBoost, outfit, closet, damage, breachHeight, stance, ducking, stubborn, posture, goal, dial, uid, last, player, aim } = this;
+    return { v: 1, time, effects, pending, notes, armedDelay, armedBoost, outfit, closet, damage, breachHeight, stance, ducking, stubborn, posture, goal, dial, uid, last, player, aim, capped: [...this.capped], settled: [...this.settled], bursts: [...this.burstsDone], combos: [...this.combos] };
+  }
+  /** Goes back to a snapshot. Anything unfamiliar or broken in it is refused, and then nothing changes. */
+  resume(raw: string | null): boolean {
+    if (!raw) return false; const before = JSON.stringify(this.snapshot());
+    const take = (text: string) => {
+      const s = JSON.parse(text) as ReturnType<Simulation['snapshot']>, num = (...n: unknown[]) => { if (!n.every((x) => Number.isFinite(x))) throw new Error('number'); }, known = (id: string) => { if (!byId[id]) throw new Error('potion'); };
+      if (s.v !== 1 || !outfitById[s.outfit] || !STANCES.some((q) => q.id === s.stance)) throw new Error('version');
+      num(s.time, s.armedDelay, s.armedBoost, s.breachHeight, s.uid, ...LOW.map((p) => s.posture[p]), ...Object.values(s.goal), ...Object.values(s.dial), ...Object.values(s.aim).map(Number), ...Object.values(s.player));
+      for (const e of s.effects) { known(e.potion); num(e.uid, e.dose, e.startedAt, e.seed, e.weight.from, e.weight.to, e.weight.at, e.weight.seconds, ...(e.bursts ?? []).flatMap((b) => [b.at, b.share]), ...(e.picks ?? []).map((p) => p.full), ...(e.runaway ? [e.runaway.at, e.runaway.rate] : [])); }
+      for (const p of s.pending) { known(p.potion); num(p.uid, p.dose, p.dueAt, p.swallowedAt); } for (const n of s.notes) num(n.at); if (s.last) known(s.last.potion);
+      const closet = Object.fromEntries(OUTFITS.map((o) => [o.id, Object.fromEntries(GARMENTS.map((g) => { const f = freshPiece(g), q = s.closet[o.id]?.[g]; if (!q) return [g, f]; num(q.tear); f.tear = q.tear; f.broken = !!q.broken; if (f.toes && q.toes) { num(q.toes.L, q.toes.R); f.toes = { L: q.toes.L, R: q.toes.R }; } return [g, f]; }))])) as Record<OutfitId, Record<GarmentId, GarmentState>>;
+      this.clear(); this.drinking = null; this.swallowed = false; this.riseAt = Infinity; this.wasTall = -1; this.events.length = 0;
+      Object.assign(this, { time: s.time, effects: s.effects, pending: s.pending, notes: s.notes, armedDelay: s.armedDelay, armedBoost: s.armedBoost, outfit: s.outfit, closet, breachHeight: s.breachHeight, stance: s.stance, ducking: !!s.ducking, stubborn: !!s.stubborn, goal: s.goal, dial: s.dial, uid: s.uid, last: s.last, player: s.player, aim: s.aim });
+      this.damage = { beam: !!s.damage.beam, ceiling: !!s.damage.ceiling, roof: !!s.damage.roof }; for (const p of LOW) this.posture[p] = s.posture[p];
+      s.capped.forEach((c) => this.capped.add(c)); s.settled.forEach((n) => this.settled.add(n)); s.bursts.forEach(([k, n]) => this.burstsDone.set(k, n)); s.combos.forEach((c) => this.combos.add(c));
+      const now = this.shape(); num(...[...MULTIPLIED, ...ADDED].map((c) => now[c]));
+    };
+    try { take(raw); return true; } catch { take(before); return false; }
+  }
+  /** Whether anything about her, her clothes or the room differs from a fresh start. */
+  get touched() { return this.underInfluence() || this.damage.beam || OUTFITS.some((o) => GARMENTS.some((g) => isHurt(this.closet[o.id][g]))); }
+  /** Radians walked around her so far. */
+  get turned() { return this.aim.turned; }
 
   // ------------------------------------------------------------ player actions
   canDrink() { return !this.drinking; }
