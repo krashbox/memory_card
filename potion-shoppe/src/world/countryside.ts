@@ -104,5 +104,8 @@ export class Countryside {
     for (const h of this.hills) h.g.visible = h.x * toward.x + h.z * toward.z < .45; if (!calm) this.clouds.rotation.y += dt * .0022;
   }
   /** Pushes the horizon back so that however tall she grows, there is ground and sky around her. */
-  widen(size: number) { const k = Math.max(1, size / 14); if (this.far.scale.x !== k) { this.far.scale.setScalar(k); this.far.position.y = (k - 1) * -GROUND; this.farMat.uniforms.uFar.value = k; } }
+  widen(size: number) { const k = Math.max(1, size / 14); if (this.far.scale.x !== k) { this.far.scale.setScalar(k); this.far.position.y = (k - 1) * -GROUND; this.haze(); } }
+  /** A bigger shop pushes the whole garden outwards; a smaller one only settles into the grass. */
+  setRoom(k: number) { this.group.position.y = k < 1 ? -GROUND * (1 - k) : 0; this.group.scale.setScalar(Math.max(1, k)); this.haze(); }
+  private haze() { const g = this.group.scale.x; this.mat.uniforms.uFar.value = g; this.farMat.uniforms.uFar.value = g * this.far.scale.x; }
 }

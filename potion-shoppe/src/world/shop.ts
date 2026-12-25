@@ -7,6 +7,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
+import type { Body } from 'cannon-es';
 import { Countryside } from './countryside';
 import { Cauldron } from './cauldron';
 import { floorboards, garden, moonChart, plaster, radial, shingles, windowLight, woodGrain } from './paint';
@@ -66,7 +67,11 @@ class Section {
 export interface View { x: number; y: number; z: number; above: boolean; roofGone: boolean }
 
 /** `index` is the place on the racks, 0 to 11. `filled` is false where the current page has no bottle. */
-export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; hit: THREE.Mesh; glow: THREE.Sprite; filled: boolean; arrive: number }
+export interface Slot { index: number; bottle: Bottle; anchor: THREE.Group; /** Its place on an undisturbed rack. */ home: THREE.Vector3; hit: THREE.Mesh; glow: THREE.Sprite; filled: boolean; arrive: number }
+
+/** A rack she can jostle and shove. `x` is how far it has been pushed towards the wall, `lean` how far it rocks. */
+interface Rack { pivot: THREE.Group; cx: number; side: 1 | -1; first: number; x: number; lean: number; swing: number; shadow?: THREE.Object3D; solid: Body }
+const RACK_HALF = .66, RACK_ROOM = HALF_W - RACK_X - RACK_HALF - .02;
 
 export class Shop {
   readonly group = new THREE.Group();
@@ -82,7 +87,7 @@ export class Shop {
   private sides = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3));
   private tops = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3 || (c.above && !c.roofGone && c.y > LANDMARKS.beam - .45)));
   private sections = [this.back, this.front, this.apron, ...this.sides, ...this.tops];
-  private bottles = new THREE.Group();
+  private bottles = new THREE.Group(); private rackShadows: THREE.Object3D[] = [];
   readonly ring: THREE.Mesh;
   private wood = new THREE.MeshBasicMaterial({ map: woodGrain(), vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private gold = new THREE.MeshBasicMaterial({ color: '#dca03a' });
@@ -99,7 +104,9 @@ export class Shop {
       { at: [s * (HALF_W + .65 + OPEN_X) / 2, LANDMARKS.peak + .20 - (HALF_W + .65 + OPEN_X) / 2 * (LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W, (FRONT_Z + WALL_Z) / 2] as [number, number, number], size: [(HALF_W + .65 - OPEN_X) * 1.12, .16, FRONT_Z - WALL_Z + .7] as [number, number, number], roll: -s * Math.atan((LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W) },
     ]),
   ]);
-  private spawned = 0;
+  private spawned = 0; private racks: Rack[] = []; private leaf = new THREE.Group(); private beyond!: THREE.Mesh; private ajar = { now: 0, speed: 0 };
+  /** Something in the room was knocked: 0 to 1. The game turns it into sound. */
+  onKnock: (what: 'rack' | 'shove' | 'door', force: number) => void = () => {};
 
   constructor() {
     this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof();
@@ -114,14 +121,14 @@ export class Shop {
     const ft = floorboards(); ft.repeat.set(HALF_W * 2 / 5.4, (APRON_Z - WALL_Z) / 2.7);
     const boards = (a: number, b: number) => { const g = new THREE.PlaneGeometry(HALF_W * 2, b - a).rotateX(-Math.PI / 2).translate(0, 0, (a + b) / 2), uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, (APRON_Z - p.getZ(i)) / (APRON_Z - WALL_Z)); return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: ft })); };
     this.inside.add(boards(WALL_Z, FRONT_Z)); this.apron.group.add(boards(FRONT_Z, APRON_Z)); this.back.group.add(wall);
-    const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff', to: THREE.Group = this.group) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; to.add(m); return m; };
+    const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff', to: THREE.Group = this.inside) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; to.add(m); return m; };
     decal(new THREE.PlaneGeometry(4.3, 3.0).translate(1.55, 1.28, WALL_Z + .002), windowLight(.62, 3, 3, '#fff0b8'), .62, 1, '#ffffff', this.back.group);
     decal(new THREE.PlaneGeometry(6.2, 3.1).rotateX(-Math.PI / 2).translate(.3, .002, -1.15), windowLight(.85, 3, 3, '#ffd98a'), .62, 1);
     // Soft darkening where the floor meets the wall and beneath the racks.
     const edge = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d')!, l = g.createLinearGradient(0, 0, 0, 64); l.addColorStop(0, 'rgba(70,24,8,.55)'); l.addColorStop(1, 'rgba(70,24,8,0)'); g.fillStyle = l; g.fillRect(0, 0, 4, 64); return c; })()); edge.colorSpace = THREE.SRGBColorSpace;
     decal(new THREE.PlaneGeometry(HALF_W * 2, .7).rotateX(-Math.PI / 2).translate(0, .003, WALL_Z + .35), edge, .75, 2, '#ffffff', this.back.group);
     decal(new THREE.PlaneGeometry(HALF_W * 2, .55).translate(0, LANDMARKS.beam - .275, WALL_Z + .004), edge, .55, 2, '#ffffff', this.back.group);
-    for (const s of [-1, 1]) decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3, '#ffffff', this.back.group);
+    for (const s of [-1, 1]) this.rackShadows.push(decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3, '#ffffff', this.back.group));
     const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.inside.add(receiver);
     const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
     const c = new Carpenter();
@@ -131,7 +138,7 @@ export class Shop {
     const stone = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     this.sides.forEach((sec, i) => { const p = new Carpenter(); p.board((i ? 1 : -1) * (HALF_W + .10), H / 2, (FRONT_Z + WALL_Z) / 2, .18, H, FRONT_Z - WALL_Z, '#dcae7f'); sec.group.add(p.build(stone, this.ink)); });
     const slab = (z0: number, z1: number, to: THREE.Group) => to.add(new Carpenter().board(0, -.12, (z0 + z1) / 2, HALF_W * 2 + .5, .22, z1 - z0, '#8a7c78').build(stone, this.ink));
-    slab(WALL_Z - .15, FRONT_Z + .15, this.group); slab(FRONT_Z + .15, APRON_Z + .15, this.apron.group);
+    slab(WALL_Z - .15, FRONT_Z + .15, this.inside); slab(FRONT_Z + .15, APRON_Z + .15, this.apron.group);
     this.back.group.add(c.build(this.wood, this.ink));
   }
 
@@ -202,20 +209,24 @@ export class Shop {
     const at = (dz: number) => new THREE.Matrix4().makeTranslation(DOOR_X, 0, z + dz);
     const frame = arch(w + fw, 0); const hole = new THREE.Path(); hole.moveTo(-w, 0); hole.lineTo(-w, spring); hole.absarc(0, spring, w, Math.PI, 0, true); hole.lineTo(w, 0); frame.holes.push(hole);
     const ex = (s: THREE.Shape, d: number, b = .012) => new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelSegments: 1, curveSegments: 20 });
-    c.add(ex(frame, .10), TONE.frame, at(0), 'y');
+    this.back.group.add(new Carpenter().add(ex(frame, .10), TONE.frame, at(0), 'y').build(this.wood, this.ink));
+    // What is outside, seen through the open doorway: sky, a hill, grass and the path.
+    const view = new THREE.ShapeGeometry(arch(w, 0), 20), beyond = new THREE.Mesh(view, new THREE.ShaderMaterial({ vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `varying vec2 p; void main(){ float e = fwidth(p.y); vec3 c = mix(vec3(.98, .92, .78), vec3(.52, .74, .92), smoothstep(1., 2.1, p.y)); c = mix(vec3(.42, .60, .55), c, smoothstep(-e, e, p.y - 1.12 - .10 * sin(p.x * 5. + 1.))); c = mix(vec3(.45, .60, .27), c, smoothstep(-e, e, p.y - .86 - .04 * sin(p.x * 7.))); float half_ = mix(.34, .06, clamp(p.y / .84, 0., 1.)), x = abs(p.x - .10 * sin(p.y * 4.)); c = mix(c, vec3(.82, .72, .54), (1. - smoothstep(half_ - e, half_ + e, x)) * step(p.y, .84)); gl_FragColor = vec4(c, 1.); }` })); beyond.position.set(DOOR_X, 0, z + .008); this.back.group.add(beyond); this.beyond = beyond; beyond.visible = false;
     for (let i = 0; i < 5; i++) { // planks trimmed to the arch
       const x0 = -w + i * w * .4 + .004, x1 = x0 + w * .4 - .008, top = (x: number) => spring + Math.sqrt(Math.max(0, w * w - x * x)); const s = new THREE.Shape(); s.moveTo(x0, .012); s.lineTo(x1, .012);
       for (let k = 0; k <= 6; k++) { const x = x1 + (x0 - x1) * k / 6; s.lineTo(x, top(x)); } s.closePath(); c.add(ex(s, .03, 0), TONE.door, at(.012), 'y');
     }
     c.board(DOOR_X, 1.18, z + .062, .93, .20, .035, '#a05a35').board(DOOR_X, .15, z + .062, .95, .25, .035, '#a05a35');
-    this.back.group.add(c.build(this.wood, this.ink));
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(.052, 20, 16), this.gold); knob.position.set(DOOR_X + .37, 1.18, z + .14); this.back.group.add(knob);
-    const shine = new THREE.Mesh(new THREE.SphereGeometry(.016, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff0b8' })); shine.position.set(DOOR_X + .355, 1.20, z + .185); this.back.group.add(shine);
+    const leaf = this.leaf; leaf.add(c.build(this.wood, this.ink)); this.back.group.add(leaf);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(.052, 20, 16), this.gold); knob.position.set(DOOR_X + .37, 1.18, z + .14); leaf.add(knob);
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(.016, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff0b8' })); shine.position.set(DOOR_X + .355, 1.20, z + .185); leaf.add(shine);
     for (const y of [.38, 1.92]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.03, .17, .03), this.gold); h.position.set(DOOR_X - w, Math.min(y, spring + .02), z + .12); this.back.group.add(h); }
+    // It turns on its hinges, on the left.
+    for (const o of leaf.children) { o.position.x -= DOOR_X - w; o.position.z -= z + .03; } leaf.position.set(DOOR_X - w, 0, z + .03);
   }
 
   private rack(cx: number, first: number) {
-    const c = new Carpenter(), W = 1.22, D = .48, zb = WALL_Z + .03, zc = zb + D / 2, zf = zb + D, H = LANDMARKS.rack, counter = .80, shelves = [1.755, 1.28, counter], T = TONE.rack;
+    const pivot = new THREE.Group(), c = new Carpenter(), W = 1.22, D = .48, zb = WALL_Z + .03, zc = zb + D / 2, zf = zb + D, H = LANDMARKS.rack, counter = .80, shelves = [1.755, 1.28, counter], T = TONE.rack;
     const b = (x: number, y: number, z: number, w: number, h: number, d: number, tone = T, grain?: 'x' | 'y' | 'z') => c.board(cx + x, y, z, w, h, d, tone, grain);
     for (let i = 0; i < 6; i++) b(-W / 2 + .1 + (i + .5) * (W - .2) / 6, 1.58, zb + .015, (W - .2) / 6 - .004, 1.62, .02, TONE.rackDark, 'y');
     for (const s of [-1, 1]) b(s * (W / 2 - .05), (counter + H - .16) / 2, zc, .10, H - .16 - counter, D - .02);
@@ -224,8 +235,8 @@ export class Shop {
     b(0, .42, zc, W - .02, .70, D - .03); b(0, .05, zc + .01, W + .04, .10, D + .02);
     for (const s of [-1, 1]) { // panelled cupboard doors
       const x = s * .285; b(x, .43, zf - .005, .52, .60, .03, '#96502f'); b(x, .43, zf + .012, .40, .47, .012, '#83452a', 'y');
-      const k = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), this.gold); k.position.set(cx + s * .055, .45, zf + .04); this.back.group.add(k);
-      for (const y of [.24, .62]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.018, .085, .02), this.gold); h.position.set(cx + s * .55, y, zf + .015); this.back.group.add(h); }
+      const k = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), this.gold); k.position.set(cx + s * .055, .45, zf + .04); pivot.add(k);
+      for (const y of [.24, .62]) { const h = new THREE.Mesh(new THREE.BoxGeometry(.018, .085, .02), this.gold); h.position.set(cx + s * .55, y, zf + .015); pivot.add(h); }
     }
     // arched crown: front board with a curved opening below and a swept top
     const front = new THREE.Shape(), hw = W / 2, y0 = H - .30; front.moveTo(-hw, y0 - .02); front.lineTo(-hw, H - .13); front.lineTo(-hw + .10, H - .13); front.bezierCurveTo(-hw + .24, H - .13, -.22, H - .005, 0, H - .005); front.bezierCurveTo(.22, H - .005, hw - .24, H - .13, hw - .10, H - .13); front.lineTo(hw, H - .13); front.lineTo(hw, y0 - .02); front.lineTo(hw - .10, y0 - .02);
@@ -234,14 +245,15 @@ export class Shop {
     c.add(new THREE.ExtrudeGeometry(front, { depth: .05, ...bev }), T, new THREE.Matrix4().makeTranslation(cx, 0, zf - .06));
     const cap = new THREE.Shape(), e = .05; cap.moveTo(-hw - e, H - .15); cap.lineTo(-hw - e, H - .085); cap.lineTo(-hw + .08, H - .085); cap.bezierCurveTo(-hw + .24, H - .085, -.22, H + .045, 0, H + .045); cap.bezierCurveTo(.22, H + .045, hw - .24, H - .085, hw - .08, H - .085); cap.lineTo(hw + e, H - .085); cap.lineTo(hw + e, H - .15); cap.lineTo(hw - .10, H - .15); cap.bezierCurveTo(hw - .24, H - .15, .22, H - .02, 0, H - .02); cap.bezierCurveTo(-.22, H - .02, -hw + .24, H - .15, -hw + .10, H - .15); cap.closePath();
     c.add(new THREE.ExtrudeGeometry(cap, { depth: D + .05, ...bev }), '#96502f', new THREE.Matrix4().makeTranslation(cx, 0, zb));
-    this.back.group.add(c.build(this.wood, this.ink));
+    pivot.add(c.build(this.wood, this.ink)); for (const o of pivot.children) o.position.x -= cx; pivot.position.x = cx; this.back.group.add(pivot);
+    this.racks.push({ pivot, cx, side: cx < 0 ? -1 : 1, first, x: 0, lean: 0, swing: 0, shadow: this.rackShadows[first ? 1 : 0], solid: this.rubble.fixed.find((b) => Math.abs(b.position.x - cx) < .01 && Math.abs(b.position.y - 1.2) < .01)! });
     const glowTex = radial('rgba(255,255,255,.55)');
     shelves.forEach((y, row) => [-1, 1].forEach((s, col) => {
       const index = first + row * 2 + col, design = BOTTLE_DESIGNS[index], bottle = new Bottle(design), anchor = new THREE.Group();
       anchor.position.set(cx + s * .245, y + .004, zc + .09); bottle.group.scale.setScalar(SHELF_SCALE); anchor.add(bottle.group);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: design.color, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(0, .14, -.10); glow.scale.setScalar(.46); anchor.add(glow);
       const hit = new THREE.Mesh(new THREE.BoxGeometry(.46, .46, .4).translate(0, .2, .05), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.slot = index; anchor.add(hit);
-      this.bottles.add(anchor); this.slots[index] = { index, bottle, anchor, hit, glow, filled: true, arrive: 1 };
+      this.bottles.add(anchor); this.slots[index] = { index, bottle, anchor, home: anchor.position.clone(), hit, glow, filled: true, arrive: 1 };
     }));
   }
 
@@ -266,7 +278,7 @@ export class Shop {
   }
   /** Pushes the horizon back so that however tall she grows, there is ground and sky around her. */
   widen(size: number) { this.outside.widen(size); }
-  setRoom(k: number) { if (k === this.room) return; this.room = k; this.inside.scale.setScalar(k); this.garden.position.y = .24 * (1 - k); }
+  setRoom(k: number) { if (k === this.room) return; this.room = k; this.inside.scale.setScalar(k); this.outside.setRoom(k); }
 
   /** Swaps the twelve bottles on the racks. */
   stock(designs: (BottleDesign | undefined)[]) {
@@ -281,10 +293,30 @@ export class Shop {
   update(dt: number, damage: Record<Part, boolean>, balls: Ball[], calm: boolean) {
     for (const part of ['beam', 'ceiling', 'roof'] as const) if (damage[part] !== this.broken[part]) {
       this.broken[part] = damage[part]; for (const f of this.flaps) if (f.kind === part) f.pivot.visible = !damage[part]; for (const m of this.stubs[part]) m.visible = damage[part];
-      if (damage[part]) this.shatter(part, calm); else this.rubble.clear(part);
+      if (damage[part]) { this.shatter(part, calm); this.knock(part === 'beam' ? .5 : .9); } else this.rubble.clear(part);
     }
-    this.rubble.update(dt, balls, this.room); this.cauldron.update(dt, calm);
+    this.jostle(dt, damage, balls, calm); this.rubble.update(dt, balls, this.room); this.cauldron.update(dt, calm);
     this.slots.forEach((s, i) => { if (s.arrive < 1) s.arrive = calm ? 1 : Math.min(1, s.arrive + dt * 3.2 / (1 + (i % 6) * .16)); });
+  }
+  /** A knock that goes through the whole room: the racks rock and the door jumps on its hinges. */
+  knock(force: number) { this.racks.forEach((r, i) => { r.swing += force * (i ? 1 : -1) * (.75 + .25 * Math.random()); }); this.ajar.speed += force * 1.6; this.onKnock('rack', Math.min(1, force)); if (force > .35) this.onKnock('door', Math.min(1, force)); }
+  private jostle(dt: number, damage: Record<Part, boolean>, balls: Ball[], calm: boolean) {
+    if (dt <= 0) return; const k = this.room, h = Math.min(dt, .05);
+    for (const r of this.racks) {
+      // How far any part of her reaches past the rack's inner side, at the height and depth of the rack.
+      let push = 0; for (const b of balls) { if (!(b.r > 0)) continue; const y = b.c.y / k, z = b.c.z / k, rad = b.r / k, dy = Math.max(0, y - 2.4, -y), dz = Math.max(0, z - (WALL_Z + .5), WALL_Z - z), left = rad * rad - dy * dy - dz * dz; if (left > 0) push = Math.max(push, b.c.x / k * r.side + Math.sqrt(left) - (RACK_X - RACK_HALF)); }
+      const want = Math.min(RACK_ROOM, Math.max(0, push)), was = r.x;
+      if (want > r.x) r.x = Math.min(want, r.x + h * 3.5); else r.x += (want - r.x) * (1 - Math.exp(-h * 1.6)); if (r.x < 1e-4) r.x = 0;
+      const speed = (r.x - was) / h; if (speed > .25 && !calm) { r.swing += speed * h * 2.2 * r.side; this.onKnock('shove', Math.min(1, speed / 2)); }
+      r.swing += (-r.lean * 190 - r.swing * 5.2) * h; r.lean += r.swing * h; if (calm) r.lean = r.swing = 0; r.lean = Math.max(-.085, Math.min(.085, r.lean)); if (Math.abs(r.lean) + Math.abs(r.swing) < 2e-4) r.lean = r.swing = 0;
+      // It rocks on whichever foot is lower, so it never sinks into the floor.
+      const foot = -Math.sign(r.lean) * RACK_HALF, c = Math.cos(r.lean), s = Math.sin(r.lean), x = r.cx + r.side * r.x; r.pivot.rotation.z = r.lean; r.pivot.position.set(x + foot - foot * c, -foot * s, 0); if (r.shadow) r.shadow.position.x = r.side * r.x;
+      for (let i = r.first; i < r.first + 6; i++) { const o = this.slots[i], dx = o.home.x - r.cx - foot, y = o.home.y; o.anchor.position.set(x + foot + dx * c - y * s, dx * s + y * c, o.home.z); }
+      if (r.solid && r.solid.position.x !== x) { r.solid.position.x = x; r.solid.aabbNeedsUpdate = true; }
+    }
+    if (this.selected) this.place();
+    // The door swings open when the building gives way and shuts again once it is repaired.
+    const a = this.ajar, open = damage.roof ? 1.25 : damage.ceiling ? .75 : 0; if (calm) { a.now = open; a.speed = 0; } else { a.speed += ((open - a.now) * 26 - a.speed * 3.4) * h; a.now += a.speed * h; if (a.now < 0) { a.now = 0; if (a.speed < -.4) this.onKnock('door', Math.min(1, -a.speed / 3)); a.speed *= -.28; } a.now = Math.min(a.now, 1.7); if (open === 0 && a.now < .002 && Math.abs(a.speed) < .02) a.now = a.speed = 0; } this.leaf.rotation.y = -a.now; this.beyond.visible = a.now > 0;
   }
   private broken: Record<Part, boolean> = { beam: false, ceiling: false, roof: false };
   private shatter(part: Part, calm: boolean) {
@@ -307,5 +339,7 @@ export class Shop {
   restore() { this.rubble.clear(); }
 
   private selected = false;
-  select(index: number | null) { this.selected = this.ring.visible = index !== null; if (index !== null) { this.ring.position.copy(this.slots[index].anchor.position); this.ring.position.y += .175; } }
+  select(index: number | null) { this.selected = this.ring.visible = index !== null; this.at = index ?? this.at; if (index !== null) this.place(); }
+  private at = 0;
+  private place() { this.ring.position.copy(this.slots[this.at].anchor.position); this.ring.position.y += .175; }
 }

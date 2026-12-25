@@ -8,12 +8,15 @@ import type { GarmentId } from '../sim/garments';
 import { OUTFITS, type OutfitId } from '../sim/outfits';
 import { LOOKS } from '../character/looks';
 import { BREWS, FINISHES, isBrew, type Finish } from '../sim/brews';
+import { DIALS, fromDial, toDial, type Dial } from '../sim/sandbox';
 import { BREW_SLOT, PER_SHELF, type Recipe, type SaveFile } from '../sim/save';
 import { BOTTLE_DESIGNS } from '../world/bottles';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
   select(slot: number): void; drink(): void; brew(a: string, b: string, finish: Finish): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  /** Sandbox: current value of everything, set one thing, finish a change, and the buttons. */
+  dials: { read(c: Dial['channel']): number; set(d: Dial, value: number): void; done(): void; surprise(): void; reset(): void; keep(): string; load(i: number): void; drop(i: number): void }; opened(): void;
   /** Called with every line she says. */
   spoken(line: string): void;
   /** Magnifies the view by a factor. */
@@ -57,6 +60,9 @@ export class Interface {
       if (!this.wipeArmed) { this.wipeArmed = true; $('wipe').textContent = 'Erase every entry?'; $('menuNote').textContent = 'This permanently clears all discoveries and reshuffles the shelves. Press again to confirm.'; return; }
       act.newJournal(); this.wipeArmed = false; $<HTMLDialogElement>('menu').close();
     };
+    $('skip').onclick = () => { if ($('skip').dataset.armed) { save.openAll(); act.opened(); $('menuNote').textContent = 'Every shelf, every dose and the sandbox are open. The potions still keep their names to themselves.'; $('skip').hidden = true; this.refresh(); } else { $('skip').dataset.armed = '1'; $('skip').textContent = 'Open everything now?'; $('menuNote').textContent = 'This puts every bottle on the shelves and unlocks the sandbox, without waiting for discoveries. Press again to confirm.'; } };
+    $('openSandbox').onclick = () => this.toggleSandbox(); $('closeSandbox').onclick = () => { this.toggleSandbox(false); $('openSandbox').focus(); };
+    $('surprise').onclick = () => { act.dials.surprise(); this.renderDials(); }; $('undial').onclick = () => { act.dials.reset(); this.renderDials(); }; $('keepLook').onclick = () => { this.notice(act.dials.keep(), 1800); this.tab = DIALS.length; this.renderDials(); };
     addEventListener('keydown', (e) => this.key(e));
   }
 
@@ -72,6 +78,20 @@ export class Interface {
     $('pager').hidden = shelves.length < 2; $('shelfNo').textContent = this.shelfName; $<HTMLButtonElement>('prevShelf').disabled = this.page === shelves[0]; $<HTMLButtonElement>('nextShelf').disabled = this.page === shelves[shelves.length - 1];
   }
   turnShelf(by: number) { const all = this.save.shelves, p = all[all.indexOf(this.page) + by]; if (p === undefined) return; const here = this.save.filled.filter((s) => Math.floor(s / PER_SHELF) === p); this.act.select(Math.min(here[here.length - 1], p * PER_SHELF + this.slot % PER_SHELF)); }
+
+  // ------------------------------------------------------------ the sandbox
+  private tab = 0;
+  get tuning() { return !$('sandbox').hidden; }
+  toggleSandbox(on = !!$('sandbox').hidden) { if (!!$('sandbox').hidden === !on) return; $('sandbox').hidden = !on; document.body.classList.toggle('tuning', on); $('openSandbox').setAttribute('aria-expanded', String(on)); if (on) this.renderDials(); }
+  renderDials() {
+    if (!this.tuning) return; const looks = this.save.data.looks;
+    $('tabs').replaceChildren(...[...DIALS.map((g) => g.name), 'Looks'].map((name, i) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', String(i === this.tab)); b.onclick = () => { this.tab = i; this.renderDials(); }; return b; })); { const t = $('tabs'), on = t.children[this.tab] as HTMLElement; t.scrollLeft = on.offsetLeft - t.offsetLeft - (t.clientWidth - on.offsetWidth) / 2; }
+    if (this.tab >= DIALS.length) { $('dials').replaceChildren(...(looks.length ? looks.map((l, i) => { const row = document.createElement('div'), go = document.createElement('button'), no = document.createElement('button'); row.className = 'look'; go.textContent = l.name; go.onclick = () => this.act.dials.load(i); no.textContent = 'Remove'; no.setAttribute('aria-label', `Remove ${l.name}`); no.onclick = () => { this.act.dials.drop(i); this.renderDials(); }; row.append(go, no); return row; }) : [Object.assign(document.createElement('p'), { textContent: 'No saved looks yet. Change her with the dials, or with potions, then save the look to come back to it.' })])); return; }
+    $('dials').replaceChildren(...DIALS[this.tab].dials.map((d) => {
+      const row = document.createElement('label'), name = document.createElement('span'), box = document.createElement('input'), out = document.createElement('output'), show = (v: number) => { out.textContent = d.show === 'times' ? `${v >= 10 ? Math.round(v) : +v.toPrecision(2)}×` : `${Math.round(v * 100)}%`; box.setAttribute('aria-valuetext', out.textContent); };
+      name.textContent = d.name; box.type = 'range'; box.min = '0'; box.max = '1'; box.step = '.005'; const read = () => { const v = this.act.dials.read(d.channel); box.value = String(toDial(d, v)); show(v); }; read();
+      box.oninput = () => { const v = fromDial(d, +box.value); show(v); this.act.dials.set(d, v); }; box.onchange = () => this.act.dials.done(); row.append(name, box, out); return row; }));
+  }
 
   // ------------------------------------------------------------ the cauldron
   private mix: string[] = []; private finish: Finish = 'simmer'; private cooking = false;
@@ -103,12 +123,14 @@ export class Interface {
 
   private key(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase(), at = this.slot % PER_SHELF, first = this.slot - at, left = at < 6;
     const go = (to: number) => { if (this.save.potionAt(first + to)) this.act.select(first + to); };
     if (k === 'n') this.act.neutralize();
     else if (k === 'd') this.act.drink();
     else if (k === 'j') $('openJournal').click();
     else if (k === 'b') this.openBrewing();
+    else if (k === 'x' && this.save.sandbox) this.toggleSandbox();
     else if (k === 'm') { const box = $<HTMLInputElement>('optSound'); box.click(); this.notice(box.checked ? 'Sound on' : 'Sound off', 1400); }
     else if (k === '[') this.setDose(this.dose - 1);
     else if (k === ']') this.setDose(this.dose + 1);
@@ -134,6 +156,7 @@ export class Interface {
 
   refresh() {
     this.stockTray(); this.dose = Math.min(this.dose, this.save.doses.length - 1);
+    $('openSandbox').hidden = !this.save.sandbox; document.body.classList.toggle('extra', this.save.sandbox); if (!this.save.sandbox) this.toggleSandbox(false);
     $('potion').textContent = this.label(this.slot); $<HTMLImageElement>('icon').src = this.icons[this.slot] ?? '';
     $('dose').textContent = DOSES[this.dose].label;
     $<HTMLButtonElement>('less').disabled = this.dose === 0; $<HTMLButtonElement>('more').disabled = this.dose === this.save.doses.length - 1;

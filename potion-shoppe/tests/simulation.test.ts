@@ -1,3 +1,4 @@
+import { DIALS, capture, fromDial, restOf, surprise, toDial } from '../src/sim/sandbox';
 import { Quality, STEPS } from '../src/world/quality';
 import { BREWS, FINISHES, brewOf, touches } from '../src/sim/brews';
 import { describe, expect, it } from 'vitest';
@@ -225,4 +226,23 @@ describe('picture quality', () => {
   it('steps down while that helps, as far as it goes and no further', () => { const q = new Quality(); for (let t = 0; t < 40_000;) { const ms = 30 + 60 * q.scale * q.scale; t += ms; q.frame(ms); } expect(q.scale).toBe(STEPS[STEPS.length - 1]); });
   it('puts the sharpness back when fewer pixels make no difference', () => { const q = new Quality(); let blurred = 0; for (let t = 0; t < 300_000; t += 33.3) { q.frame(33.3); if (q.scale < 1) blurred += 33.3; } expect(q.scale).toBe(1); expect(blurred / 300_000).toBeLessThan(.07); });
   it('recovers, but tries less and less often on a device that cannot keep it up', () => { const q = new Quality(); let changes = 0; for (let t = 0; t < 600_000;) { const ms = q.scale > .7 ? 40 : 16.7; t += ms; if (q.frame(ms)) changes++; } expect(changes).toBeLessThan(18); expect(changes).toBeGreaterThan(2); });
+});
+
+describe('the sandbox', () => {
+  const dials = DIALS.flatMap((g) => g.dials);
+  it('has one dial for everything a potion can change, and each reads back what was set', () => {
+    expect([...dials.map((d) => d.channel)].sort()).toEqual([...MULTIPLIED, ...ADDED].sort());
+    for (const d of dials) { expect(fromDial(d, toDial(d, restOf(d.channel)))).toBeCloseTo(restOf(d.channel), 6); for (const u of [0, .2, .8, 1]) expect(toDial(d, fromDial(d, u))).toBeCloseTo(u, 5); expect(fromDial(d, 1)).toBeCloseTo(d.max, 5); }
+  });
+  it('sets values smoothly, over whatever the potions are doing, and the Neutralizer clears them', () => {
+    const s = new Simulation(2); take(s, '01', 1, 6); s.tune('scale', 3); s.tune('hands', .5); s.tune('inflate', 2); s.advance(.05); expect(s.shape().scale).toBeLessThan(2.5); s.advance(4); expect(s.shape().scale).toBeCloseTo(3, 2); expect(s.shape().hands).toBeCloseTo(.5, 2); expect(s.shape().inflate).toBeCloseTo(2, 2); expect(s.garments.capelet.broken).toBe(true); s.neutralize(); baseline(s); s.advance(5); baseline(s);
+  });
+  it('saves a look made with potions and turns back into it', () => {
+    const f = new SaveFile(memory(), 3), a = new Simulation(4); take(a, '14', 1, 20); take(a, '02', 1, 20); const v = capture(a.shape()); f.data.looks.push({ name: 'x', values: v }); const b = new Simulation(9); take(b, '19', 1, 10); b.become(v); b.advance(6); const p = a.shape(), q = b.shape(); for (const d of dials) expect(q[d.channel]).toBeCloseTo(p[d.channel], 2); b.become({}); b.advance(8); baseline(b);
+  });
+  it('never surprises her with anything impossible', () => { let n = 1; const r = () => (n = (n * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 400; i++) { const s = new Simulation(1); s.become(surprise(r)); s.advance(3); for (const v of Object.values(capture(s.shape()))) expect(Number.isFinite(v)).toBe(true); } });
+  it('opens at fifty discoveries, or by skipping ahead without identifying anything', () => {
+    const f = new SaveFile(memory(), 3); expect(f.sandbox).toBe(false); f.openAll(); expect(f.sandbox).toBe(true); expect(f.known).toBe(0); expect(f.data.assignments).toHaveLength(57); expect(f.doses).toHaveLength(6);
+    const g = new SaveFile(memory(), 3); for (const p of CATALOG.slice(0, 50)) { g.discover(p.id, 1); g.unlock(); } expect(g.sandbox).toBe(true);
+  });
 });

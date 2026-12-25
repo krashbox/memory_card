@@ -34,13 +34,14 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Pinch, wheel and key zoom
 - Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
 - Plain, nervous dialogue in place of quips, and a face that shows it: two new moods, wandering eyes, uneasy blinking
+- The sandbox: a dial for every change, random mixes, saved looks, and a way to skip ahead
+- Racks rock when the building is hit and slide aside when she grows into them; the door swings open when the roof goes
 - A village, hills and garden outside
 - Sound effects made in code, optional reading aloud, and a resolution that adjusts itself on slow devices
 - Brewing: two bottles and a method, 24 brews that behave like no ordinary potion, recipes, hunches, a cauldron in the shop
 
 ## Active
 
-- [ ] Racks and door react to contact (they do not move or break yet)
 - [ ] Clothing damage is not saved across a reload
 
 ## Next

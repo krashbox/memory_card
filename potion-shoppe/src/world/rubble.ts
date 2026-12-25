@@ -11,12 +11,14 @@ const STILL = 1, LOOSE = 2, HER = 4, FLOOR = 8, FASTEST = 13;
 export class Rubble {
   readonly group = new THREE.Group();
   private world = new World({ gravity: new Vec3(0, -9.82, 0), allowSleep: true });
+  /** The boxes that never move by themselves, in the order they were given. */
+  readonly fixed: Body[] = [];
   private chunks: Chunk[] = []; private her: Body[] = []; private calmFor = 0; private age = 0; /** The pile has settled; it wakes when she moves into it. */ private frozen = false; private wood = new Material({ friction: .55, restitution: .12 });
   /** `fixed`: boxes that never move, as centre, size and roll about z. All measured in the shop's own metres. */
   constructor(fixed: { at: [number, number, number]; size: [number, number, number]; roll?: number }[]) {
     const w = this.world; w.broadphase = new SAPBroadphase(w); (w.solver as unknown as { iterations: number }).iterations = 8; w.defaultContactMaterial.friction = .5; w.defaultContactMaterial.restitution = .12; w.defaultContactMaterial.contactEquationStiffness = 5e6;
     const floor = new Body({ type: BODY_TYPES.STATIC, shape: new Plane(), collisionFilterGroup: STILL | FLOOR, collisionFilterMask: LOOSE }); floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0); w.addBody(floor);
-    for (const f of fixed) { const b = new Body({ type: BODY_TYPES.STATIC, shape: new Box(new Vec3(f.size[0] / 2, f.size[1] / 2, f.size[2] / 2)), position: new Vec3(...f.at), collisionFilterGroup: STILL, collisionFilterMask: LOOSE }); if (f.roll) b.quaternion.setFromEuler(0, 0, f.roll); w.addBody(b); }
+    for (const f of fixed) { const b = new Body({ type: BODY_TYPES.STATIC, shape: new Box(new Vec3(f.size[0] / 2, f.size[1] / 2, f.size[2] / 2)), position: new Vec3(...f.at), collisionFilterGroup: STILL, collisionFilterMask: LOOSE }); if (f.roll) b.quaternion.setFromEuler(0, 0, f.roll); w.addBody(b); this.fixed.push(b); }
   }
   get count() { return this.chunks.length; }
   get settled() { return this.frozen; }

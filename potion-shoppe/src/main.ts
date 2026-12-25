@@ -9,6 +9,7 @@ import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
 import { ballOf } from './sim/ball';
 import { touches } from './sim/brews';
+import { DIALS, capture, surprise, type Tuning } from './sim/sandbox';
 import { BODY_LIB, BODY_SKIN } from './character/body';
 import { Tethers } from './character/tethers';
 import { outfitById, type OutfitId } from './sim/outfits';
@@ -64,7 +65,21 @@ async function start() {
   /** What each kind of change sounds like as it begins. */
   const ONSET: Partial<Record<string, Effect>> = { buoyancy: 'whoosh', gravity: 'whoosh', spring: 'boing', rubber: 'boing', stone: 'stone', crystal: 'crystal', glow: 'crystal', wings: 'flutter', fur: 'rustle', hair: 'rustle', cat: 'pop', double: 'pop', gel: 'splash', flat: 'page', fade: 'warp', tempo: 'warp', room: 'warp' };
 
+  /** Where the sandbox dials were put, until something else changes her. */
+  let wish: Tuning = {}, remarked = -9;
+  const remark = () => { if (clock < remarked + 3.5 || sim.drinking) return; remarked = clock; const s = { ...sim.shape(), ...wish } as Shape, m = onLinger(s, sim.height(s), pick); if (m) play([{ ...m, after: .35 }]); };
   const ui = new Interface(save, {
+    opened() { photograph(); stockPage(); ui.refresh(); },
+    dials: {
+      read: (c) => wish[c] ?? sim.shape()[c],
+      set(d, v) { wish[d.channel] = v; sim.tune(d.channel, v); if (d.channel === 'double' && v > .05) fetchTwin(); recover = null; idleAt = clock + 6; },
+      done() { wobble = Math.max(wobble, .4); remark(); },
+      surprise() { const v = surprise(); wish = { ...v }; sim.become(v); recover = null; sound.play('pop'); wobble = 1; remark(); },
+      reset() { wish = {}; sim.become({}); recover = null; sound.play('sparkle'); },
+      keep() { const v = capture(sim.shape()), n = save.data.looks.length + 1; if (!Object.keys(v).length) return 'She is her ordinary self, so there is nothing to save.'; if (n > 24) return 'There is room for 24 looks. Remove one first.'; const used = new Set(save.data.looks.map((l) => l.name)); let k = n; while (used.has(`Look ${k}`)) k++; save.data.looks.push({ name: `Look ${k}`, values: v }); save.write(); return `Saved as Look ${k}`; },
+      load(i) { const v = save.data.looks[i]?.values; if (!v) return; wish = { ...v }; if ((v.double ?? 0) > .05) fetchTwin(); sim.become(v); recover = null; sound.play('pop'); wobble = 1; remark(); },
+      drop(i) { save.data.looks.splice(i, 1); save.write(); },
+    },
     spoken(line) { if (save.data.settings.voice && save.data.settings.sound) speakAloud(line, sim.shape().scale); },
     select(slot) {
       if (slot === ui.slot) return;
@@ -107,6 +122,7 @@ async function start() {
   });
   let fetched: number | null = null, cooking: { id: string; fresh: boolean; at: number } | null = null, lastYaw = 0, walked = 0;
   const stockPage = () => shop.stock(Array.from({ length: PER_SHELF }, (_, i) => { const n = ui.page * PER_SHELF + i; return save.potionAt(n) && !(cooking?.fresh && save.potionAt(n) === cooking.id) ? BOTTLE_DESIGNS[n] : undefined; }));
+  { let last = { rack: -9, shove: -9, door: -9 }; shop.onKnock = (what, force) => { if (clock < last[what] + (what === 'shove' ? .32 : .16)) return; last[what] = clock; if (what === 'rack') for (let i = 0; i < 5; i++) sound.play('clink', { delay: i * .07 + Math.random() * .05, gain: .35 + .5 * force, size: .6 + Math.random() }); else if (what === 'shove') { sound.play('thud', { gain: .25 + .3 * force, size: 1.6 }); sound.play('clink', { gain: .3, delay: .05, size: .8 }); } else sound.play('thud', { gain: .3 + .4 * force, size: 1.1 }); }; }
   putOn(save.data.settings.outfit); shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.filled)); photograph();
   play([{ after: .9, hold: 4.2, mood: 'nervous', pose: 'think', look: 'bottle', line: Object.keys(save.data.discoveries).length ? pick(LINES.returning) : LINES.opening[0] }]);
 
@@ -146,7 +162,7 @@ async function start() {
       const shape = sim.shape(), known = 'potion' in e && save.isKnown(e.potion), ctx = { first: !known, shape, height: sim.height(shape), dose: 'dose' in e ? e.dose : 0, pick };
       switch (e.type) {
         case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
-        case 'swallow':
+        case 'swallow': wish = {};
           save.recordSwallow(e.potion);
           if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.slowKnown[0] : LINES.hush[0] }]);
           else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.doubleKnown[0] : LINES.hush[0] }]);
@@ -161,7 +177,7 @@ async function start() {
             ui.refresh();
           }
           break;
-        case 'burst': wobble = 1; sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.6, mood: (['surprised', 'concerned', 'panicked'] as Mood[])[e.index - 2], pose: 'balance', look: 'self', line: LINES.bursts[e.index - 2] }]); break;
+        case 'burst': wobble = 1; shop.knock(.12 * Math.min(4, e.index)); sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.6, mood: (['surprised', 'concerned', 'panicked'] as Mood[])[e.index - 2], pose: 'balance', look: 'self', line: LINES.bursts[e.index - 2] }]); break;
         case 'settled': wobble = Math.max(wobble, .3); play(onSettled(e.potion, { ...ctx, first: firstSeen.has(e.uid) }), true); break;
         case 'capped': ui.notice(cappedNote(e.channel), 5200); break;
         case 'combo': { const c = COMBOS.find((x) => x.id === e.id)!; if (save.combine(e.id)) ui.notice(`Secret combination: ${c.name}`, 4600); play([{ after: .3, hold: 2.6, mood: 'surprised', pose: 'guard', look: 'self', line: pick(LINES.combo) }], false); break; }
@@ -176,7 +192,7 @@ async function start() {
         case 'damage': sound.play('crack', { gain: e.part === 'beam' ? .8 : 1.1, size: 2 }); for (let i = 0; i < (e.part === 'beam' ? 3 : 8); i++) sound.play('thud', { delay: .55 + i * .19 + Math.random() * .12, size: 1.2 + Math.random() * 3, gain: .9 - i * .07 });
           if (e.part !== 'roof') play([{ after: 0, hold: 1.6, mood: 'panicked', pose: 'guard', look: 'up', line: e.part === 'beam' ? LINES.beam[0] : LINES.ceiling[0] }]);
           break;
-        case 'neutralized': sound.play('sparkle'); firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
+        case 'neutralized': wish = {}; ui.renderDials(); sound.play('sparkle'); firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
           if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'confused', undefined, 'player', 2.4);
       }
     }
@@ -268,7 +284,7 @@ async function start() {
     const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * quality.scale); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); for (const k of shop.inks) k.resolution.copy(toonGlobals.uResolution.value); }
     const dockTop = document.getElementById('controls')!.getBoundingClientRect().top, inv = document.getElementById('inventory')!, portrait = h >= w;
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
-    const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = tray ? inv.getBoundingClientRect().top : dockTop;
+    const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = ui.tuning && portrait ? document.getElementById('sandbox')!.getBoundingClientRect().top : tray ? inv.getBoundingClientRect().top : dockTop;
     const above = turn > .02 ? 0 : Math.max(0, lift - 2.2 * (head - lift));      // follow her up once the floor is far below
     stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.12 + .07 * shape.feet * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * shape.hands * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
@@ -303,7 +319,7 @@ async function start() {
   const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min(Math.max(0, now - last) / 1000, .1);      // a frame may be stamped before the page finished loading
     last = now; if (manual) return; if (quality.frame(now - before)) lastW = 0; before = now; frame(dt); };
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-    (window as unknown as Record<string, unknown>).__shoppe = { sound, quality, audio: { EFFECTS }, bodyGLSL: { lib: BODY_LIB, skin: BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
+    (window as unknown as Record<string, unknown>).__shoppe = { sound, dials: DIALS, quality, audio: { EFFECTS }, bodyGLSL: { lib: BODY_LIB, skin: BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
   }
   frame(1 / 60); document.getElementById('loading')!.remove(); document.title = 'Potion Shoppe'; document.body.dataset.ready = '1'; requestAnimationFrame(loop);
 }

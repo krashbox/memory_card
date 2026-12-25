@@ -34,9 +34,11 @@ Her clothes have limits. They pull tight, split and break as she outgrows them, 
 
 Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discoveries, up to all 57; the shelf switcher at the bottom left changes the bottles on the racks. Some pairs do something extra together.
 
+**Sandbox** opens at 50 discoveries. It has a dial for everything a potion can change, a random mix, and saved looks to turn back into. *Skip ahead* in the menu opens it at once, along with every shelf and dose, and leaves the potions unidentified. Clothes and the shop still break, and the Neutralizer clears the dials too.
+
 Sound effects are made in code and start after the first tap or key press; `M` or the menu turns them off. The menu can also have her lines read aloud by a voice built into the device, if there is one that works offline.
 
-Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
+Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `X` opens the sandbox, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
 
 The journal, bottle assignments and settings are kept in the browser's local storage. Active effects and damage are deliberately not saved; reloading finds Tessa at her normal size with her clothes and shop whole.
 

@@ -1,4 +1,5 @@
 import type { Envelope } from './brews';
+import { isTimes, restOf, type Tuning } from './sandbox';
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
 import { ballOf } from './ball';
@@ -128,6 +129,16 @@ export class Simulation {
   private player = { turned: 0, unseen: 0, sips: 0, watched: 1 }; private aim = { turned: 0, behind: false, sips: 0 };
   observe(turned: number, behind: boolean) { this.aim.turned = turned; this.aim.behind = behind; }
 
+  // ------------------------------------------------------------ sandbox
+  /** What the dials add on top of the potions: doublings for sizes, plain amounts otherwise. `dial` follows `goal` smoothly. */
+  private goal: Tuning = {}; private dial: Tuning = {};
+  private measure(c: Channel, v: number) { return isTimes(c) ? Math.log2(v) : v; }
+  /** Sets one thing about her to a value, whatever the potions at work are doing to it. */
+  tune(c: Channel, value: number) { const d = this.dial[c] ?? 0, now = this.measure(c, this.shape()[c]) - d; this.dial[c] = d; this.goal[c] = this.measure(c, value) - now; }
+  /** Turns her into a saved shape. Potions at work are set aside; clothes and damage are not touched. */
+  become(values: Tuning) { const s = this.shape(); this.clear(); for (const c of [...MULTIPLIED, ...ADDED]) { const from = this.measure(c, s[c]), to = this.measure(c, values[c] ?? restOf(c)); if (Math.abs(from) > 1e-6 || Math.abs(to) > 1e-6) { this.dial[c] = from; this.goal[c] = to; } } }
+  get tuned() { return Object.keys(this.goal).length > 0; }
+
   // ------------------------------------------------------------ player actions
   canDrink() { return !this.drinking; }
 
@@ -144,9 +155,9 @@ export class Simulation {
     this.clear(); this.drinking = null; this.swallowed = false;
     this.events.push({ type: 'neutralized', hadEffects });
   }
-  private underInfluence() { return this.effects.length > 0 || this.pending.length > 0 || this.armedDelay > 0 || this.armedBoost > 1; }
+  private underInfluence() { return this.effects.length > 0 || this.pending.length > 0 || this.armedDelay > 0 || this.armedBoost > 1 || Object.keys(this.goal).length > 0; }
   private clear() {
-    this.effects = []; this.pending = []; this.notes = []; this.armedDelay = 0; this.armedBoost = 1; this.last = null;
+    this.goal = {}; this.dial = {}; this.effects = []; this.pending = []; this.notes = []; this.armedDelay = 0; this.armedBoost = 1; this.last = null;
     this.capped.clear(); this.settled.clear(); this.burstsDone.clear(); this.combos.clear();
   }
 
@@ -187,6 +198,7 @@ export class Simulation {
   private step(h: number) {
     this.time += h;
     const q = this.player, near = 1 - Math.exp(-h * 3.5); q.turned += (this.aim.turned - q.turned) * near; q.sips += (this.aim.sips - q.sips) * near; q.watched += (+!this.aim.behind - q.watched) * near; if (this.aim.behind) q.unseen += h;
+    for (const c of Object.keys(this.goal) as Channel[]) { const to = this.goal[c]!, v = this.dial[c]! + (to - this.dial[c]!) * (1 - Math.exp(-h * 4.5)); this.dial[c] = Math.abs(to - v) < 1e-4 ? to : v; if (this.dial[c] === 0 && to === 0) { delete this.dial[c]; delete this.goal[c]; } }
     const d = this.drinking;
     if (d) {
       const t = this.time - d.startedAt;
@@ -352,6 +364,7 @@ export class Simulation {
         }
       }
     }
+    for (const c of Object.keys(this.dial) as Channel[]) if (isAdded(c)) s[c] += this.dial[c]!; else times(c, this.dial[c]!);
     for (const c of MULTIPLIED) s[c] = log[c] ? Math.pow(2, log[c]) : 1;
     for (const c of ['cat', 'double'] as const) if (s[c] > 0) s[c] = Math.max(s[c], Math.min(1, s[c] * 4));    // all-or-nothing past a sip, then larger still
     if (s.wings > 0) s.wings = Math.max(s.wings, Math.min(1, .15 + s.wings * 1.2));

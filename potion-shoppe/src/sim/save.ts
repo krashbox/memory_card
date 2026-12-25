@@ -1,6 +1,7 @@
 import { CATALOG, CONCENTRATED_AT, DOSES, OPENING_ROSTER, WAVES, type ComboId, type Dose } from './catalog';
 import { outfitById, type OutfitId } from './outfits';
 import { BREWS, FINISHES, brewOf, isBrew, type Finish } from './brews';
+import { SANDBOX_AT, type Look } from './sandbox';
 import { rng } from './simulation';
 
 /** Bottles that fit on the two racks at once, in reading order: left rack then right rack, top to bottom. Slot 2 is the green flask. */
@@ -19,6 +20,10 @@ export interface SaveData {
   consumed: Record<string, number>;
   /** Brews she has made, in order, with every recipe found for each. `tasted` is the first dose, once she knows what it does. */
   brews: { id: string; recipes: Recipe[]; tasted?: number }[];
+  /** Shapes kept from the sandbox. */
+  looks: Look[];
+  /** The player chose to open everything without earning it. */
+  open?: boolean;
   /** Secret combinations, in the order they were found. */
   combos: ComboId[];
   settings: { measure: boolean; calm: boolean; sound: boolean; voice: boolean; outfit: OutfitId };
@@ -31,7 +36,7 @@ function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); f
 export function newSave(seed = Math.floor(Math.random() * 2 ** 31)): SaveData {
   const rest = shuffle(OPENING_ROSTER.filter((p) => p !== '01'), seed);
   rest.splice(GREEN_SLOT, 0, '01');
-  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], combos: [], settings: { measure: false, calm: false, sound: true, voice: false, outfit: 'witch' } };
+  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], looks: [], combos: [], settings: { measure: false, calm: false, sound: true, voice: false, outfit: 'witch' } };
 }
 
 export function parseSave(raw: string | null): SaveData | null {
@@ -43,7 +48,7 @@ export function parseSave(raw: string | null): SaveData | null {
     const ok = (s.version === 1 || s.version === 2) && Array.isArray(s.assignments) && new Set(s.assignments).size === s.assignments.length && s.assignments.every((p) => known.has(p))
       && OPENING_ROSTER.every((p) => s.assignments.includes(p)) && !!s.discoveries && !!s.consumed;
     if (ok && s.settings && !outfitById[s.settings.outfit]) s.settings.outfit = 'witch';
-    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], brews: Array.isArray(s.brews) ? s.brews.filter((b) => BREWS.some((q) => q.id === b?.id) && Array.isArray(b.recipes)) : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
+    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], looks: Array.isArray(s.looks) ? s.looks.filter((l) => l && typeof l.name === 'string' && l.values && Object.values(l.values).every((n) => Number.isFinite(n))) : [], brews: Array.isArray(s.brews) ? s.brews.filter((b) => BREWS.some((q) => q.id === b?.id) && Array.isArray(b.recipes)) : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
   } catch { return null; }
 }
 
@@ -69,12 +74,15 @@ export class SaveFile {
   /** Puts newly earned bottles on the shelves. Returns how many were added. */
   unlock(): number {
     const a = this.data.assignments, before = a.length;
-    WAVES.forEach((w, i) => { if (this.known >= w.at) a.push(...shuffle(w.potions.filter((p) => !a.includes(p)), this.data.seed + i + 1)); });
+    WAVES.forEach((w, i) => { if (this.known >= w.at || this.data.open) a.push(...shuffle(w.potions.filter((p) => !a.includes(p)), this.data.seed + i + 1)); });
     if (a.length > before) this.write(); return a.length - before;
   }
   /** Discoveries needed for the next bottles, or null when every shelf is open. */
-  get nextUnlock(): number | null { return WAVES.find((w) => this.known < w.at)?.at ?? null; }
-  get doses(): Dose[] { return this.known >= CONCENTRATED_AT ? DOSES : DOSES.filter((d) => d.amount <= 1); }
+  get nextUnlock(): number | null { return this.data.open ? null : WAVES.find((w) => this.known < w.at)?.at ?? null; }
+  get doses(): Dose[] { return this.known >= CONCENTRATED_AT || this.data.open ? DOSES : DOSES.filter((d) => d.amount <= 1); }
+  get sandbox() { return this.known >= SANDBOX_AT || !!this.data.open; }
+  /** Opens every shelf, dose and the sandbox at once. Nothing is identified by it. */
+  openAll() { this.data.open = true; this.unlock(); this.write(); }
   /** Returns true the first time a combination is found. */
   combine(id: ComboId): boolean { if (this.data.combos.includes(id)) return false; this.data.combos.push(id); this.write(); return true; }
   isKnown(potion: string) { return isBrew(potion) ? !!this.data.brews.find((q) => q.id === potion)?.tasted : !!this.data.discoveries[potion]; }
