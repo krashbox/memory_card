@@ -3,10 +3,11 @@ import type { GarmentId } from '../sim/garments';
 import type { OutfitId } from '../sim/outfits';
 import type { Channel } from '../sim/catalog';
 import type { Shape } from '../sim/simulation';
+import { BREWS } from '../sim/brews';
 
 export type PoseName = 'rest' | 'think' | 'inspectHands' | 'cheeks' | 'balance' | 'clasp' | 'holdSkirt' | 'fist' | 'guard' | 'hairLock' | 'hold' | 'sip';
 export type Mood = 'neutral' | 'curious' | 'suspicious' | 'pleased' | 'surprised' | 'confused' | 'embarrassed' | 'mortified' | 'concerned' | 'panicked' | 'determined' | 'relieved' | 'drinking';
-export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf';
+export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf' | 'cauldron';
 
 export const MOODS: Record<Mood, Partial<FaceParams>> = {
   neutral: { smile: .45, blush: .06 },
@@ -59,9 +60,9 @@ export function onOnset(id: string, c: Context): Beat[] {
     case '17': return [b(.1, 2.8, 'surprised', 'inspectHands', 'hands', again ? 'Boing.' : 'My elbows just... stretched?')];
     case '52': return [b(.1, 3, 'surprised', 'inspectHands', 'self', again ? 'Seconds of Second Helping.' : 'Oh. Oh, that is cozy.')];
     case '53': return [b(.1, 3, 'curious', 'holdSkirt', 'self', again ? 'Hold the skirt. Hold the skirt.' : 'My belt just sighed.')];
-    case '54': return [b(.1, 3.2, 'surprised', 'balance', 'self', again ? 'Three minutes, starting now.' : 'I can hear sand. Why can I hear sand?')];
-    case '55': return [b(.1, 3, 'surprised', 'guard', 'self', again ? 'Top half first, then.' : 'My collar is getting very far away from my belt.')];
-    case '56': return [b(.1, 3, 'surprised', 'balance', 'floor', again ? 'And down it goes.' : 'Something is settling. It’s me. I’m settling.')];
+    case '54': return [b(.1, 3.2, 'surprised', 'balance', 'self', again ? 'My skirt has opinions about this.' : 'I can hear sand. Why can I hear sand?')];
+    case '55': return [b(.1, 3, 'surprised', 'guard', 'self', again ? 'Good thing it’s a stretchy knit.' : 'This sweater used to be roomier.')];
+    case '56': return [b(.1, 3, 'surprised', 'balance', 'floor', again ? 'And down it goes.' : 'Something is settling. It’s me.')];
     case '57': return [b(.1, 3.2, 'confused', 'inspectHands', 'hands', again ? 'Fetch the big comb.' : 'My arms are tickling themselves.')];
     case '51': return [b(.1, 2.2, 'surprised', 'guard', 'self', again ? 'Ropes! Somebody hold the ropes!' : 'I squeaked. Why did I squeak?'), b(2.6, 2.8, 'panicked', 'balance', 'floor', again ? 'Mind the roof. Sorry, roof.' : 'My seams have seams!')];
     case '19': return [b(.1, 3.2, 'mortified', 'holdSkirt', 'self', again ? 'Belt off first. I always forget the belt.' : 'I only had toast this morning!')];
@@ -91,6 +92,7 @@ export function onOnset(id: string, c: Context): Beat[] {
     case '48': return [b(.4, 2.6, 'panicked', 'guard', 'self', 'It isn’t stopping. Why isn’t it stopping?')];
     case '49': return [b(.2, 2.6, 'relieved', 'clasp', 'self', 'Off comes the last one. Just the last one.')];
   }
+  const w = BREWS.find((q) => q.id === id); if (w) return [b(.1, 3.4, 'suspicious', 'inspectHands', 'self', w.onset)];
   return [];
 }
 
@@ -129,9 +131,9 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '17': return [b(0, 2.8, 'pleased', 'balance', 'hands', c.first ? 'I can’t stop flapping. It’s wonderful. It’s terrible.' : 'Wheee. I mean: noted.')];
     case '52': return [b(0, 3, 'pleased', 'clasp', 'player', c.first ? 'I feel like a very good sofa.' : 'Cozier still.')];
     case '53': return [b(0, 3, 'pleased', 'clasp', 'player', s.heft < -.05 ? 'Slender, and there it stops. How considerate.' : 'Back to my own measurements.')];
-    case '54': return [b(0, 3, 'embarrassed', 'balance', 'player', c.first ? 'I am an hourglass. Nobody turn me over.' : 'Time’s up. Again.')];
-    case '55': return [b(0, 3, 'embarrassed', 'balance', 'player', c.first ? 'I’m a goblet. Somebody write “goblet.”' : 'Goblet, second vintage.')];
-    case '56': return [b(0, 3, 'pleased', 'balance', 'player', c.first ? 'Go on, push me. I’ll come right back up.' : 'Still impossible to tip over.')];
+    case '54': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'An hourglass. Literally on time, for once.' : 'Still an hourglass.')];
+    case '55': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'Half an hourglass. Noted, with better posture.' : 'Upper half, accounted for.')];
+    case '56': return [b(0, 3, 'pleased', 'think', 'player', c.first ? 'The other half of the hourglass. Doorways, beware.' : 'Lower half, accounted for.')];
     case '57': return [b(0, 3.2, s.fur > .6 ? 'mortified' : 'confused', 'inspectHands', s.fur > .6 ? 'player' : 'hands', s.fur > .9 ? 'I am a rug. A warm, well-spoken rug.' : 'Hairy arms. Hairy legs. Noted, with a comb.')];
     case '51': return [b(0, 3.2, 'mortified', 'balance', 'player', c.first ? 'I am a parade. I am the whole parade.' : 'And a wave to the left. And a wave to the right.')];
     case '19': return s.buoyancy > .4 ? [b(0, 3, 'mortified', 'holdSkirt', 'floor', 'I am a balloon. An actual balloon!')] : [b(0, 2.8, 'mortified', 'holdSkirt', 'self', c.first ? 'I’m a dumpling. A professional dumpling.' : 'Round again. Nobody poke me.')];
@@ -152,6 +154,7 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '39': return [b(0, 2.8, 'embarrassed', 'guard', 'up', c.first ? 'I am the same height. The shop is a dollhouse.' : 'Cozy. Aggressively cozy.')];
     case '40': return [b(0, 2.8, 'surprised', 'clasp', 'up', c.first ? 'Hello! ...It echoes. It never echoed.' : 'I’ll need a map to the door.')];
   }
+  const w = BREWS.find((q) => q.id === id); if (w) return [b(0, 3.4, c.first ? 'surprised' : 'curious', 'balance', 'player', w.done)];
   return [];
 }
 
@@ -181,6 +184,9 @@ export const LINES = {
   selectKnown: ['I know this one.', 'This again? For science.'],
   noTarget: ['Nothing. Maybe it needs something to work on?', 'Flat as dishwater. It must want company.'],
   combo: ['Those two know each other!', 'Together they do THAT?'],
+  brewing: ['Stand back. Further. That’s not back.', 'Grandmother’s first rule: never lean over it.', 'It’s supposed to do that. I think it’s supposed to do that.', 'In they go. No refunds.'],
+  brewed: ['Well, that’s not either of the things I put in.', 'It changed color. Twice. While I was looking at it.', 'I have made... something.'],
+  rebrewed: ['That again! So there’s more than one way to make it.'],
   cured: ['Oh! Everything. Even the stitching!'],
   tornRelief: ['Back to me. My wardrobe, less so.', 'Five foot four, and in need of a needle.'],
   mended: ['Good as new. Better than my stitching.', 'There. Decent again.'],
@@ -199,4 +205,4 @@ export const LINES = {
 };
 
 /** Small line for whichever channel hit its limit, so a saturated dose is never silent. */
-export const cappedNote = (ch: Channel) => `Tessa has reached the limit for ${({ scale: 'overall size', hands: 'hand size', feet: 'foot size', legs: 'leg length', arms: 'arm length', head: 'head size', hair: 'hair length', armL: 'her left arm', armR: 'her right arm', legL: 'her left leg', legR: 'her right leg', tempo: 'pace', room: 'the size of the shop', buoyancy: 'lightness', glow: 'glow', muscle: 'muscle', inflate: 'roundness', plump: 'puffiness', heft: 'weight gain and loss', glassTop: 'the top bulb', glassLow: 'the bottom bulb', fur: 'fur', rubber: 'stretchiness', spring: 'bounciness', cat: 'ears and tail', wings: 'wing size', flat: 'flatness' } as Partial<Record<Channel, string>>)[ch] ?? ch}. Stronger doses are still counted, but nothing more will change.`;
+export const cappedNote = (ch: Channel) => `Tessa has reached the limit for ${({ scale: 'overall size', hands: 'hand size', feet: 'foot size', legs: 'leg length', arms: 'arm length', head: 'head size', hair: 'hair length', armL: 'her left arm', armR: 'her right arm', legL: 'her left leg', legR: 'her right leg', tempo: 'pace', room: 'the size of the shop', buoyancy: 'lightness', glow: 'glow', muscle: 'muscle', inflate: 'roundness', plump: 'puffiness', heft: 'weight gain and loss', glassTop: 'the upper glass', glassLow: 'the lower glass', fur: 'fur', rubber: 'stretchiness', spring: 'bounciness', cat: 'ears and tail', wings: 'wing size', flat: 'flatness' } as Partial<Record<Channel, string>>)[ch] ?? ch}. Stronger doses are still counted, but nothing more will change.`;

@@ -258,7 +258,7 @@ bl.normals(); bl = offset(bl, .006 + puff * side * (.014 + .003 * np.sin(ang * 2
 
 # ------------------------------------------------------------------ visible skin, split so clothing can hide parts
 skin = body.copy(); fu_ = np.maximum(fb_, fl_); skin.v = skin.v - skin.n * (.006 * smooth(-.002, .010, fu_))[:, None]      # tucks under the hems
-skin = skin.clip(.018 - fu_).normals()
+skin = skin.clip(.012 - fu_).normals()
 def past_wrist(v, w):
     f = np.full(len(v), -1.0)
     for S, sg in (('L', 1), ('R', -1)):

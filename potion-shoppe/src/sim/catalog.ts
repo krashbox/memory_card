@@ -34,11 +34,13 @@ export type EffectSpec =
   | { kind: 'recolor'; timing: Timing }
   | { kind: 'costume'; outfit: 'gothic' | 'summer'; timing: Timing }
   | { kind: 'delayNext'; seconds: number }
+  /** Something out of the cauldron: each part follows its own rhythm. `seconds` is how long it takes to show itself fully. */
+  | { kind: 'brew'; seconds: number; parts: import('./brews').BrewPart[] }
   /** Acts on other potions instead of on Tessa. */
   | { kind: 'modifier'; op: ModifierOp };
 
 export interface Potion {
-  id: string; name: string; category: 'size' | 'parts' | 'body' | 'form' | 'look' | 'magic' | 'modifier' | 'remedy';
+  id: string; name: string; category: 'size' | 'parts' | 'body' | 'form' | 'look' | 'magic' | 'modifier' | 'remedy' | 'brew';
   summary: string; effect: EffectSpec;
   taste: string; duration: string; recommended: string; notes: string;
 }
@@ -155,12 +157,12 @@ export const CATALOG: Potion[] = [
     taste: 'Butter. Then more butter.', duration: UNTIL, recommended: 'A mouthful, after loosening the belt.', notes: 'I am extremely comfortable. The chair has asked for a word.' },
   { id: '53', name: 'Light Supper', category: 'body', summary: 'Takes weight off, stopping at slender. Exactly undoes an equal dose of Second Helping.', effect: { kind: 'add', channel: 'heft', full: -1, timing: smooth(4.2) },
     taste: 'Cucumber water. Mostly the water.', duration: UNTIL, recommended: 'A mouthful. Hold on to your stockings.', notes: 'It stops by itself at slender. Sensible potion. Unlike the rest of them.' },
-  { id: '54', name: 'Sands of Time', category: 'body', summary: 'Turns her figure into an hourglass. The kitchen-timer kind: two round bulbs and hardly any middle.', effect: { kind: 'several', seconds: 4, parts: [{ channel: 'glassTop', full: 1 }, { channel: 'glassLow', full: 1, after: .8 }] },
-    taste: 'Hot glass and dry sand.', duration: UNTIL, recommended: 'A sip. Do not let anyone turn you over.', notes: 'I timed an egg. It was a very good egg.' },
-  { id: '55', name: 'Upper Glass', category: 'body', summary: 'Just the top bulb of the hourglass, from waist to collar.', effect: { kind: 'add', channel: 'glassTop', full: 1, timing: smooth(4) },
-    taste: 'Hot glass, on the way up.', duration: UNTIL, recommended: 'A sip, in something without sleeves.', notes: 'I am a wine goblet with opinions.' },
-  { id: '56', name: 'Lower Glass', category: 'body', summary: 'Just the bottom bulb of the hourglass, from waist to knee.', effect: { kind: 'add', channel: 'glassLow', full: 1, timing: smooth(4) },
-    taste: 'Hot glass, settling.', duration: UNTIL, recommended: 'A sip. Measure your doorways first.', notes: 'Impossible to knock over. I have checked. I am a skittle that wins.' },
+  { id: '54', name: 'Sands of Time', category: 'body', summary: 'Gives her an hourglass figure: fuller above and below, narrower between.', effect: { kind: 'several', seconds: 4, parts: [{ channel: 'glassTop', full: 1 }, { channel: 'glassLow', full: 1, after: .8 }] },
+    taste: 'Hot glass and dry sand.', duration: UNTIL, recommended: 'A sip. It stops by itself at a full figure.', notes: 'I expected a kitchen timer. I got a waistline. Also acceptable.' },
+  { id: '55', name: 'Upper Glass', category: 'body', summary: 'The top half of the hourglass: a fuller bust and a neater waist.', effect: { kind: 'add', channel: 'glassTop', full: 1, timing: smooth(4) },
+    taste: 'Hot glass, on the way up.', duration: UNTIL, recommended: 'A sip, in something with some give.', notes: 'Knitwear is a very forgiving invention.' },
+  { id: '56', name: 'Lower Glass', category: 'body', summary: 'The bottom half of the hourglass: fuller hips and a neater waist.', effect: { kind: 'add', channel: 'glassLow', full: 1, timing: smooth(4) },
+    taste: 'Hot glass, settling.', duration: UNTIL, recommended: 'A sip. Measure your doorways first.', notes: 'Closed three drawers without using my hands.' },
   { id: '57', name: 'Wolf’s Winter Coat', category: 'look', summary: 'Hairy arms and legs from a sip. More spreads it, then lengthens it, until only her face is not fur.', effect: { kind: 'add', channel: 'fur', full: 1, timing: smooth(5) },
     taste: 'Wet dog, cinnamon.', duration: UNTIL, recommended: 'A sip, in January.', notes: 'Saved a fortune on firewood. Spent it on combs.' },
 ];

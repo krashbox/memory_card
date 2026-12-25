@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BODY_LIB, BODY_SKIN } from './body';
+import { CAGE_LIB } from './cage';
+import { DROP_LIB, DROP_MOVE } from './soft';
 import { FABRIC_LIB, type Fabric } from './fabric';
 
 /** Shared uniforms for every cel-shaded surface. */
@@ -34,6 +36,10 @@ export interface ToonOptions {
   after?: string;
   /** Uniforms of the body shape this mesh follows; the geometry must carry `aBody`. */
   body?: Record<string, THREE.IUniform>;
+  /** Uniforms of the hanging cloth this mesh belongs to; the geometry must carry `aDrop`. Filled in once the cloth exists. */
+  drop?: Record<string, THREE.IUniform>;
+  /** Uniforms of the cage around a loose scrap; the geometry must carry `aCage`. */
+  cage?: Record<string, THREE.IUniform>;
   /** GLSL functions for `fragment` to call. */
   lib?: string;
   /** The mesh carries its rest pose in `aRest`, because its own positions have been moved. */
@@ -41,6 +47,12 @@ export interface ToonOptions {
 }
 const holeFn = (f: Fabric) => `${FABRIC_LIB}\nfloat tornAt(vec3 p, float k) { ${f.hole} return h; }`;
 
+/** Adds the movement of hanging or loose cloth to a vertex shader, after everything else. */
+export function soften(vs: string, drop?: unknown, cage?: unknown, normals = true) {
+  if (drop) { vs = vs.replace('#include <common>', `#include <common>\n${DROP_LIB}`).replace('#include <skinning_vertex>', '#include <skinning_vertex>' + DROP_MOVE); if (normals) vs = vs.replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\ndropTurn(objectNormal);'); }
+  if (cage) vs = vs.replace('#include <common>', `#include <common>\nuniform vec3 uCageSize;\n${CAGE_LIB}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${normals ? 'transformed = cageP;' : '{ vec3 cn = vec3(0., 1., 0.); cage(transformed, cn); }'}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 cageP; cage(cageP, objectNormal);');
+  return vs;
+}
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
@@ -51,7 +63,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
   const back = { value: new THREE.Color(o.back ?? o.color) };
   const bias = { value: o.bias ?? 0 };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, o.uniforms, o.body, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
+    Object.assign(s.uniforms, o.uniforms, o.body, o.drop, o.cage, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
     const decl = Object.entries(o.uniforms ?? {}).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n'), move = (o.fabric?.displace ?? '') + (o.displace ?? '');
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;\n${o.rest ? 'attribute vec3 aRest;' : ''}\n${move || o.after ? decl : ''}\n${o.fabric?.displace ? FABRIC_LIB : ''}\n${o.body ? BODY_LIB : ''}`)
@@ -59,6 +71,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>${o.body ? BODY_SKIN : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = ${o.rest ? 'aRest' : 'position'}; ${o.body ? 'transformed = shapedP;' : move}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvToonN = normalize(normalMatrix * objectNormal); vToonV = -mvPosition.xyz;\n#ifdef TOON_UV\nvToonUv = uv;\n#else\nvToonUv = vec2(0.);\n#endif');
+    s.vertexShader = soften(s.vertexShader, o.drop, o.cage);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;
@@ -74,13 +87,14 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
-        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(143., 231., 97.)), loose = ${(o.fabric.fray ?? 0).toFixed(4)} * step(.80, fract(fy)) * (.35 + .65 * fract(sin(floor(fy) * 12.9) * 43.7)); if (th > loose) discard; if (th > 0.) diffuseColor.rgb *= 1.35; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
+        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(143., 231., 97.)), loose = ${(o.fabric.fray ?? 0).toFixed(4)} * step(.80, fract(fy)) * (.35 + .65 * fract(sin(floor(fy) * 12.9) * 43.7)); float cover = clamp(.5 - (th - loose) / max(fwidth(th), 1e-5), 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= 1.35; diffuseColor.rgb *= mix(1., .30, smoothstep(-.0042, -.0030, th)) * mix(1., 1.22, smoothstep(-.012, -.010, th)); }` : ''}
         ${o.fabric?.crease ? `if (uTaut > 0.) { vec2 cq = vec2(abs(vRest.x) - ${o.fabric.crease[0].toFixed(3)}, vRest.y - ${o.fabric.crease[1].toFixed(3)}); float cl = sin(cq.y * 210. + cq.x * 120. + sin(vRest.x * 60. + vRest.z * 50.) * 1.3); diffuseColor.rgb *= 1. - .42 * uTaut * smoothstep(.62, .80, cl) * exp(-dot(cq, cq) / ${(o.fabric.crease[2] ** 2 * 1.6).toFixed(5)}); }` : ''}`)
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
-  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, o.lib?.length, Object.keys(o.uniforms ?? {})]);
+  const key = JSON.stringify([o.shade, o.fragment, o.post, o.back !== undefined, o.fabric?.hole, o.displace, o.after, o.rest, !!o.body, !!o.drop, !!o.cage, o.lib?.length, Object.keys(o.uniforms ?? {})]);
   m.customProgramCacheKey = () => key;
+  if (o.fabric) m.alphaToCoverage = true;      // smooth edges on tears
   m.userData.outline = o.outline; m.userData.back = back;
   return m;
 }
@@ -95,13 +109,13 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>): THREE.Material {
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage'> = {}): THREE.Material {
   const key = new THREE.Color(color).getHexString() + scale;
-  const hit = cloth || body ? undefined : outlineCache.get(key);
+  const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
-  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : {}) });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body);
+    Object.assign(s.uniforms, { uResolution: toonGlobals.uResolution, uOutlinePx: toonGlobals.uOutlinePx, uScale: { value: scale } }, cloth?.uniforms, body, soft.drop, soft.cage);
     if (body) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`);
     if (cloth) {
       const decl = Object.entries(cloth.uniforms).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n');
@@ -125,7 +139,8 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale * 2. / uResolution * gl_Position.w;`);
   };
-  m.customProgramCacheKey = () => 'outline' + !!body + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
-  if (!cloth && !body) outlineCache.set(key, m);
+  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); };
+  m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
+  if (!own) outlineCache.set(key, m);
   return m;
 }

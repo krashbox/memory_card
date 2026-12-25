@@ -7,12 +7,13 @@ import { CATALOG, COMBOS, DOSES, byId } from '../sim/catalog';
 import type { GarmentId } from '../sim/garments';
 import { OUTFITS, type OutfitId } from '../sim/outfits';
 import { LOOKS } from '../character/looks';
-import { PER_SHELF, type SaveFile } from '../sim/save';
+import { BREWS, FINISHES, isBrew, type Finish } from '../sim/brews';
+import { BREW_SLOT, PER_SHELF, type Recipe, type SaveFile } from '../sim/save';
 import { BOTTLE_DESIGNS } from '../world/bottles';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
-  select(slot: number): void; drink(): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  select(slot: number): void; drink(): void; brew(a: string, b: string, finish: Finish): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
   /** Magnifies the view by a factor. */
   zoom(k: number): void;
   /** Swings the camera by radians; both zero returns it to the front. */
@@ -34,6 +35,7 @@ export class Interface {
     $('neutralizer').onclick = () => act.neutralize();
     $('front').onclick = () => act.turn(0, 0);
     $('openJournal').onclick = () => { this.renderJournal(); $<HTMLDialogElement>('journal').showModal(); };
+    $('openBrew').onclick = () => this.openBrewing(); $('doBrew').onclick = () => { const [a, b] = this.mix; if (!a || !b) return; $<HTMLDialogElement>('brewing').close(); this.mix = []; act.brew(a, b, this.finish); };
     $('openMenu').onclick = () => { this.wipeArmed = false; $('wipe').textContent = 'Start a new journal'; $('menuNote').textContent = ''; this.renderWardrobe(); $<HTMLDialogElement>('menu').showModal(); };
     for (const d of document.querySelectorAll('dialog')) {
       d.querySelector<HTMLButtonElement>('.close')!.onclick = () => d.close();
@@ -58,14 +60,34 @@ export class Interface {
 
   setIcons(icons: string[], neutral: string) { this.icons = icons; $<HTMLImageElement>('nicon').src = neutral; this.refresh(); }
   get page() { return Math.floor(this.slot / PER_SHELF); }
-  get pages() { return Math.ceil(this.save.data.assignments.length / PER_SHELF); }
+  /** Shelves of the shop's own bottles, then every shelf there is, brews included. */
+  get ownPages() { return Math.ceil(this.save.data.assignments.length / PER_SHELF); }
+  private get shelfName() { const n = this.save.data.brews.length > PER_SHELF ? ` ${this.page - BREW_SLOT / PER_SHELF + 1}` : ''; return this.slot >= BREW_SLOT ? `Brews${n}` : `Shelf ${this.page + 1} of ${this.ownPages}`; }
   private trayFor = '';
   private stockTray() {
-    const n = this.save.data.assignments.length, first = this.page * PER_SHELF, key = `${first}/${n}/${this.icons.length}`; if (key === this.trayFor) return; this.trayFor = key;
-    $('inventory').replaceChildren(...Array.from({ length: Math.min(PER_SHELF, n - first) }, (_, i) => { const b = document.createElement('button'), at = first + i; b.innerHTML = `<img alt="" src="${this.icons[at] ?? ''}">`; b.onclick = () => this.act.select(at); return b; }));
-    $('pager').hidden = this.pages < 2; $('shelfNo').textContent = `Shelf ${this.page + 1} of ${this.pages}`; $<HTMLButtonElement>('prevShelf').disabled = this.page === 0; $<HTMLButtonElement>('nextShelf').disabled = this.page === this.pages - 1;
+    const first = this.page * PER_SHELF, here = this.save.filled.filter((s) => s >= first && s < first + PER_SHELF), shelves = this.save.shelves, key = `${first}/${here.length}/${shelves.join()}/${this.icons.length}/${this.icons.filter(Boolean).length}`; if (key === this.trayFor) return; this.trayFor = key;
+    $('inventory').replaceChildren(...here.map((at) => { const b = document.createElement('button'); b.innerHTML = `<img alt="" src="${this.icons[at] ?? ''}">`; b.onclick = () => this.act.select(at); return b; }));
+    $('pager').hidden = shelves.length < 2; $('shelfNo').textContent = this.shelfName; $<HTMLButtonElement>('prevShelf').disabled = this.page === shelves[0]; $<HTMLButtonElement>('nextShelf').disabled = this.page === shelves[shelves.length - 1];
   }
-  turnShelf(by: number) { const p = this.page + by; if (p >= 0 && p < this.pages) this.act.select(Math.min(this.save.data.assignments.length - 1, p * PER_SHELF + this.slot % PER_SHELF)); }
+  turnShelf(by: number) { const all = this.save.shelves, p = all[all.indexOf(this.page) + by]; if (p === undefined) return; const here = this.save.filled.filter((s) => Math.floor(s / PER_SHELF) === p); this.act.select(Math.min(here[here.length - 1], p * PER_SHELF + this.slot % PER_SHELF)); }
+
+  // ------------------------------------------------------------ the cauldron
+  private mix: string[] = []; private finish: Finish = 'simmer'; private cooking = false;
+  brewing(on: boolean) { this.cooking = on; $<HTMLButtonElement>('openBrew').disabled = on; }
+  openBrewing() { if (this.cooking || document.querySelector('dialog[open]')) return; this.mix = []; this.renderBrewing(); $<HTMLDialogElement>('brewing').showModal(); }
+  /** How to refer to a bottle: by name once identified, otherwise by its looks. */
+  private called(id: string) { return this.save.isKnown(id) ? byId[id].name : cap(BOTTLE_DESIGNS[this.save.slotOf(id)].label); }
+  private renderBrewing() {
+    const s = this.save, icon = (id: string) => `<img alt="" src="${this.icons[s.slotOf(id)] ?? ''}">`, [a, b] = this.mix;
+    $('mix').innerHTML = [a, b].map((id, i) => `<span class="${id ? 'full' : ''}">${id ? icon(id) : ''}<b>${id ? esc(this.called(id)) : i ? 'Second bottle' : 'First bottle'}</b></span>`).join('<i>+</i>');
+    if (!$('stock').childElementCount || this.stocked !== s.data.assignments.join()) { this.stocked = s.data.assignments.join(); $('stock').replaceChildren(...s.data.assignments.map((id) => { const q = document.createElement('button'); q.dataset.id = id; q.onclick = () => { const at = this.mix.indexOf(id); if (at >= 0) this.mix.splice(at, 1); else { if (this.mix.length > 1) this.mix.pop(); this.mix.push(id); } this.renderBrewing(); }; return q; })); }
+    for (const q of $('stock').children as unknown as HTMLButtonElement[]) { const id = q.dataset.id!; q.setAttribute('aria-pressed', String(this.mix.includes(id))); q.innerHTML = `${icon(id)}<span>${esc(this.called(id))}</span>`; }
+    $('finish').replaceChildren(...FINISHES.map((f) => { const q = document.createElement('button'), was = a && b ? s.tried(a, b, f.id) : null; q.setAttribute('aria-pressed', String(f.id === this.finish)); q.innerHTML = `<b>${f.name}</b><small>${a && b ? (was ? `Makes ${s.isKnown(was) ? esc(byId[was].name) : 'a brew you have not identified'}` : 'Never tried') : '&nbsp;'}</small>`; q.onclick = () => { this.finish = f.id; this.renderBrewing(); }; return q; }));
+    const ready = $<HTMLButtonElement>('doBrew'); ready.disabled = !(a && b);
+    const leads = s.hunches(); $('hunches').innerHTML = leads.length ? leads.map((h) => `<li>${esc(h.clue)} <em>Start with ${esc(byId[h.with].name)}, ${FINISHES.find((f) => f.id === h.finish)!.how}.</em></li>`).join('') : `<li>${s.data.brews.length === BREWS.length ? 'Every brew has been made. Grandmother would be alarmed.' : 'Identify a potion or two first. It is hard to have a hunch about a bottle you know nothing about.'}</li>`;
+  }
+  private stocked = '';
+  private recipe([a, b, f]: Recipe) { return `${esc(this.called(a))} and ${esc(this.called(b))}, ${FINISHES.find((q) => q.id === f)!.how}`; }
 
   private renderWardrobe() {
     $('outfits').replaceChildren(...OUTFITS.map((o) => {
@@ -79,11 +101,12 @@ export class Interface {
 
   private key(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
-    const k = e.key.toLowerCase(), at = this.slot % PER_SHELF, first = this.slot - at, left = at < 6, count = this.save.data.assignments.length;
-    const go = (to: number) => { if (first + to < count) this.act.select(first + to); };
+    const k = e.key.toLowerCase(), at = this.slot % PER_SHELF, first = this.slot - at, left = at < 6;
+    const go = (to: number) => { if (this.save.potionAt(first + to)) this.act.select(first + to); };
     if (k === 'n') this.act.neutralize();
     else if (k === 'd') this.act.drink();
     else if (k === 'j') $('openJournal').click();
+    else if (k === 'b') this.openBrewing();
     else if (k === '[') this.setDose(this.dose - 1);
     else if (k === ']') this.setDose(this.dose + 1);
     else if (k === 'q') this.act.turn(-.26, 0);
@@ -104,7 +127,7 @@ export class Interface {
   }
 
   setDose(i: number) { this.dose = Math.min(this.save.doses.length - 1, Math.max(0, i)); this.refresh(); }
-  label(slot: number) { const p = this.save.data.assignments[slot]; return this.save.isKnown(p) ? byId[p].name : 'Unknown'; }
+  label(slot: number) { const p = this.save.potionAt(slot)!; return this.save.isKnown(p) ? byId[p].name : isBrew(p) ? 'New brew' : 'Unknown'; }
 
   refresh() {
     this.stockTray(); this.dose = Math.min(this.dose, this.save.doses.length - 1);
@@ -137,7 +160,10 @@ export class Interface {
         <dl><dt>Bottle</dt><dd>${cap(BOTTLE_DESIGNS[slot].label)}</dd><dt>Taste</dt><dd>${esc(p.taste)}</dd><dt>Lasts</dt><dd>${esc(p.duration)}</dd><dt>Advised</dt><dd>${esc(p.recommended)}</dd><dt>First dose</dt><dd>${DOSES.find((x) => x.amount === e.firstDose)?.label ?? e.firstDose}</dd><dt>Trials</dt><dd>${times(d.consumed[id] ?? 0)}</dd></dl></div></article>`;
     });
     const combos = d.combos.map((id) => COMBOS.find((c) => c.id === id)!).map((c) => `<article class="entry"><span class="pair">${c.parts.map((p) => `<img alt="" src="${this.icons[d.assignments.indexOf(p)] ?? ''}">`).join('')}</span><div><h3>${esc(c.name)}</h3><p>${c.parts.map((p) => (this.save.isKnown(p) ? esc(byId[p].name) : 'an unidentified bottle')).join(' with ')}. ${c.parts.every((p) => this.save.isKnown(p)) ? `${esc(c.summary)}</p><p class="note">“${esc(c.notes)}”` : 'Identify both to write this one up properly.'}</p></div></article>`);
-    if (combos.length) rows.unshift('<h3 class="part">Combinations</h3>', ...combos, '<h3 class="part">Potions</h3>');
+    const brews = d.brews.map(({ id, recipes, tasted }) => { const p = byId[id], known = !!tasted; return `<article class="entry"><img alt="" src="${this.icons[this.save.slotOf(id)] ?? ''}"><div><h3>${known ? esc(p.name) : 'Unidentified brew'}</h3><p>${known ? esc(p.summary) : 'Made, but nobody has been brave enough to say what it does.'}</p>${known ? `<p class="note">“${esc(p.notes)}”</p>` : ''}
+        <dl><dt>${recipes.length > 1 ? 'Recipes' : 'Recipe'}</dt><dd>${recipes.map((r) => this.recipe(r)).join('.<br>')}.</dd>${known ? `<dt>Taste</dt><dd>${esc(p.taste)}</dd><dt>Advised</dt><dd>${esc(p.recommended)}</dd>` : ''}<dt>Trials</dt><dd>${times(d.consumed[id] ?? 0)}</dd></dl></div></article>`; });
+    if (combos.length || brews.length) rows.unshift('<h3 class="part">Potions</h3>'); if (brews.length) rows.unshift(`<h3 class="part">Brews, ${brews.length} of ${BREWS.length}</h3>`, ...brews);
+    if (combos.length) rows.unshift('<h3 class="part">Combinations</h3>', ...combos);
     d.assignments.forEach((id, slot) => { if (!d.discoveries[id]) rows.push(`<article class="entry unknown"><img alt="" src="${this.icons[slot]}"><div><h3>Unknown</h3><p>${cap(BOTTLE_DESIGNS[slot].label)}. ${times(d.consumed[id] ?? 0)}${d.consumed[id] ? ', not yet identified' : ''}.</p></div></article>`); });
     $('jlist').innerHTML = rows.join('');
   }

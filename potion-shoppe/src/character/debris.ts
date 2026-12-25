@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { outlineMaterial } from './toon';
+import { outlineMaterial, soften } from './toon';
 import type { GarmentId } from '../sim/garments';
+import { Cage } from './cage';
+import type { Ball } from './soft';
 import type { Tessa } from './tessa';
 
-interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; rest: boolean; floaty: number }
+interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; rest: boolean; floaty: number; /** Cloth is simulated; metal is a rigid lump */ cage?: Cage }
 /** How each garment comes apart. `split` sorts a rest-pose point into a piece number. */
 const BREAK: Record<GarmentId, { parts: number; split: (x: number, y: number, z: number) => number; throw: [number, number, number]; floaty: number }> = {
   capelet: { parts: 1, split: () => 0, throw: [0, .3, -1.5], floaty: 2.6 },
@@ -37,23 +39,29 @@ export class Debris {
         bins.forEach((b, i) => { const count = b.pos.length / 3 - starts[i]; if (count) b.tone.push({ from: starts[i], count, mesh: n }); });
       }
       bins.forEach((b, i) => {
-        if (!b.pos.length) return; const at = new THREE.Group(), turn = new THREE.Object3D(), all = new THREE.BufferGeometry(); all.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); all.computeBoundingBox();
+        if (!b.pos.length) return; const soft = kind !== 'metal', at = new THREE.Group(), turn = new THREE.Object3D(), all = new THREE.BufferGeometry(); all.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); all.computeBoundingBox();
         const mid = all.boundingBox!.getCenter(new THREE.Vector3()), half = all.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(.5);
-        for (const q of b.tone) {
-          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.setAttribute('aRest', new THREE.Float32BufferAttribute(b.rest.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
-          const m = new THREE.Mesh(g, tessa.scrap(q.mesh)); m.castShadow = true; m.receiveShadow = true; turn.add(m, new THREE.Mesh(g, outlineMaterial('#17111c')));
-        }
-        at.position.copy(mid); at.add(turn); this.group.add(at);
         const away = mid.clone().sub(center).setY(0); if (away.length() < .05 * scale) away.set(0, 0, kind === 'metal' ? 1 : 0); away.normalize();
-        const sp = Math.sqrt(scale), V = kind === 'metal' ? new THREE.Vector3(.5 + .3 * i, 1.6, 2.3) : new THREE.Vector3(away.x * Math.abs(how.throw[0]), how.throw[1], away.z * Math.abs(how.throw[0]) * .6 + how.throw[2]);
-        this.pieces.push({ garment, at, turn, v: V.multiplyScalar(sp), w: new THREE.Vector3((i % 2 ? 1 : -1) * (kind === 'metal' ? 9 : 1.6), kind === 'metal' ? 5 : .5, (i % 2 ? -1 : 1) * 1.3), size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
+        const sp = Math.sqrt(scale), v0 = (kind === 'metal' ? new THREE.Vector3(.5 + .3 * i, 1.6, 2.3) : new THREE.Vector3(away.x * Math.abs(how.throw[0]), how.throw[1], away.z * Math.abs(how.throw[0]) * .6 + how.throw[2])).multiplyScalar(sp), w0 = new THREE.Vector3((i % 2 ? 1 : -1) * (kind === 'metal' ? 9 : 1.6), kind === 'metal' ? 5 : .5, (i % 2 ? -1 : 1) * 1.3);
+        const cage = soft ? new Cage(all.boundingBox!.clone(), v0, w0.clone(), how.floaty, i * 1.7) : undefined, box = all.boundingBox!, span = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(1e-9, 1e-9, 1e-9)), uni = cage?.uniforms;
+        const shade = uni && new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (shade && uni) { shade.onBeforeCompile = (s) => { Object.assign(s.uniforms, uni); s.vertexShader = soften(s.vertexShader, undefined, uni, false); }; shade.customProgramCacheKey = () => 'cage-depth'; }
+        for (const q of b.tone) {
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.setAttribute('aRest', new THREE.Float32BufferAttribute(b.rest.slice(q.from * 3, (q.from + q.count) * 3), 3)); if (cage) { const c = new Float32Array(q.count * 3); for (let n = 0; n < q.count; n++) { const at3 = (q.from + n) * 3; c.set([(b.pos[at3] - box.min.x) / span.x, (b.pos[at3 + 1] - box.min.y) / span.y, (b.pos[at3 + 2] - box.min.z) / span.z], n * 3); } g.setAttribute('aCage', new THREE.BufferAttribute(c, 3)); } g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
+          const m = new THREE.Mesh(g, tessa.scrap(q.mesh, uni)); if (shade) m.customDepthMaterial = shade; m.castShadow = true; m.receiveShadow = true; const edge = new THREE.Mesh(g, outlineMaterial('#17111c', 1, undefined, undefined, { cage: uni })); m.frustumCulled = edge.frustumCulled = !cage; turn.add(m, edge);
+        }
+        if (!cage) at.position.copy(mid); at.add(turn); this.group.add(at);
+        this.pieces.push({ garment, at, turn, cage, v: v0, w: w0, size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
       });
     }
   }
   /** Once the magic lets go, loose cloth returns to the size it was sewn. */
   release() { for (const p of this.pieces) p.released = true; }
-  update(dt: number) {
+  update(dt: number, balls: Ball[]) {
     for (const p of this.pieces) {
+      if (p.cage) {
+        const to = p.released ? 1 / p.born : 1; if (p.size !== to) { let s = THREE.MathUtils.damp(p.size, to, 5, dt); if (Math.abs(s / to - 1) < .004) s = to; p.cage.scale(s / p.size, .42); p.size = s; }
+        p.cage.update(dt, balls); continue;
+      }
       const shrink = p.released && p.born !== 1 ? 1 / p.born : null;
       if (shrink !== null && p.size !== shrink) { const s = THREE.MathUtils.damp(p.size, shrink, 5, dt), k = s / p.size; p.size = Math.abs(s - shrink) < .002 ? shrink : s; p.at.position.x *= k; p.at.position.z *= k; const r = Math.hypot(p.at.position.x, p.at.position.z); if (r < .42) { p.at.position.x *= .42 / Math.max(r, .05); p.at.position.z *= .42 / Math.max(r, .05); } p.rest = false; }
       if (p.rest) continue;

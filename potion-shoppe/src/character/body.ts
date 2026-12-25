@@ -1,14 +1,15 @@
 import * as THREE from 'three';
+import { DROP_LIB, DROP_MOVE } from './soft';
 
 /**
  * Body shapes that bones cannot make: one round ball for inflation, separate muscles for strength, padding for
- * weight, and the two bulbs of an hourglass.
+ * weight, and a fuller figure.
  *
  * Both are functions of the rest pose, evaluated the same way on skin and on everything worn over it. The ball
  * keeps layers in order because it only ever moves points outward along the same lines, so cloth stays outside skin.
  *
  * aBody.x  how much a point belongs to the torso (1), limbs and head (0), or hangs over the body like hair (2)
- * aBody.z  the same as x, except that the crop top and shorts ride the ball in one piece
+ * aBody.z  the same as x, except that the shorts ride the ball in one piece
  * aBody.y  how far out the layer sits: 1 for skin, a little more for each layer above it
  */
 interface Muscle { at: [number, number, number]; size: [number, number, number]; out: number }
@@ -35,26 +36,26 @@ const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
-  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass;
-  /** Radius of an hourglass bulb at a height, and how steeply it leans. */
-  vec2 bulb(float y, float c, float big) { float h = .190, q = clamp((y - c) / h, -.985, .985), s = sqrt(1. - q * q); return vec2(.064 + big * s, big * q / (h * s)); }
+  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
     if (uBuild.x > 0. && aBody.x < 1.5) {
       vec3 q = vec3(abs(p.x), p.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)}, ${m.out.toFixed(4)});`).join('\n      ')}
-      o *= uBuild.x; g *= uBuild.x * m; p += n * (o * (1. + (aBody.y - 1.) * .8) + .10 * max(0., uBuild.x - 1.) * min(aBody.y - 1., .5)); n = normalize(n - (g - n * dot(g, n)));
+      o *= uBuild.x; g *= uBuild.x * m; p += n * (o * (1. + min(aBody.y - 1., .3) * .9) + .26 * max(0., uBuild.x - 1.) * min(aBody.y - 1., .5) * clamp(o / .012, 0., 1.)); n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
+    if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
+    if (strand) p.z -= .020 * smoothstep(1.36, 1.14, p.y) * smoothstep(.02, -.05, p.z);      // clear of the capelet
     if (uBuild.y != 0. && !(strand && p.y > 1.38)) {      // weight settles round the middle first
       float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.26 + .26 * low) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
-      p.xz *= mix(1., f, torso); if (k > 0.) { p.z += torso * k * .062 * low * side; n = normalize(n + vec3(0., (p.y - .985) * 4.5 * min(k, 1.5) * low * side * torso, 0.)); }
+      p.xz *= mix(1., f, torso); if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += torso * k * .062 * low * side; n = normalize(n + vec3(0., (p.y - .985) * 4.5 * min(k, 1.5) * low * side * torso, 0.)); }
     }
-    if (uGlass.x + uGlass.y > 0. && !(strand && p.y > 1.38)) {
-      float up = smoothstep(1.020, 1.075, p.y); vec2 big = min(uGlass / .4, 1.); big = big * big * (3. - 2. * big) * vec2(up, 1. - up) * step(.45, p.y); vec2 a = bulb(p.y, 1.225, .07 + .155 * uGlass.x), b = bulb(p.y, .850, .07 + .165 * uGlass.y), r = mix(b, a, up);
-      vec2 u = p.xz / vec2(.160, .125); float l = max(length(u), 1e-4), g = (big.x + big.y) * torso; vec2 d = u / l, at = d * vec2(r.x, r.x);
-      if (strand) { float far = length(p.xz / vec2(1., 1.)); if (far < r.x * 1.07) p.xz = mix(p.xz, at * (1.07 + .2 * far), g); }
-      else { p.xz = mix(p.xz, at * pow(l, .16) * (1. + .30 * (aBody.y - 1.)), g); n = normalize(mix(n, normalize(vec3(d.x, r.y, d.y)), g)); }
+    if (uGlass.x + uGlass.y > 0. && !strand) {      // a full figure: chest, waist and hips
+      float on = max(torso, 1. - smoothstep(.86, .93, p.y)), waist = exp(-pow((p.y - 1.055) / .050, 2.)), hip = exp(-pow((p.y - .875) / (p.y > .875 ? .095 : .170), 2.)), over = 1. + (aBody.y - 1.) * .5;
+      p.xz *= 1. - on * .13 * max(uGlass.x, uGlass.y) * waist; p.x *= 1. + on * .20 * uGlass.y * hip; p.z *= 1. + on * .05 * uGlass.y * hip;
+      vec3 d = vec3(abs(p.x) - .062, p.y - 1.212, p.z - .085) / vec3(.066, .062, .085); float e = torso * uGlass.x * exp(-dot(d, d)); p.z += .042 * e * over; p.x += sign(p.x) * .010 * e * smoothstep(0., .04, abs(p.x));
+      n = normalize(n + torso * uGlass.x * exp(-dot(d, d)) * vec3(sign(p.x) * d.x * .55 * smoothstep(0., .04, abs(p.x)), d.y * .75, .15));
     }
     float w = uBallA.x * min(aBody.z, 1.); if (w <= 0.) return;
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
@@ -62,7 +63,7 @@ export const BODY_LIB = `
       vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.045 + .05 * clamp(r, 0., 1.)); if (p.y < ${(1.40).toFixed(2)}) { p = mix(p, middle + d / max(r, 1e-4) * far * size, w); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
     }
     vec3 u = (p - vec3(0., 1.075, 0.)) / vec3(.160, .310, .125); float r = max(length(u), 1e-4); vec3 d = u / r;
-    p = mix(p, middle + d * size * pow(r, .12) * (1. + .085 * (aBody.y - 1.)), w); n = normalize(mix(n, normalize(d / size), w));
+    p = mix(p, middle + d * size * pow(r, .12) * (1. + .16 * min(aBody.y - 1., .5)), w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
@@ -71,17 +72,20 @@ const OVER_LAYER: Record<string, number> = { bra: 1.16, shorts: 1.16, tights: 1.
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, uJig: { value: new THREE.Vector4() } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
-  constructor() {
-    this.depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uniforms); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 shapedN = normal; shapeBody(transformed, shapedN);').replace('#include <skinbase_vertex>', '#include <skinbase_vertex>' + BODY_SKIN); };
-    this.depth.customProgramCacheKey = () => 'body-depth';
+  /** The same for the mesh of one hanging garment. */
+  hanging(drop: Record<string, THREE.IUniform>) { const d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); this.cast(d, drop); return d; }
+  constructor() { this.cast(this.depth); }
+  private cast(depth: THREE.MeshDepthMaterial, drop?: Record<string, THREE.IUniform>) {
+    depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uniforms, drop); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 shapedN = normal; shapeBody(transformed, shapedN);').replace('#include <skinbase_vertex>', '#include <skinbase_vertex>' + BODY_SKIN); if (drop) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${DROP_LIB}`).replace('#include <skinning_vertex>', '#include <skinning_vertex>' + DROP_MOVE); };
+    depth.customProgramCacheKey = () => 'body-depth' + !!drop;
   }
   affects(mesh: string) { return !APART.includes(mesh); }
   /** Works out which points belong to the torso from their bone weights. */
   prepare(mesh: string, g: THREE.BufferGeometry, bones: string[]) {
-    const p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, out = new Float32Array(p.count * 3), whole = /^(skirt|belt|clasp|capelet)/.test(mesh), base = mesh === 'bra' || mesh === 'shorts', layer = OVER_LAYER[mesh] ?? 1;
+    const p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, out = new Float32Array(p.count * 3), whole = /^(skirt|belt|clasp|capelet)/.test(mesh), base = mesh === 'shorts', layer = OVER_LAYER[mesh] ?? 1;
     const torso = new Set(TORSO.map((n) => bones.indexOf(n)));
     for (let i = 0; i < p.count; i++) {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);

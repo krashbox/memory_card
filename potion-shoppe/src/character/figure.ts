@@ -20,7 +20,7 @@ export class Figure {
 
   /** Whole-body squash from Springwater and jelly, flattening from Paper Thin. */
   private stretch(s: Shape, calm: boolean) {
-    const amp = calm ? .25 : 1, b = amp * ((s.spring < 1 ? s.spring * .17 : .17 + .55 * (1 - 1 / s.spring)) * Math.sin(this.time * 6.4) + s.gel * .028 * Math.sin(this.time * 12.5)), wide = 1 - b * .55;
+    const amp = calm ? .25 : 1, b = amp * ((s.spring < 1 ? s.spring * .17 : .17 + .55 * (1 - 1 / s.spring)) * Math.sin(this.time * 6.4) + s.gel * (.012 * Math.sin(this.time * 12.5) + .55 * this.tessa.soft.jelly.at.w)), wide = 1 - b * .55;
     return new THREE.Vector3(wide, 1 + b, wide / (1 + 24 * s.flat));
   }
   /**
@@ -33,7 +33,10 @@ export class Figure {
     this.root.makeTranslation(place.x, up, 0).multiply(new THREE.Matrix4().makeRotationZ(place.turn * Math.PI)).multiply(new THREE.Matrix4().makeTranslation(0, -mid, 0)).scale(k.multiplyScalar(S));
     tessa.rig.root.copy(this.root); tessa.dress(wardrobe, shape.outfit, shape.outfitMix);
     animator.update(step, shape, place.turn > .02 ? 0 : place.lift / S, dir); animator.fitHat(place.headroom / S);
-    const ball = ballOf(shape.inflate); tessa.rig.write(); tessa.wings.update(this.time, tessa.rig.by.upperChest.bone.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -ball.blend * Math.max(0, ball.wide * .8 - .13))), shape.wings, 1 + Math.min(shape.wings, 5));
+    const ball = ballOf(shape.inflate), jig = tessa.soft.jelly.at;
+    tessa.soft.strands(step, this.root, S, place.lift / S, ball, Math.max(ball.blend * (1 + shape.inflate * .3), shape.plump, shape.heft, shape.gel), dir.calm);
+    tessa.body.uniforms.uJig.value.copy(jig); tessa.body.uniforms.uBallA.value.z *= 1 + jig.w; tessa.body.uniforms.uBallB.value.x *= 1 - jig.w * .5;
+    tessa.rig.write(); tessa.soft.cloth(step, 1 - ball.blend, dir.calm); tessa.wings.update(this.time, tessa.rig.by.upperChest.bone.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -ball.blend * Math.max(0, ball.wide * .8 - .13))), shape.wings, 1 + Math.min(shape.wings, 5));
     this.head.setFromMatrixPosition(tessa.rig.by.head.bone.matrixWorld);
 
     const paint = (base: THREE.Color, hsl: Shape['hairColor']) => (hsl ? base.clone().lerp(new THREE.Color().setHSL(...hsl), shape.colorMix) : base);

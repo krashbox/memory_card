@@ -5,7 +5,7 @@
 export const FABRIC_LIB = `
   float tri(float x) { return abs(fract(x) - .5) * 2.; }
   float jag(vec3 p) { return (tri(p.y * 47. + p.x * 21.) - .5) * .010 + (tri(p.y * 113. - p.z * 60.) - .5) * .005; }
-  float gap(vec3 p, vec3 c, vec3 r) { vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
+  float gap(vec3 p, vec3 c, vec3 r) { r = max(r, vec3(1e-4)); vec3 q = (p - c) / r; return (1. - length(q)) * min(r.x, min(r.y, r.z)) + jag(p) * .8; }
   float slit(float along, float across, float w) { return along <= 0. ? -.05 : w * sqrt(min(along, 1.)) - abs(across) + jag(vec3(across, along * .3, 0.)) * min(1., along * 6.); }
   // Position along an arm (0 shoulder, 1 wrist) and distance from its axis.
   vec2 arm(vec3 p) { vec2 d = vec2(.274, -.300), q = vec2(abs(p.x), p.y) - vec2(.135, 1.284); float t = dot(q, d) / dot(d, d); return vec2(t, length(q - d * t)); }
@@ -44,12 +44,16 @@ export const FABRICS: Record<string, Fabric> = {
     displace: 'transformed.y += uTaut * .040 * smoothstep(.95, .56, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
   },
   tights: {
-    when: 'uToes.x + uToes.y > 0.', fray: .006,
+    when: 'true', fray: .006,
     hole: `${side} vec2 q = m.xz - vec2(mix(.150, .086, smoothstep(.05, .75, p.y)), mix(.02, .045, smoothstep(.05, .5, p.y))); float an = atan(q.x, q.y), run = -.05;
-      float rung = step(.30, fract(p.y * 88.));
-      float len = .30 * k; if (rung > 0.) { run = max(run, (.004 + .010 * k) * step(abs(p.y - .52), len) - abs(an - .55) * .055); run = max(run, (.003 + .009 * k) * step(abs(p.y - .30), len * .8 * s) - abs(an + 2.2) * .045); run = max(run, .010 * k * step(abs(p.y - .60), len * .5) - abs(an + .7) * .06); }
-      float h = max(run, gap(m, vec3(.098, .585, .115), vec3(.034, .050, .05) * k * s)); h = max(h, gap(m, vec3(.112, .425, .095), vec3(.032, .040, .05) * k * (1.75 - s)));
+      // Ladders: irregular rungs, tapering at both ends, and different on each leg.
+      float left = step(0., p.x), rung = step(.36, fract(p.y * 64. + sin(p.y * 97.) * .33));
+      vec3 c1 = mix(vec3(.36, -.45, .22), vec3(.55, .50, .29), left), c2 = mix(vec3(.62, 2.5, .13), vec3(.27, -2.2, .20), left);      // height, angle, reach
+      float t1 = 1. - pow((p.y - c1.x) / (c1.z * k + .001), 2.), t2 = 1. - pow((p.y - c2.x) / (c2.z * k + .001), 2.);
+      if (t1 > 0.) run = max(run, (.012 * k) * sqrt(t1) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0.) run = max(run, (.010 * k) * sqrt(t2) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
+      float h = max(run, gap(p, mix(vec3(-.120, .665, .100), vec3(.098, .575, .115), left), mix(vec3(.026, .036, .05), vec3(.036, .050, .05), left) * k)); h = max(h, gap(p, mix(vec3(-.105, .445, .095), vec3(.130, .380, .080), left), mix(vec3(.036, .046, .05), vec3(.020, .030, .05) * max(0., k - .3) * 1.4, left) * k));
       h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
+      h = max(h, p.y - .790);      // the shorts take over from here
       // Toes first: the tip wears through, then the knit rolls back over the foot.
       float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .11) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.); h = max(h, p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007); }`,
     crease: [.09, .47, .03],

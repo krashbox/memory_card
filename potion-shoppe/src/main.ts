@@ -16,7 +16,8 @@ import { DRINK_LENGTH, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Sha
 import { Interface } from './ui/ui';
 import { BOTTLE_DESIGNS, Bottle } from './world/bottles';
 import { cracks, radial } from './world/paint';
-import { SHELF_SCALE, Shop } from './world/shop';
+import { COOKING } from './world/cauldron';
+import { CAULDRON, SHELF_SCALE, Shop } from './world/shop';
 import { StageCamera } from './world/stage-camera';
 
 const { clamp, smoothstep, lerp, damp } = THREE.MathUtils;
@@ -58,10 +59,15 @@ async function start() {
     select(slot) {
       if (slot === ui.slot) return;
       const page = ui.page; ui.slot = slot; if (ui.page !== page) { if (sim.drinking) { ui.slot = fetched ?? slot; return; } stockPage(); } ui.refresh(); shop.select(slot % PER_SHELF); idleAt = clock + 9;
-      if (!sim.drinking && !sim.isChanging()) quip(pick(save.isKnown(save.data.assignments[slot]) ? LINES.selectKnown : LINES.selectUnknown), 'curious', 'think', 'bottle', 3);
+      if (!sim.drinking && !sim.isChanging()) quip(pick(save.isKnown(save.potionAt(slot)!) ? LINES.selectKnown : LINES.selectUnknown), 'curious', 'think', 'bottle', 3);
       if (Math.random() < .55) ui.hush();
     },
-    drink() { if (sim.drink(save.data.assignments[ui.slot], save.doses[ui.dose].amount)) { fetched = ui.slot; recover = null; } },
+    drink() { if (sim.drink(save.potionAt(ui.slot)!, save.doses[ui.dose].amount)) { fetched = ui.slot; recover = null; } },
+    brew(a, b, finish) {
+      if (cooking) return; const made = save.brew(a, b, finish), slot = save.slotOf(made.id); cooking = { ...made, at: clock + COOKING };
+      shop.cauldron.brew(BOTTLE_DESIGNS[save.slotOf(a)], BOTTLE_DESIGNS[save.slotOf(b)], BOTTLE_DESIGNS[slot]); ui.brewing(true); if (stage.turned) { if (calm()) stage.front(); else stage.recenter(); }
+      if (!sim.drinking) quip(pick(LINES.brewing), 'curious', 'guard', 'cauldron', COOKING);
+    },
     neutralize() {
       const from = sim.shape(), lift = sim.lift(from), before = sim.effects.length; sim.neutralize(); debris.release();
       if (before) recover = { from, lift, at: clock };
@@ -81,18 +87,20 @@ async function start() {
       return '';
     },
     resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
-    newJournal() { save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
+    newJournal() { cooking = null; ui.brewing(false); save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
     settingsChanged() {},
-    zoom: (k) => stage.pinch(k),
+    // Keys zoom toward her face; pinches and wheels zoom wherever the pointer is.
+    zoom(k) { const h = her.head.clone().project(stage.camera), t = k > 1 ? .5 : 0; stage.pinch(k, h.x, h.y, -h.x * t, (.02 - h.y) * t); },
     turn(yaw, rise) { if (yaw || rise) { stage.grab(); stage.drag(yaw, rise, 1); stage.release(false); } else if (calm()) stage.front(); else stage.recenter(); },
   });
-  let fetched: number | null = null;
-  const stockPage = () => shop.stock(Array.from({ length: PER_SHELF }, (_, i) => { const n = ui.page * PER_SHELF + i; return n < save.data.assignments.length ? BOTTLE_DESIGNS[n] : undefined; }));
-  putOn(save.data.settings.outfit); shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.data.assignments.length)); photograph();
+  let fetched: number | null = null, cooking: { id: string; fresh: boolean; at: number } | null = null, lastYaw = 0, walked = 0;
+  const stockPage = () => shop.stock(Array.from({ length: PER_SHELF }, (_, i) => { const n = ui.page * PER_SHELF + i; return save.potionAt(n) && !(cooking?.fresh && save.potionAt(n) === cooking.id) ? BOTTLE_DESIGNS[n] : undefined; }));
+  putOn(save.data.settings.outfit); shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.filled)); photograph();
   play([{ after: .9, hold: 4.2, mood: 'curious', pose: 'think', look: 'bottle', line: Object.keys(save.data.discoveries).length ? pick(LINES.returning) : LINES.opening[0] }]);
 
   // ---------------------------------------------------------------- picking
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  const atCauldron = (e: PointerEvent) => { if (!shop.shelvesShown) return false; ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); return ray.intersectObject(shop.cauldron.hit, false).length > 0; };
   const slotAt = (e: PointerEvent) => { if (!shop.shelvesShown) return undefined; ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); const i = ray.intersectObjects(shop.slots.filter((s) => s.filled).map((s) => s.hit), false)[0]?.object.userData.slot as number | undefined; return i === undefined ? undefined : ui.page * PER_SHELF + i; };
   // One finger turns the camera, two pinch to zoom and slide the view, and a press that stays put picks a bottle.
   const fingers = new Map<number, { x: number; y: number }>(); let hold: { id: number; x: number; y: number; px: number; py: number; t: number; moved: boolean } | null = null, pinching = false;
@@ -103,7 +111,7 @@ async function start() {
     hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, t: e.timeStamp, moved: false };
   });
   canvas.addEventListener('pointermove', (e) => {
-    const f = fingers.get(e.pointerId); if (!f) { if (e.pointerType === 'mouse' && !fingers.size) canvas.classList.toggle('pick', slotAt(e) !== undefined); return; }
+    const f = fingers.get(e.pointerId); if (!f) { if (e.pointerType === 'mouse' && !fingers.size) canvas.classList.toggle('pick', slotAt(e) !== undefined || atCauldron(e)); return; }
     if (pinching) { if (fingers.size < 2) return; const a = grip(); f.x = e.clientX; f.y = e.clientY; const b = grip(); stage.pinch(b.d / a.d, a.x, a.y, b.x - a.x, b.y - a.y); return; }
     f.x = e.clientX; f.y = e.clientY; if (e.pointerId !== hold?.id) return;
     if (!hold.moved) { if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 8) return; hold.moved = true; stage.grab(); canvas.classList.add('turning'); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp; return; }
@@ -113,7 +121,7 @@ async function start() {
     if (!fingers.delete(e.pointerId)) return;
     if (pinching) { if (!fingers.size) { pinching = false; stage.release(false); } return; }      // the finger left behind does nothing until it lifts
     if (e.pointerId !== hold?.id) return; const h = hold; hold = null; canvas.classList.remove('turning');
-    if (h.moved) stage.release(!calm() && e.type === 'pointerup' && e.timeStamp - h.t < 90); else if (e.type === 'pointerup') { const s = slotAt(e); if (s !== undefined && s !== ui.slot) pickSlot(s); }
+    if (h.moved) stage.release(!calm() && e.type === 'pointerup' && e.timeStamp - h.t < 90); else if (e.type === 'pointerup') { const s = slotAt(e); if (s !== undefined) { if (s !== ui.slot) pickSlot(s); } else if (atCauldron(e)) ui.openBrewing(); }
   };
   canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
   // Trackpad pinches arrive as a wheel with Ctrl held, in much smaller steps.
@@ -136,7 +144,7 @@ async function start() {
         case 'observed':
           if (save.discover(e.potion, e.dose)) {
             firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
-            if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.pages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'surprised', 'clasp', 'shelf'); }
+            if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'surprised', 'clasp', 'shelf'); }
             ui.refresh();
           }
           break;
@@ -152,7 +160,6 @@ async function start() {
           break;
         }
         case 'damage':
-          shop.burst(e.part === 'beam' ? LANDMARKS.beam : e.part === 'ceiling' ? LANDMARKS.ceiling : LANDMARKS.peak - 1, calm() ? 5 : 14);
           if (e.part !== 'roof') play([{ after: 0, hold: 1.6, mood: 'panicked', pose: 'guard', look: 'up', line: e.part === 'beam' ? LINES.beam[0] : LINES.ceiling[0] }]);
           break;
         case 'neutralized': firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
@@ -167,7 +174,11 @@ async function start() {
   const holdPos = V(), holdQ = new THREE.Quaternion(), rootM = new THREE.Matrix4(); let talkUntil = 0, lastW = 0, lastH = 0;
 
   function frame(dt: number, draw = true) {
-    clock += dt; sim.advance(dt); handleEvents();
+    clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents();
+    if (cooking && clock >= cooking.at && !sim.drinking) {
+      const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
+      ui.notice(save.isKnown(id) ? `${byId[id].name} again. Recipe added to the journal.` : fresh ? 'A new brew. It is on your own shelf, ready to try.' : 'The same mystery brew. It turns out there is more than one way to make it.', 4600); quip(pick(fresh ? LINES.brewed : LINES.rebrewed), fresh ? 'surprised' : 'curious', 'think', 'cauldron');
+    }
     const exact = sim.shape(); let shape = exact, lift = sim.lift(exact);
     if (recover) { // purely visual: simulation is already at baseline
       const k = calm() ? 1 : smoothstep(clock - recover.at, 0, .55);
@@ -193,9 +204,10 @@ async function start() {
     // Crooked weight reads through posture: big hands and long legs keep her a little off balance.
     turn = calm() ? Math.round(smoothstep(shape.gravity, .30, .48)) : damp(turn, smoothstep(shape.gravity, .30, .48), 3.4, dt); if (turn < .0005) turn = 0; else if (turn > .9995) turn = 1;
     const footing = sim.footing(shape), room = shape.room, eye = turn > .5 ? footing - 1.5 * S : 1.5 * S + lift;
-    if (shape.room !== shop.room) shop.setRoom(shape.room);
+    if (shape.room !== shop.room) shop.setRoom(shape.room); shop.widen(S);
     switch (look) {
       case 'bottle': case 'shelf': shop.slots[look === 'shelf' ? (ui.slot + 6) % PER_SHELF : ui.slot % PER_SHELF].anchor.getWorldPosition(dir.look); dir.look.y += .1; dir.look.z += 3.0; break;
+      case 'cauldron': dir.look.set(CAULDRON[0] * room, .9 * room, CAULDRON[1] * room + 3.6); break;
       case 'door': dir.look.set(-2.07, 1.9, -1.4); if (S > 2.2) dir.look.y = 2.1; dir.look.z += 1.6; break;
       case 'floor': dir.look.set(.12 * S, lift, .95 * S); break;
       case 'hands': dir.look.set(0, eye - .30 * S, .62 * S); break;
@@ -210,7 +222,7 @@ async function start() {
     // One broken piece is cut loose per frame, so several giving way at once never stalls the picture.
     const loose = shedding.shift(); if (loose && sim.garments[loose].broken && tessa.visibleGarments[loose]) debris.shed(tessa, loose, S, V(0, .9 * S + lift, 0));
     const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape), toes: sim.garments[g].toes }])) as Wardrobe;
-    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove }); rootM.copy(her.root); debris.update(dt);
+    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove }); rootM.copy(her.root); const solid3 = tessa.soft.world(); debris.update(dt, solid3);
     updateTwin(dt, shape, wardrobe);
     aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.copy(stage.toward).multiplyScalar(-.45 * S).setY(eye - .55 * S * (turn > .5 ? -1 : 1)); aura.scale.set(2.5 * S * Math.max(1, Math.sqrt(shape.glow)), 2.9 * S * Math.max(1, Math.sqrt(shape.glow)), 1);
 
@@ -231,7 +243,7 @@ async function start() {
     { const b = ballOf(shape.inflate), by = tessa.rig.by, at = (j: string, x = 0, y = 0, z = 0) => tessa.rig.point(by[j], V(x, y, z)).applyMatrix4(tessa.rig.root), w = b.wide * .8, h = b.middle - by.hips.rest.y - b.tall * .35;
       tethers.update(turn > .5 ? 0 : shape.plump, S * Math.max(1, b.wide / .5), [at('handL'), at('handR'), at('hips', w * .8, h, -w * .5), at('hips', -w * .8, h, -w * .5), at('hips', w * .45, h, w * .8), at('hips', -w * .45, h, w * .8)]); }
       const head = sim.height(shape) + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.20 * tessa.rig.by.hat.length * shape.head + SOLE * shape.feet) * S * (1 + .16 * Math.min(1, shape.spring)));
-    shop.update(dt, sim.damage, sim.breachHeight, calm());
+    shop.update(dt, sim.damage, solid3, calm());
     if (shop.ring.visible) { const p = calm() ? 1 : 1 + Math.sin(clock * 2.6) * .025; shop.ring.scale.setScalar(p); }
     const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (shape.feet - 1) * .16) * S, 1, (.52 + (shape.feet - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;
     const heavy = clamp((-shape.buoyancy - .2) * 1.3, 0, 1); crack.visible = heavy > .01 && turn < .5; crack.material.opacity = heavy; crack.scale.setScalar((.9 + heavy * .8 + Math.max(0, -shape.buoyancy - 1) * .25) * S);
@@ -242,7 +254,7 @@ async function start() {
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
     const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = tray ? inv.getBoundingClientRect().top : dockTop;
     const above = turn > .02 ? 0 : Math.max(0, lift - 2.2 * (head - lift));      // follow her up once the floor is far below
-    stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.12 + .07 * shape.feet * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * shape.hands * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, (.32 + .20 * Math.max(shape.glassTop, shape.glassLow)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
+    stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob - above, Math.max((.12 + .07 * shape.feet * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * shape.hands * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? .52 * Math.max(1, shape.wings) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
     shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null); ui.turned(stage.turned);
     const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.copy(stage.toward).multiplyScalar(.6 * S).setY(.9 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
@@ -271,7 +283,8 @@ async function start() {
 
   // ---------------------------------------------------------------- loop
   let last = performance.now(), manual = new URLSearchParams(location.search).has('manual');
-  const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min((now - last) / 1000, .1); last = now; if (!manual) frame(dt); };
+  const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min(Math.max(0, now - last) / 1000, .1);      // a frame may be stamped before the page finished loading
+    last = now; if (!manual) frame(dt); };
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
     (window as unknown as Record<string, unknown>).__shoppe = { bodyGLSL: { lib: BODY_LIB, skin: BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
   }
@@ -279,7 +292,7 @@ async function start() {
 }
 
 /** Photographs each bottle once so the interface shows exactly what stands on the shelf. */
-function renderIcons(renderer: THREE.WebGLRenderer, count: number): [string[], string] {
+function renderIcons(renderer: THREE.WebGLRenderer, slots: number[]): [string[], string] {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 160, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   cam.position.set(0, .24, 1.62); cam.lookAt(0, .195, 0);
   const buf = new Uint8Array(size * .8 * size * 4), c = document.createElement('canvas'); c.width = size * .8; c.height = size; const g = c.getContext('2d')!;
@@ -289,7 +302,7 @@ function renderIcons(renderer: THREE.WebGLRenderer, count: number): [string[], s
     scene.add(b.group); b.group.updateWorldMatrix(true, true); b.settle(1); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam); renderer.readRenderTargetPixels(rt, 0, 0, size * .8, size, buf); renderer.setRenderTarget(null);
     const im = g.createImageData(c.width, c.height); for (let y = 0; y < c.height; y++) im.data.set(buf.subarray((c.height - 1 - y) * c.width * 4, (c.height - y) * c.width * 4), y * c.width * 4); g.putImageData(im, 0, 0); b.group.removeFromParent(); used.push(b); return c.toDataURL();
   };
-  const icons = BOTTLE_DESIGNS.slice(0, count).map((d) => shoot(new Bottle(d))), neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); for (const b of used) b.dispose(); return [icons, neutral];
+  const icons: string[] = []; for (const n of slots) icons[n] = shoot(new Bottle(BOTTLE_DESIGNS[n])); const neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); for (const b of used) b.dispose(); return [icons, neutral];
 }
 
 start().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = `The shop could not open: ${e instanceof Error ? e.message : e}. This game needs WebGL 2; try reloading or using a current browser.`; });

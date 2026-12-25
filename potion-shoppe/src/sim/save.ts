@@ -1,9 +1,13 @@
 import { CATALOG, CONCENTRATED_AT, DOSES, OPENING_ROSTER, WAVES, type ComboId, type Dose } from './catalog';
 import { outfitById, type OutfitId } from './outfits';
+import { BREWS, FINISHES, brewOf, isBrew, type Finish } from './brews';
 import { rng } from './simulation';
 
 /** Bottles that fit on the two racks at once, in reading order: left rack then right rack, top to bottom. Slot 2 is the green flask. */
 export const PER_SHELF = 12, GREEN_SLOT = 2;
+/** Brews stand on shelves of their own, after the room left for every bottle. */
+export const BREW_SLOT = 60;
+export type Recipe = [string, string, Finish];
 
 export interface JournalEntry { discoveredOrder: number; firstDose: number; interactions: string[] }
 export interface SaveData {
@@ -13,6 +17,8 @@ export interface SaveData {
   discoveries: Record<string, JournalEntry>;
   /** potion ID -> swallows, counted even if the effect was canceled before anyone could identify it */
   consumed: Record<string, number>;
+  /** Brews she has made, in order, with every recipe found for each. `tasted` is the first dose, once she knows what it does. */
+  brews: { id: string; recipes: Recipe[]; tasted?: number }[];
   /** Secret combinations, in the order they were found. */
   combos: ComboId[];
   settings: { measure: boolean; calm: boolean; outfit: OutfitId };
@@ -25,7 +31,7 @@ function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); f
 export function newSave(seed = Math.floor(Math.random() * 2 ** 31)): SaveData {
   const rest = shuffle(OPENING_ROSTER.filter((p) => p !== '01'), seed);
   rest.splice(GREEN_SLOT, 0, '01');
-  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, combos: [], settings: { measure: false, calm: false, outfit: 'witch' } };
+  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], combos: [], settings: { measure: false, calm: false, outfit: 'witch' } };
 }
 
 export function parseSave(raw: string | null): SaveData | null {
@@ -37,7 +43,7 @@ export function parseSave(raw: string | null): SaveData | null {
     const ok = (s.version === 1 || s.version === 2) && Array.isArray(s.assignments) && new Set(s.assignments).size === s.assignments.length && s.assignments.every((p) => known.has(p))
       && OPENING_ROSTER.every((p) => s.assignments.includes(p)) && !!s.discoveries && !!s.consumed;
     if (ok && s.settings && !outfitById[s.settings.outfit]) s.settings.outfit = 'witch';
-    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
+    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], brews: Array.isArray(s.brews) ? s.brews.filter((b) => BREWS.some((q) => q.id === b?.id) && Array.isArray(b.recipes)) : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
   } catch { return null; }
 }
 
@@ -54,6 +60,7 @@ export class SaveFile {
   recordSwallow(potion: string) { this.data.consumed[potion] = (this.data.consumed[potion] ?? 0) + 1; this.write(); }
   /** Returns true the first time a potion is identified. */
   discover(potion: string, dose: number): boolean {
+    if (isBrew(potion)) { const b = this.data.brews.find((q) => q.id === potion); if (!b || b.tasted) return false; b.tasted = dose; this.write(); return true; }
     if (this.data.discoveries[potion]) return false;
     this.data.discoveries[potion] = { discoveredOrder: Object.keys(this.data.discoveries).length + 1, firstDose: dose, interactions: [] };
     this.write(); return true;
@@ -70,6 +77,28 @@ export class SaveFile {
   get doses(): Dose[] { return this.known >= CONCENTRATED_AT ? DOSES : DOSES.filter((d) => d.amount <= 1); }
   /** Returns true the first time a combination is found. */
   combine(id: ComboId): boolean { if (this.data.combos.includes(id)) return false; this.data.combos.push(id); this.write(); return true; }
-  isKnown(potion: string) { return !!this.data.discoveries[potion]; }
+  isKnown(potion: string) { return isBrew(potion) ? !!this.data.brews.find((q) => q.id === potion)?.tasted : !!this.data.discoveries[potion]; }
+  // Shelves: the shop's own bottles first, then her brews.
+  potionAt(slot: number): string | undefined { return slot < BREW_SLOT ? this.data.assignments[slot] : this.data.brews[slot - BREW_SLOT]?.id; }
+  slotOf(potion: string) { return isBrew(potion) ? BREW_SLOT + this.data.brews.findIndex((q) => q.id === potion) : this.data.assignments.indexOf(potion); }
+  /** Page numbers that hold at least one bottle. */
+  get shelves() { const pages = (first: number, n: number) => Array.from({ length: Math.ceil(n / PER_SHELF) }, (_, i) => first / PER_SHELF + i); return [...pages(0, this.data.assignments.length), ...pages(BREW_SLOT, this.data.brews.length)]; }
+  get filled() { return [...this.data.assignments.keys(), ...this.data.brews.map((_, i) => BREW_SLOT + i)]; }
+  /** Makes a brew and writes the recipe down. */
+  brew(a: string, b: string, finish: Finish): { id: string; fresh: boolean } {
+    const { id } = brewOf(a, b, finish), r = [a, b].sort(); let e = this.data.brews.find((q) => q.id === id); const fresh = !e;
+    if (!e) this.data.brews.push(e = { id, recipes: [] }); if (!e.recipes.some((q) => q[0] === r[0] && q[1] === r[1] && q[2] === finish)) e.recipes.push([r[0], r[1], finish]); this.write(); return { id, fresh };
+  }
+  /** The brew a recipe is known to make, or null if she has never tried it. */
+  tried(a: string, b: string, finish: Finish): string | null { const [x, y] = [a, b].sort(); return this.data.brews.find((q) => q.recipes.some((r) => r[0] === x && r[1] === y && r[2] === finish))?.id ?? null; }
+  /** Leads on brews not made yet. Each names one identified bottle and the method, and leaves the other bottle to find. */
+  hunches(n = 3): { clue: string; with: string; finish: Finish }[] {
+    const shelf = this.data.assignments, known = shelf.filter((q) => this.isKnown(q)), out: { clue: string; with: string; finish: Finish }[] = [];
+    for (const b of shuffle(BREWS.map((q) => q.id), this.data.seed)) {
+      if (out.length >= n) break; if (this.data.brews.some((q) => q.id === b)) continue; const brew = BREWS.find((q) => q.id === b)!;
+      search: for (const a of known) for (const c of shelf) if (a !== c) for (const f of FINISHES) if (!out.some((o) => o.with === a) && brewOf(a, c, f.id).id === b) { out.push({ clue: brew.clue, with: a, finish: f.id }); break search; }
+    }
+    return out;
+  }
   reset() { const settings = this.data.settings; this.data = newSave(); this.data.settings = settings; this.write(); }
 }

@@ -1,3 +1,4 @@
+import { BREWS, FINISHES, brewOf, touches } from '../src/sim/brews';
 import { describe, expect, it } from 'vitest';
 import { ADDED, CATALOG, MULTIPLIED, OPENING_ROSTER, WAVES } from '../src/sim/catalog';
 import { GARMENTS, STRAIN } from '../src/sim/garments';
@@ -183,5 +184,36 @@ describe('saves', () => {
     expect(parseSave('{nope')).toBeNull(); expect(parseSave('{"version":99}')).toBeNull();
     const st = memory(); st.setItem(SAVE_KEY, 'garbage'); expect(new SaveFile(st).data.assignments).toHaveLength(12);
     const broken = new SaveFile({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }); expect(broken.persistent).toBe(false);
+  });
+});
+
+describe('the cauldron', () => {
+  const ids = CATALOG.map((p) => p.id), effect = (id: string) => CATALOG.find((p) => p.id === id)!.effect;
+  it('never makes anything that touches what an ingredient touches, whatever the order, and each method differs', () => {
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const made = FINISHES.map((f) => brewOf(ids[i], ids[j], f.id)), used = new Set([...touches(effect(ids[i])), ...touches(effect(ids[j]))]);
+      expect(new Set(made.map((b) => b?.id)).size, `${ids[i]}+${ids[j]}`).toBe(3); expect(made.some((b) => !b || touches(b.effect).some((c) => used.has(c)))).toBe(false);
+      expect(FINISHES.map((f) => brewOf(ids[j], ids[i], f.id).id)).toEqual(made.map((b) => b.id));
+    }
+  });
+  it('can reach every brew with the opening bottles alone', () => {
+    const found = new Set<string>(); for (const a of OPENING_ROSTER) for (const b of OPENING_ROSTER) if (a < b) for (const f of FINISHES) found.add(brewOf(a, b, f.id).id); expect(BREWS.map((b) => b.id).filter((id) => !found.has(id))).toEqual([]);
+  });
+  it('does something noticeable, stays finite when overdosed, and is undone by the Neutralizer', () => {
+    for (const b of BREWS) for (const dose of [.25, 1, 4]) {
+      const s = new Simulation(3), rest = JSON.stringify(s.shape()); s.drink(b.id, dose); let turned = 0, changed = false, seen = false;
+      for (let i = 0; i < 260; i++) { turned += .05; s.observe(turned, i % 40 > 20); if (i === 90) s.drink('29', .25); s.advance(.1); const q = s.shape(); for (const c of [...MULTIPLIED, ...ADDED]) expect(Number.isFinite(q[c]), `${b.id} ${c}`).toBe(true); changed ||= JSON.stringify(q) !== rest; seen ||= s.drainEvents().some((e) => e.type === 'observed' && e.potion === b.id); }
+      expect(changed && seen, `${b.id} at ${dose}`).toBe(true); s.neutralize(); expect(JSON.stringify(s.shape())).toBe(rest);
+    }
+  });
+  it('responds to being walked around, looked away from, and given more to drink', () => {
+    const w = new Simulation(1); w.drink('b01', 1); w.advance(3); w.observe(Math.PI * 2, false); w.advance(4); expect(w.shape().scale).toBeCloseTo(1.9, 1); w.observe(-Math.PI * 2, false); w.advance(5); expect(w.shape().scale).toBeCloseTo(1 / 1.9, 1);
+    const v = new Simulation(1); v.drink('b02', 1); v.advance(20); expect(v.shape().scale).toBe(1); v.observe(3, true); v.advance(5); expect(v.shape().scale).toBeGreaterThan(2);
+    const t = new Simulation(1); t.drink('b20', 1); t.advance(6); expect(t.shape().scale).toBeCloseTo(1, 2); t.drink('29', 1); t.advance(6); expect(t.shape().scale).toBeCloseTo(1.45, 1);
+  });
+  it('keeps recipes and finds them again after a reload', () => {
+    const m = new Map<string, string>(), store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; const f = new SaveFile(store, 7); expect(f.hunches()).toEqual([]);
+    const first = f.brew('29', '01', 'shake'); expect(first.fresh).toBe(true); expect(f.brew('01', '29', 'shake').fresh).toBe(false); expect(f.known).toBe(0); expect(f.discover(first.id, 1)).toBe(true); expect(f.discover(first.id, 1)).toBe(false); expect(f.known).toBe(0);
+    const g = new SaveFile(store); expect(g.tried('01', '29', 'shake')).toBe(first.id); expect(g.isKnown(first.id)).toBe(true); expect(g.potionAt(60)).toBe(first.id); g.discover('01', 1); expect(g.hunches().length).toBeGreaterThan(0);
   });
 });

@@ -1,3 +1,4 @@
+import type { Envelope } from './brews';
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
 import { ballOf } from './ball';
@@ -22,7 +23,7 @@ export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 1
 export const LIMITS: Record<Channel, [number, number]> = {
   scale: [1e-4, 1e6], hands: [.02, 100], feet: [.02, 100], legs: [.02, 200], arms: [.02, 200], head: [.05, 100], hair: [1, 300],
   armL: [.02, 100], armR: [.02, 100], legL: [.05, 100], legR: [.05, 100], tempo: [.02, 40], room: [.02, 50],
-  buoyancy: [-50, 200], glow: [0, 40], cat: [0, 40], muscle: [0, 30], inflate: [0, 30], plump: [0, 30], heft: [-1, 30], glassTop: [0, 20], glassLow: [0, 20], fur: [0, 30], rubber: [0, 40], spring: [0, 40],
+  buoyancy: [-50, 200], glow: [0, 40], cat: [0, 40], muscle: [0, 30], inflate: [0, 30], plump: [0, 30], heft: [-1, 30], glassTop: [0, 1], glassLow: [0, 1], fur: [0, 30], rubber: [0, 40], spring: [0, 40],
   // These describe what she is made of or whether something is so: 1 already means entirely.
   stone: [0, 1], gel: [0, 1], crystal: [0, 1], fade: [0, 1], gravity: [0, 1], double: [0, 1], flat: [0, 20], wings: [0, 40],
 };
@@ -47,6 +48,8 @@ export interface ActiveEffect {
   runaway?: { at: number; rate: number };
   /** The modifier that brought this effect about, if she never drank it herself. */
   via?: string;
+  /** Counters as they stood when it was drunk, for brews that respond to the player. */
+  mark?: { turned: number; unseen: number; sips: number };
   /** Leaves the list once its weight has faded out. */
   ending?: boolean;
 }
@@ -88,7 +91,7 @@ function timingOf(e: EffectSpec): Timing { return 'timing' in e ? e.timing : { t
 /** Effects that have an opposite. */
 const reversible = (e: EffectSpec) => e.kind === 'multiply' || e.kind === 'grow' || e.kind === 'limb' || e.kind === 'jumble' || e.kind === 'recolor' || (e.kind === 'add' && (e.channel === 'buoyancy' || e.channel === 'heft'));
 const isAdded = (c: Channel): c is Added => (ADDED as readonly string[]).includes(c);
-const shapesHer = (e: EffectSpec) => e.kind === 'several' || e.kind === 'limb' || e.kind === 'jumble' || ('channel' in e && PROPORTIONS.includes(e.channel));
+const shapesHer = (e: EffectSpec) => e.kind === 'several' || e.kind === 'limb' || e.kind === 'jumble' || (e.kind === 'brew' && e.parts.some((k) => PROPORTIONS.includes(k.channel))) || ('channel' in e && PROPORTIONS.includes(e.channel));
 
 export class Simulation {
   time = 0;
@@ -120,6 +123,10 @@ export class Simulation {
   private notes: { at: number; event: SimEvent }[] = [];
 
   constructor(seed = 1) { this.random = rng(seed); }
+
+  /** What the player is doing: radians walked around her so far (signed), and whether they are behind her. Eased in `step`. */
+  private player = { turned: 0, unseen: 0, sips: 0, watched: 1 }; private aim = { turned: 0, behind: false, sips: 0 };
+  observe(turned: number, behind: boolean) { this.aim.turned = turned; this.aim.behind = behind; }
 
   // ------------------------------------------------------------ player actions
   canDrink() { return !this.drinking; }
@@ -179,6 +186,7 @@ export class Simulation {
 
   private step(h: number) {
     this.time += h;
+    const q = this.player, near = 1 - Math.exp(-h * 3.5); q.turned += (this.aim.turned - q.turned) * near; q.sips += (this.aim.sips - q.sips) * near; q.watched += (+!this.aim.behind - q.watched) * near; if (this.aim.behind) q.unseen += h;
     const d = this.drinking;
     if (d) {
       const t = this.time - d.startedAt;
@@ -202,7 +210,7 @@ export class Simulation {
         if (n > was) { this.burstsDone.set(e.uid, n); this.events.push({ type: 'burst', potion: e.potion, index: n }); }
       }
       const p = this.progress(e);
-      if (!e.observed && p >= .22) { e.observed = true; if (!e.via) this.events.push({ type: 'observed', potion: e.potion, dose: e.dose, uid: e.uid }); }
+      if (!e.observed && (byId[e.potion].effect.kind === 'brew' ? this.felt(e) : p >= .22)) { e.observed = true; if (!e.via) this.events.push({ type: 'observed', potion: e.potion, dose: e.dose, uid: e.uid }); }
       if (!this.settled.has(e.uid) && this.isSettled(e)) { this.settled.add(e.uid); this.events.push({ type: 'settled', potion: e.potion, dose: e.dose, uid: e.uid }); }
     }
     const s = this.shape();
@@ -211,7 +219,7 @@ export class Simulation {
   }
 
   private swallow(potion: string, dose: number) {
-    const spec = byId[potion].effect;
+    const spec = byId[potion].effect; this.aim.sips++;
     if (spec.kind === 'delayNext') { this.armedDelay += spec.seconds * dose; this.events.push({ type: 'swallow', potion, dose, delayed: 0 }); return; }
     if (this.armedBoost > 1 && !(spec.kind === 'modifier' && spec.op === 'double')) { dose *= this.armedBoost; this.armedBoost = 1; this.note(1.2, '44', dose); }
     const delay = this.armedDelay; this.armedDelay = 0;
@@ -270,7 +278,7 @@ export class Simulation {
     // Automatic doses are bounded: past the limit the oldest automatic effect of the same potion absorbs the new one.
     if (via) { const own = this.effects.filter((x) => x.via); const same = own.find((x) => x.potion === potion); if (own.length >= MAX_AUTO && same) { this.weigh(same, this.weightOf(same) + dose / same.dose, 2); return; } }
     else this.last = { potion, dose };
-    const e = this.push({ potion, dose, seed, via });
+    const e = this.push({ potion, dose, seed, via, mark: { turned: this.player.turned, unseen: this.player.unseen, sips: this.aim.sips } });
     if (spec.kind === 'limb') { const r = rng(seed); e.picks = [{ channel: (['armL', 'armR', 'legL', 'legR'] as const)[Math.floor(r() * 4)], full: spec.full }]; }
     if (spec.kind === 'jumble') {
       const r = rng(seed), all: Multiplied[] = ['hands', 'feet', 'legs', 'arms', 'head', 'armL', 'armR', 'legL', 'legR']; e.picks = [];
@@ -289,11 +297,29 @@ export class Simulation {
   progress(e: ActiveEffect): number {
     const spec = byId[e.potion].effect, t = this.time - e.startedAt, timing = timingOf(spec);
     if (spec.kind === 'modifier') return ease(t / 2.6);
+    if (spec.kind === 'brew') return Math.min(1, t / spec.seconds);
     if (spec.kind === 'several') return Math.min(1, t / Math.max(...spec.parts.map((k) => (k.after ?? 0) + (k.seconds ?? spec.seconds))));
     if (timing.type === 'smooth') return ease(t / timing.seconds);
     if (timing.type === 'rush') return Math.pow(Math.min(1, t / timing.seconds), 2.4);
     if (timing.type === 'bursts') return e.bursts!.reduce((a, b) => a + b.share * ease((t - b.at) / timing.burst), 0);
     return Math.min(1, t / 8);
+  }
+  /** A brew has been identified once she can feel any part of it. */
+  private felt(e: ActiveEffect) { const s = byId[e.potion].effect; return s.kind === 'brew' && this.time - e.startedAt > 1 && s.parts.some((k) => Math.abs(this.envelope(k.env, e)) > .25); }
+  private envelope(k: Envelope, e: ActiveEffect): number {
+    const t = this.time - e.startedAt, q = this.player, m = e.mark!, soon = ease(t / 1.5), turnsAt = (v: { period: number; phase?: number }) => t / v.period - (v.phase ?? 0);
+    switch (k.e) {
+      case 'rise': return ease((t - (k.after ?? 0)) / k.seconds);
+      case 'spell': return ease((t - k.from) / k.fade) * (1 - ease((t - k.to) / k.fade));
+      case 'beat': { const c = turnsAt(k); return c < 0 ? 0 : Math.pow(Math.max(0, Math.sin(c * Math.PI * 2)), 1.4); }
+      case 'sway': return Math.sin(turnsAt(k) * Math.PI * 2) * soon;
+      case 'steps': { let v = 0; for (let i = 0; i < k.count; i++) v += ease((t - .8 - i * k.period) / .6); return v / k.count; }
+      case 'flip': { const x = ((t / k.period) % 1) * k.period - k.period / 2; return ease(x / .7) * (1 - ease((x - k.period / 2 + .7) / .7)); }
+      case 'wound': return Math.max(-4, Math.min(4, (q.turned - m.turned) / (Math.PI * 2)));
+      case 'unseen': return Math.min(3, (q.unseen - m.unseen) / 5);
+      case 'watched': return q.watched * ease(t / 3);
+      case 'sips': return Math.min(8, Math.max(0, q.sips - m.sips));
+    }
   }
   private isSettled(e: ActiveEffect) {
     const spec = byId[e.potion].effect;
@@ -315,6 +341,7 @@ export class Simulation {
         case 'grow': times(spec.channel, spec.rate * (.35 + e.dose) * (this.time - e.startedAt) * w); break;
         case 'swing': times(spec.channel, Math.log2(doseMultiplier(spec.full, e.dose)) * w * Math.sin((this.time - e.startedAt) / spec.period * Math.PI * 2)); break;
         case 'several': for (const k of spec.parts) { const q = ease((this.time - e.startedAt - (k.after ?? 0)) / (k.seconds ?? spec.seconds)) * w; if (isAdded(k.channel)) s[k.channel] += k.full * e.dose * q; else times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * q); } break;
+        case 'brew': for (const k of spec.parts) { const q = this.envelope(k.env, e) * w; if (isAdded(k.channel)) s[k.channel] += k.full * e.dose * q; else times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * q); } break;
         case 'limb': case 'jumble': for (const k of e.picks!) times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * p); break;
         case 'modifier': for (const k of e.picks ?? []) times(k.channel, Math.log2(k.full) * p); break;
         case 'costume': s.outfit = spec.outfit; s.outfitMix = Math.min(1, Math.max(0, p)); break;

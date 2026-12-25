@@ -29,14 +29,14 @@ export const toeStrain = (side: 'L' | 'R', s: Shape) => s.scale * s.feet * s[`le
 
 /** Size of the body under a garment, relative to the size it was sewn for. The outfit takes itself in when she shrinks, but does not let itself out. */
 export function strainOn(g: GarmentId, s: Shape): number {
-  const fat = Math.max(0, s.heft), wool = Math.max(0, s.fur - .5), torso = 1 + .55 * s.inflate + .22 * s.muscle + .24 * fat + .42 * s.glassTop + .22 * wool, half = (v: number) => 1 + (v - 1) * .5;
+  const fat = Math.max(0, s.heft), wool = Math.max(0, s.fur - .5), torso = 1 + .55 * s.inflate + .22 * s.muscle + .24 * fat + 1.0 * wool, half = (v: number) => 1 + (v - 1) * .5;
   switch (g) {
     case 'hat': return s.scale * s.head;
     case 'capelet': return s.scale * torso;
-    case 'belt': return s.scale * (1 + .9 * s.inflate + .10 * s.muscle + .40 * fat + .25 * wool);
-    case 'skirt': return s.scale * (1 + .45 * s.inflate + .15 * s.muscle + .26 * fat + .34 * s.glassLow + .15 * wool) * (1 + Math.max(0, Math.max(s.legL, s.legR) - 1) * 1.85);
+    case 'belt': return s.scale * (1 + .9 * s.inflate + .10 * s.muscle + .40 * fat + .60 * wool);
+    case 'skirt': return s.scale * (1 + .45 * s.inflate + .15 * s.muscle + .26 * fat + .60 * wool) * (1 + Math.max(0, Math.max(s.legL, s.legR) - 1) * 1.85);
     case 'turtleneck': return s.scale * Math.max(torso, half(s.arms), half(s.armL), half(s.armR), 1 + (s.hands - 1) * .2);
-    case 'tights': return s.scale * Math.max(1, half(s.legs)) * Math.max(1, s.legL, s.legR, 1 + (s.feet - 1) * .08) * (1 + .35 * s.inflate + .2 * s.muscle + .18 * fat + .20 * s.glassLow + .22 * wool);
+    case 'tights': return s.scale * Math.max(1, half(s.legs)) * Math.max(1, s.legL, s.legR, 1 + (s.feet - 1) * .08) * (1 + .35 * s.inflate + .2 * s.muscle + .18 * fat + .55 * wool);
     case 'bootL': return s.scale * s.feet * s.legL * (1 + .15 * s.inflate + .10 * wool);
     case 'bootR': return s.scale * s.feet * s.legR * (1 + .15 * s.inflate + .10 * wool);
   }
