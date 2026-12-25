@@ -17,10 +17,10 @@ interface Muscle { at: [number, number, number]; size: [number, number, number];
 /** Centres are on her left side in rest-pose metres; the right side mirrors them. */
 const MUSCLES: Muscle[] = [
   { at: [.168, 1.262, .022], size: [.058, .054, .058], out: .022 },   // shoulder
-  { at: [.204, 1.206, .058], size: [.050, .056, .042], out: .020 },   // biceps
-  { at: [.248, 1.164, .046], size: [.046, .046, .044], out: .012 },   // down to the elbow
-  { at: [.220, 1.182, -.016], size: [.058, .064, .040], out: .021 },  // triceps
-  { at: [.320, 1.084, .050], size: [.052, .052, .056], out: .017 },   // forearm
+  { at: [.206, 1.206, .056], size: [.044, .048, .042], out: .023 },   // biceps
+  { at: [.246, 1.164, .046], size: [.036, .036, .040], out: .006 },   // down to the elbow
+  { at: [.212, 1.190, -.016], size: [.050, .056, .040], out: .022 },  // triceps
+  { at: [.328, 1.076, .056], size: [.044, .044, .050], out: .018 },   // forearm
   { at: [.360, 1.040, .100], size: [.046, .046, .050], out: .008 },   // down to the wrist
   { at: [.070, 1.334, -.012], size: [.056, .040, .046], out: .020 },  // neck to shoulder
   { at: [.130, 1.170, -.020], size: [.044, .090, .070], out: .026 },  // back, seen from the front as a taper
@@ -55,7 +55,7 @@ export const BODY_LIB = `
       // Read where the skin under this layer is, so that cloth and skin swell by the same amount.
       float wide = 1. + .14 * max(0., uBuild.x - 1.); vec3 sk = p - n * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
-      float dim = 1. - uBallA.x * clamp(aBody.z, 0., 1.); o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .22 * o); n = normalize(n - (g - n * dot(g, n)));
+      float dim = 1. - uBallA.x * clamp(aBody.z, 0., 1.); o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .42 * o); n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle

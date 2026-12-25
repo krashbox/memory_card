@@ -173,11 +173,11 @@ export class Soft {
   cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {
-    this.tessa.arms.uArmHair.value = this.tessa.meshes.capelet.visible ? 1 : 0;
+    const big = this.tessa.body.uniforms.uBuild.value.x; this.tessa.arms.uArmHair.value = Math.max(this.tessa.meshes.capelet.visible ? 1 : 0, big);      // hair also has to clear strong shoulders
     const { by } = this.tessa.rig, c = this.carry, u = this.drapes[0].uniforms, out = (p: THREE.Vector3) => p.multiplyScalar(c.size).applyQuaternion(c.q).add(c.at);
     const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0);
     (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
-      put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058, .056); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056, .046); });
+      put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058 + .030 * big, .056 + .012 * big); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056 + .014 * big, .046 + .010 * big); });
   }
   /** The same balls in the world, for debris to bump into. */
   world(): Ball[] { const c = this.carry; return this.balls.map((b) => ({ c: b.c.clone().multiplyScalar(c.size).applyQuaternion(c.q).add(c.at), r: b.r * c.size })); }

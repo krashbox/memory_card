@@ -31,6 +31,8 @@ export interface Direction {
 export class Animator {
   readonly bottle = { position: V(), quaternion: new THREE.Quaternion(), scale: 1 };
   private poses = new Map<PoseName, number>([['rest', 1]]);
+  /** Where each pose is heading; the pose itself follows a moment behind. */ private easing = new Map<PoseName, number>();
+  /** Which way each elbow points, following its goal smoothly. */ private elbow = { L: new THREE.Vector3(), R: new THREE.Vector3() };
   private face: FaceParams = { ...NEUTRAL_FACE };
   private lastHead = V(0, 1.5, 0);
   private capeLift = { L: 0, R: 0 }; private yaw = 0; private eyePitch = 0; private duck = 0; private pitch = 0; private t = 0;
@@ -54,9 +56,10 @@ export class Animator {
   update(dt: number, shape: Shape, lift: number, d: Direction) {
     this.t += dt; this.dir = d;
     const { rig } = this.tessa, by = rig.by, t = this.t, still = d.calm ? .25 : 1;
-    const fast = d.pose === 'sip' || d.pose === 'hold' ? 9 : 5.5;
+    const fast = d.pose === 'sip' || d.pose === 'hold' ? 6.5 : 5;
     if (!this.poses.has(d.pose)) this.poses.set(d.pose, 0);
-    let sum = 0; for (const [k, w] of this.poses) { const n = damp(w, k === d.pose ? 1 : 0, fast, dt); if (n < .002 && k !== d.pose) this.poses.delete(k); else { this.poses.set(k, n); sum += n; } }
+    // Each pose eases in as well as out. A nearly straight arm folds sharply for a small movement of the hand, so a sudden start would snap the elbow.
+    let sum = 0; for (const [k, w] of this.poses) { const goal = damp(this.easing.get(k) ?? w, k === d.pose ? 1 : 0, fast * 1.6, dt), n = damp(w, goal, fast * 1.6, dt); if (n < .002 && k !== d.pose) { this.poses.delete(k); this.easing.delete(k); } else { this.poses.set(k, n); this.easing.set(k, goal); sum += n; } }
     const W = (p: PoseName) => (this.poses.get(p) ?? 0) / sum;
 
     // -------------------------------------------------- proportions
@@ -125,8 +128,11 @@ export class Animator {
     this.placeBottle(W('sip') / Math.max(W('sip') + W('hold'), 1e-3), d.tip);
     for (const S of ['L', 'R'] as const) {
       const g: ArmGoal = { p: V(), pole: V(), fingers: V(), palm: V(), curl: 0, index: 0 };
+      const arm = by['upperArm' + S], fore = by['forearm' + S], l1 = arm.restLength * arm.length * arm.grow, l2 = fore.restLength * fore.length * fore.grow; let bend = 0;
       for (const [name] of this.poses) { const w = W(name), a = this.goal(name, S, shape); if (name !== 'sip' && name !== 'hold') { const big = handSize(shape.hands) * limb[`arm${S}`], q = clamp((big - 1.7) / 1.1, 0, 1); if (q > 0) { const r = this.rested(S, big); a.p.lerp(r.p, q); a.pole.lerp(r.pole, q); a.fingers.lerp(r.fingers, q); a.palm.lerp(r.palm, q); a.curl = lerp(a.curl, r.curl, q); a.index = lerp(a.index, r.index, q); } }
-        if (ball.blend > 0 && name !== 'sip' && name !== 'hold' && name !== 'rest') { const r = this.goal('rest', S, shape), q = ball.blend * .9; a.p.lerp(r.p, q); a.pole.lerp(r.pole, q); a.fingers.lerp(r.fingers, q); a.palm.lerp(r.palm, q); a.curl = lerp(a.curl, r.curl, q); } g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
+        if (ball.blend > 0 && name !== 'sip' && name !== 'hold' && name !== 'rest') { const r = this.goal('rest', S, shape), q = ball.blend * .9; a.p.lerp(r.p, q); a.pole.lerp(r.pole, q); a.fingers.lerp(r.fingers, q); a.palm.lerp(r.palm, q); a.curl = lerp(a.curl, r.curl, q); } bend += w * Math.acos(clamp((a.p.distanceToSquared(arm.P) - l1 * l1 - l2 * l2) / (2 * l1 * l2), -1, 1)); g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
+      // Between poses it is the bend of the elbow that blends, not the distance to the hand, so a straight arm never snaps.
+      if (this.poses.size > 1) { const to = g.p.clone().sub(arm.P), reach = Math.sqrt(Math.max(l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(bend), 1e-6)); if (to.lengthSq() > 1e-6) g.p.copy(arm.P).add(to.setLength(reach)); }
       // Wrists slide around the hips and skirt instead of cutting through them while poses blend.
       const e = (g.p.x / (.205 * by.hips.girth)) ** 2 + (g.p.z / (.185 * by.hips.girth)) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
       // A bigger middle keeps her hands outside it.
@@ -139,7 +145,8 @@ export class Animator {
       { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], B = by['forearm' + S], U = A.P.distanceTo(B.P), F = B.P.distanceTo(by['hand' + S].P), h = A.P.y, r = .035 + .03 * handSize(shape.hands) * limb[`arm${S}`] - lift, long = (U + F) / Math.max(h, .1), w = THREE.MathUtils.smoothstep(long, .95, 1.5) * (1 - stuck) * (1 - ball.blend) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
         if (w > 0) { const c = Math.min(lerp(.92, .42, THREE.MathUtils.smoothstep(long, 1.1, 3)), (h - r) / U), n = Math.sqrt(1 - c * c), E = V(o * n * .98, -c, -n * .18).multiplyScalar(U).add(A.P), drop = Math.min(F, Math.max(0, E.y - r)), run = Math.sqrt(F * F - drop * drop), to = V(-o * .94, 0, .34).normalize(), P = E.clone().addScaledVector(to, run).add(V(0, -drop, 0));
           g.p.lerp(P, w); g.pole.lerp(E.sub(A.P.clone().add(P).multiplyScalar(.5)).normalize(), w); g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
-      rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
+      { const e = this.elbow[S], want = g.pole.clone().normalize(); if (e.lengthSq() < .5 || d.calm) e.copy(want); else e.lerp(want, 1 - Math.exp(-11 * dt)).normalize(); }
+      rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, this.elbow[S]);
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
       H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {

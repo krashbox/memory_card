@@ -59,7 +59,7 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
   if (cage) vs = vs.replace('#include <common>', `#include <common>\nuniform vec3 uCageSize;\n${CAGE_LIB}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${normals ? 'transformed = cageP;' : '{ vec3 cn = vec3(0., 1., 0.); cage(transformed, cn); }'}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 cageP; cage(cageP, objectNormal);');
   return vs;
 }
-const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) transformed += normalize(transformed - uArmC.xyz) * clamp(.013 * uArmC.w + .72 * armLift(transformed), 0., .08 * uArmC.w) * smoothstep(1.435, 1.36, position.y);');
+const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) transformed += normalize(transformed - uArmC.xyz) * min(uArmHair, 1.) * clamp(.013 * uArmC.w + .72 * armLift(transformed), 0., (.08 + .04 * max(0., uArmHair - 1.)) * uArmC.w) * smoothstep(1.435, 1.36, position.y);');
 const NEARER = '\n{ float nk = uNearer * smoothstep(1.435, 1.385, position.y); vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
