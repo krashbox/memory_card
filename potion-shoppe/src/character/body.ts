@@ -61,8 +61,9 @@ export const BODY_LIB = `
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
     if (strand) p.z -= .020 * smoothstep(1.36, 1.14, p.y) * smoothstep(.02, -.05, p.z);      // clear of the capelet
     if (uBuild.y != 0. && !(strand && p.y > 1.38)) {      // weight settles round the middle first
-      float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.26 + .26 * low) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
-      p.xz *= mix(1., f, torso); if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += torso * k * .062 * low * side; n = normalize(n + vec3(0., (p.y - .985) * 4.5 * min(k, 1.5) * low * side * torso, 0.)); }
+      float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.24 + .14 * exp(-pow((p.y - .930) / .140, 2.)) + .30 * exp(-pow((p.y - 1.055) / .070, 2.))) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
+      float low2 = k > 0. && abs(p.x) < .24 ? smoothstep(.52, .94, p.y) * (1. - smoothstep(1.00, 1.05, p.y)) : 0., on = max(torso, mix(.62, .95, side) * low2), belly = exp(-pow((p.y - 1.010) / (p.y > 1.010 ? .120 : .150), 2.)); p.x *= mix(1., f, max(torso, .58 * low2)); p.z *= mix(1., f, on);      // the waist fills in and the hips carry the width, down into the thighs
+      if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += on * k * .050 * belly * side; n = normalize(n + vec3(0., (p.y - 1.000) * (p.y > 1. ? 5. : 3.) * min(k, 2.) * belly * side * on, 0.)); }
     }
     if (uGlass.x + uGlass.y > 0. && !strand) {      // a full figure: chest, waist and hips
       float on = max(torso, 1. - smoothstep(.86, .93, p.y)), waist = exp(-pow((p.y - 1.055) / .050, 2.)), hip = exp(-pow((p.y - .875) / (p.y > .875 ? .095 : .170), 2.)), over = 1. + (aBody.y - 1.) * .5;

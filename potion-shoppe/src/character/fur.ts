@@ -25,33 +25,38 @@ export class Fur {
     const place = (g: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.SkinnedMesh(g, mat); m.bind(skeleton, new THREE.Matrix4()); m.bindMode = 'detached'; m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
     for (const name of SKINS) {
       for (let k = 1; k <= SHELLS; k++) place(tessa.meshes[name].geometry, this.fuzz(name, k / SHELLS, base));
-      { const t = place(this.grow(name, tessa.meshes[name].geometry, digits), this.coat(base)); t.receiveShadow = false; this.tufts.push(t); }      // a shadow falling across blades would cut them into shards
+      { const t = place(this.grow(name, tessa.meshes[name].geometry, digits), this.coat(name, base)); t.receiveShadow = false; this.tufts.push(t); }      // a shadow falling across blades would cut them into shards
     }
     this.group.visible = false;
   }
   private fuzz(name: string, h: number, base: Record<string, THREE.IUniform>) {
-    return toonMaterial({
-      color: '#ffffff', lib: TONE, shade: [.62, .62, .76], body: this.tessa.body.uniforms, uniforms: { ...base, uH: { value: h } },
-      after: `{ vec3 lie = objectNormal + vec3(0., -1.15, 0.) * uH * (.35 + .65 * uH); float thin = ${name === 'skin_hands' ? '.30' : name === 'skin_neck' ? '.55' : '1. - .55 * smoothstep(.16, .04, position.y)'}; shapedP += lie * (.010 + .012 * min(uFur, .5)) * uH * thin; }`,
+    const m = toonMaterial({
+      color: '#ffffff', lib: TONE, shade: [.62, .62, .76], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], uniforms: { ...base, uH: { value: h } },
+      after: `{ // On the balloon the skin is stretched many times over, so there the hairs are spaced along the ball, not along her resting skin.
+        vec3 on = (shapedP - vec3(0., uBallA.y, -.01)) / vec3(uBallB.x, uBallA.z, uBallB.x * .95); float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); vFuzz = vec4(mix(position, normalize(on + 1e-4) * .56 * exp2(floor(log2(max(uBallB.x, .3) / .56) + .5)), smoothstep(.0, .6, bw)), bw);
+        vec3 lie = objectNormal + vec3(0., -1.15, 0.) * uH * (.35 + .65 * uH); float thin = ${name === 'skin_hands' ? '.30' : name === 'skin_neck' ? '.55' : '1. - .55 * smoothstep(.16, .04, position.y)'}; shapedP += lie * (.010 + .012 * min(uFur, .5)) * uH * thin; }`,
       fragment: `if (uWear.x > .5 && vRest.y > 1.02 && (abs(vRest.x) < .165 || uWear.z > .5)) discard; if (vRest.y > uWear.y - .035 + .06 * fract(sin(dot(floor(vRest * 130.), vec3(12.99, 78.23, 37.72))) * 43758.5) && vRest.y < 1.05 && abs(vRest.x) < .22) discard;      // nothing grows through a sweater or a skirt
-        float thick = smoothstep(.3, .8, uFur); vec3 q = vRest * mix(200., 130., thick), id = floor(q); float r1 = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5), r2 = fract(r1 * 57.31), r3 = fract(r1 * 131.7);
+        float thick = smoothstep(.3, .8, uFur); vec3 q = vFuzz.xyz * mix(200., 130., thick); q += vFuzz.w * (1.6 * sin(q.yzx * .31) + 1.1 * sin(q.zxy * .73 + 2.)); vec3 id = floor(q); float r1 = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5), r2 = fract(r1 * 57.31), r3 = fract(r1 * 131.7);
         float ax = abs(vRest.x), arm = smoothstep(.17, .25, ax) * step(.9, vRest.y), leg = 1. - smoothstep(.60, .80, vRest.y), low = 1. - smoothstep(.42, .60, vRest.y), fore = smoothstep(.27, .33, ax) * step(.9, vRest.y);
         float when = ${name === 'skin_hands' ? '.55' : name === 'skin_neck' ? '.70' : name === 'bra' || name === 'shorts' ? '.52' : 'mix(mix(.50, .24, max(arm, leg)), .02, max(fore, low))'};
-        float dense = smoothstep(when, when + .30, uFur); if (uFur > when) dense = max(dense, .16); if (r1 > dense) discard;
+        float dense = smoothstep(when, when + .30, uFur); if (uFur > when) dense = max(dense, .16 * (1. - vFuzz.w)); if (r1 > dense || dense < .03) discard;
         vec2 b = vRest.x > 0. ? uBoots : uBoots.yx; if (b.x > .5 && vRest.y < .17) discard;
         float tall = .55 + .45 * r2; vec3 f = fract(q) - .5 - (vec3(r2, r3, fract(r1 * 311.)) - .5) * .35; bool under = dense > .985 && uH < .30;      // a solid undercoat once it is thick
         if (!under && (uH > tall || length(f) > mix(mix(.34, .86, thick), mix(.10, .22, thick), uH / tall))) discard;
         float band = floor((under ? 0. : uH / tall) * 3.) / 3.; diffuseColor.rgb = furTone(uHair) * mix(.58, 1., step(.3, band)) * (.95 + .08 * step(.5, r3));`,
       post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
     });
+    const build = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { build(s, r); s.vertexShader = 'varying vec4 vFuzz;\n' + s.vertexShader; s.fragmentShader = 'varying vec4 vFuzz;\n' + s.fragmentShader; }; return m;
   }
   /** Tufts on evenly spaced skin vertices. Every point of a tuft sits on its root; the shader spreads it out. */
   private grow(name: string, src: THREE.BufferGeometry, digits: Set<number>): THREE.BufferGeometry {
-    const p = src.attributes.position, si = src.attributes.skinIndex, sw = src.attributes.skinWeight, GAP = name === 'skin_hands' ? .013 : .0165, cells = new Map<string, number[]>(), roots: number[] = [];
+    const p = src.attributes.position, si = src.attributes.skinIndex, sw = src.attributes.skinWeight, GAP = name === 'skin_hands' ? .013 : name === 'skin_torso' ? .0125 : .0165, cells = new Map<string, number[]>(), roots: number[] = [];
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // Skin that always lies under the crop top or shorts grows none of its own, or it would poke through once she swells.
+    const cover = new Set<string>(), C = .012; if (name === 'skin_torso' || name === 'skin_legs') for (const q of [this.tessa.meshes.bra, this.tessa.meshes.shorts].map((m) => m.geometry.attributes.position)) for (let i = 0; i < q.count; i++) { const [a, b, d] = [q.getX(i), q.getY(i), q.getZ(i)].map((v) => Math.round(v / C)); for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) for (let w = -1; w <= 1; w++) cover.add(`${a + u},${b + v},${d + w}`); }
     const order = Array.from({ length: p.count }, (_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     for (const i of order) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (name === 'skin_neck' && y > 1.395) continue;
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (name === 'skin_neck' && y > 1.395 || cover.has(`${Math.round(x / C)},${Math.round(y / C)},${Math.round(z / C)}`)) continue;
       let far = false; for (let k = 0; k < 4; k++) if (digits.has(si.getComponent(i, k)) && sw.getComponent(i, k) > .35) far = true; if (far) continue;
       const c = [x, y, z].map((v) => Math.floor(v / GAP)); let near = false;
       for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1 && !near; b++) for (let d = -1; d <= 1 && !near; d++) for (const j of cells.get(`${c[0] + a},${c[1] + b},${c[2] + d}`) ?? []) if ((p.getX(j) - x) ** 2 + (p.getY(j) - y) ** 2 + (p.getZ(j) - z) ** 2 < GAP * GAP) { near = true; break; }
@@ -66,17 +71,17 @@ export class Fur {
     });
     g.setAttribute('aBlade', new THREE.BufferAttribute(blade, 4)); g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 2)); g.setIndex(index); return g;
   }
-  private coat(base: Record<string, THREE.IUniform>) {
+  private coat(name: string, base: Record<string, THREE.IUniform>) {
     const m = toonMaterial({
-      color: '#ffffff', lib: TONE, side: THREE.DoubleSide, shade: [.60, .60, .74], body: this.tessa.body.uniforms, uniforms: base,
+      color: '#ffffff', lib: TONE, side: THREE.DoubleSide, shade: [.60, .60, .74], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], uniforms: base,
       // Lies down the limb, lifting off the skin in the middle; wind it a little so no two neighbours match.
       after: `{ float t = aBlade.y, ripe = smoothstep(aBlade.z, aBlade.z + .22, uFur); bool arm = abs(position.x) > .17 && position.y > .9;
         if (uWear.x > .5 && position.y > 1.02 && (abs(position.x) < .165 || uWear.z > .5) || position.y > uWear.y + (aSeed.x - .8) * .10 && position.y < 1.05 && abs(position.x) < .22) ripe = 0.;
         if ((position.x > 0. ? uBoots.x : uBoots.y) > .5 && position.y < .20) ripe = 0.;
         vec3 down = arm ? normalize(vec3(sign(position.x) * .674, -.738, .10)) : vec3(0., -1., 0.); down = normalize(down - objectNormal * dot(down, objectNormal) * .8 + vec3(1e-4)); vec3 across = normalize(cross(objectNormal, down) + vec3(1e-5));
         down = normalize(down + across * (aSeed.x - .5) * .75); across = normalize(cross(objectNormal, down) + vec3(1e-5));
-        float len = uLong * aBlade.w * ripe, bend = (aSeed.y - .5) * (.95 * t * t - .30 * t);
-        shapedP += len * (objectNormal * (.62 * t - .60 * t * t + .02) + down * (.36 * t + .60 * t * t) + across * bend) + across * aBlade.x * len * .165 * pow(1. - t * t, .55) * (.60 + .9 * t * (1. - t) + .22 * aSeed.y);
+        float swell = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5) * clamp(uBallB.x / .16 - 1., 0., 12.), len = uLong * aBlade.w * ripe * (1. + .34 * swell), bend = (aSeed.y - .5) * (.95 * t * t - .30 * t);
+        shapedP += len * (objectNormal * (.62 * t - .60 * t * t + .02) + down * (.36 * t + .60 * t * t) + across * bend) + across * aBlade.x * len * .165 * (1. + .10 * min(swell, 6.)) * pow(1. - t * t, .55) * (.60 + .9 * t * (1. - t) + .22 * aSeed.y);
         vBlade = vec4(aBlade.xy, aSeed); }`,
       fragment: `float bt = vBlade.y, bx = abs(vBlade.x), ew = max(fwidth(vBlade.x), 1e-4);
         // Each tuft is a handful of strands of different lengths, so it ends in fine points.
