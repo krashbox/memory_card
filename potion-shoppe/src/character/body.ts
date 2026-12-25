@@ -72,19 +72,20 @@ export const BODY_LIB = `
     }
     float w = uBallA.x * clamp(aBody.z, 0., 1.);
     if (uBallA.x > 0. && aBody.x < .5 && restY > .30 && restY < .95 && abs(p.x) < .26) {      // legs lead into the underside of the ball instead of running up its outside
-      vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = .80 * -lid, k2 = uBallA.x * smoothstep(-.10, .06, restY - (uBallA.y - uBallA.z)) * (1. - w);
+      vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = max(.45, .80 * -lid), k2 = uBallA.x * smoothstep(-.10, .06, restY - (uBallA.y - uBallA.z)) * (1. - w);
       if (d2.y > -1. && flat_ > room) p.xz = mix(p.xz, vec2(0., -.01) + d2.xz / flat_ * room * s2.xz, k2);
     }
     if (w <= 0.) return;
-    // The crop top and shorts stretch until they meet, so the ball is one smooth colour.
-    if (aBody.y > 1.20 && aBody.y < 1.22) p.y -= uBallA.x * .088 * (1. - smoothstep(1.118, 1.24, p.y)); if (aBody.y > 1.165 && aBody.y < 1.18) p.y += uBallA.x * .045 * smoothstep(.93, .998, p.y);
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
     if (aBody.x > 1.5) {      // hair lies over the ball
       vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.045 + .05 * clamp(r, 0., 1.)); if (p.y < ${(1.40).toFixed(2)}) { p = mix(p, middle + d / max(r, 1e-4) * far * size, w); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
     }
+    // Her middle takes the largest share of the ball, so the belly swells out between the crop top and the shorts.
     // Her height becomes the angle up or down the ball, so she is spread evenly over it and closed underneath.
-    float dy = p.y - 1.075, el = dy > 0. ? 1.36 * pow(min(dy / .290, 1.1), 1.6) : -1.5707 * min(-dy / .300, 1.); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
-    p = mix(p, middle + d * size * (1. + .07 * min(aBody.y - 1., .5)), w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
+    float dy = p.y - 1.075, up = min(dy / .290, 1.1), dn = min(-dy / .300, 1.), el = dy > 0. ? 1.36 * pow(up, 1.6) + .30 * (up / .145) * exp(1. - up / .145) : -1.5707 * dn - .30 * (1. - dn) * (dn / .25) * exp(1. - dn / .25), fall = aBody.y > 1.33 && aBody.y < 1.66 ? max(0., .949 - restY) : 0.; if (fall > 0.) el = max(el, -.86); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
+    // A skirt does not close underneath: it drops from where the ball starts to turn under.
+    vec3 on = middle + d * size * (1. + .07 * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
+    p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
@@ -112,7 +113,7 @@ export class BodyShape {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
       if (!whole && mesh !== 'hair') {
-        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .84, .93)) * (1 - sm(y, 1.335, 1.395));
+        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .74, .95)) * (1 - sm(y, 1.335, 1.395));
         let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .44) ball = -Math.max(f, 1e-3);
       }
       out.set([w, layer, ball], i * 3);
