@@ -1,5 +1,6 @@
 import type { FaceParams } from './face';
 import type { GarmentId } from '../sim/garments';
+import type { OutfitId } from '../sim/outfits';
 import type { Channel } from '../sim/catalog';
 import type { Shape } from '../sim/simulation';
 
@@ -141,17 +142,25 @@ export function onSettled(id: string, c: Context): Beat[] {
 }
 
 /** What she says when a piece of clothing starts to go, and when it is gone. */
-export const GARMENT_LINES: Record<GarmentId, { split: string; broken: string[] }> = {
+export const GARMENT_LINES: Record<GarmentId, { split: string; broken: string[]; toes?: string }> = {
   capelet: { split: 'The clasp! Hold, clasp. Hold.', broken: ['There goes the cape.', 'That was my good cape!'] },
   belt: { split: 'My belt is making a noise.', broken: ['Who just shot a buckle at the wall? Me. It was me.', 'That was the last notch. That was all of them.'] },
   bootL: { split: 'My boots are pinching. My boots are losing.', broken: ['I can feel the floorboards. I liked those boots.'] }, bootR: { split: 'My boots are pinching. My boots are losing.', broken: ['I can feel the floorboards. I liked those boots.'] },
-  skirt: { split: 'Was that a seam? Please don’t be a seam.', broken: ['Don’t look! These are bloomers! They’re perfectly respectable!'] },
+  skirt: { split: 'Was that a seam? Please don’t be a seam.', broken: ['Don’t look! ...Fine. They’re shorts. Everyone has shorts.','That skirt had pockets!'] },
   hat: { split: 'Not the hat. Anything but the hat.', broken: ['My hat! That was my grandmother’s hat!'] },
   turtleneck: { split: 'My sleeves are giving up.', broken: ['I knitted that myself! Thank goodness for grandmother’s enchantments.'] },
-  tights: { split: 'That’s a ladder. That’s several ladders.', broken: ['And there go the stockings.'] },
+  tights: { toes: 'My toes are through. Both stockings. Already?', split: 'That’s a ladder. That’s several ladders.', broken: ['And there go the stockings.'] },
+};
+
+export const TROUSER_LINES = { split: 'Those were my mushroom trousers!', broken: ['Trousers: gone. Shorts: heroic.'] };
+/** Said on changing clothes. */
+export const OUTFIT_LINES: Record<OutfitId, string> = {
+  witch: 'Back to basics. Basics have pockets.', stargazer: 'I counted the stars once. Two hundred and six.', hedge: 'I smell faintly of moss now. On purpose.',
+  field: 'Trousers! Ready for mushrooms and minor explosions.', midwinter: 'Snug. Extremely snug. Is it hot in here?',
 };
 
 export const LINES = {
+  noFit: ['Nothing in the wardrobe is going to go over this.', 'I need to be my own size to change.'],
   opening: ['One sip. Then I’ll write it down.', 'Grandmother labeled nothing. Not one bottle.', 'Shop’s closed, notebook’s open. Which one first?'],
   returning: ['Where were we? Ah. Poor decisions.', 'Notebook’s open. Let’s fill another page.'],
   selectUnknown: ['No label. Naturally.', 'Smells like... no, no idea.', 'What do you do, I wonder?', 'This one looks harmless. They all look harmless.'],

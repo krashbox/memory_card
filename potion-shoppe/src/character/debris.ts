@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { outlineMaterial, toonMaterial } from './toon';
+import { outlineMaterial } from './toon';
 import type { GarmentId } from '../sim/garments';
-import { GARMENT_MESHES, type Tessa } from './tessa';
+import type { Tessa } from './tessa';
 
 interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; rest: boolean; floaty: number }
 /** How each garment comes apart. `split` sorts a rest-pose point into a piece number. */
@@ -23,25 +23,25 @@ export class Debris {
   /** `scale` is Tessa's size, used for gravity-independent throw speeds. */
   shed(tessa: Tessa, garment: GarmentId, scale: number, center: THREE.Vector3) {
     this.clear(garment); const how = BREAK[garment], v = new THREE.Vector3();
-    const groups: Record<string, string[]> = { cloth: GARMENT_MESHES[garment].filter((n) => !/clasp|buckle|lining/.test(n)), metal: GARMENT_MESHES[garment].filter((n) => /clasp|buckle/.test(n)) };
+    const groups: Record<string, string[]> = { cloth: tessa.meshesOf(garment).filter((n) => !/clasp|buckle|lining/.test(n)), metal: tessa.meshesOf(garment).filter((n) => /clasp|buckle/.test(n)) };
     for (const [kind, names] of Object.entries(groups)) if (names.length) {
-      const parts = kind === 'metal' ? 1 : how.parts, bins = Array.from({ length: parts }, () => ({ pos: [] as number[], nor: [] as number[], tone: [] as { from: number; count: number; color: THREE.Color; ink: string; side: THREE.Side }[] }));
+      const parts = kind === 'metal' ? 1 : how.parts, bins = Array.from({ length: parts }, () => ({ pos: [] as number[], rest: [] as number[], tone: [] as { from: number; count: number; mesh: string }[] }));
       for (const n of names) {
         const mesh = tessa.meshes[n], g = mesh.geometry, p = g.attributes.position, idx = g.index!, world = new Float32Array(p.count * 3);
         for (let i = 0; i < p.count; i++) { mesh.getVertexPosition(i, v); world.set([v.x, v.y, v.z], i * 3); }
-        const mat = mesh.material as THREE.MeshToonMaterial, color = tessa.colorOf(n), starts = bins.map((b) => b.pos.length / 3);
+        const starts = bins.map((b) => b.pos.length / 3);
         for (let t = 0; t < idx.count; t += 3) {
           const a = idx.getX(t), b = bins[kind === 'metal' ? 0 : how.split(p.getX(a), p.getY(a), p.getZ(a))];
-          for (let k = 0; k < 3; k++) { const i = idx.getX(t + k) * 3; b.pos.push(world[i], world[i + 1], world[i + 2]); }
+          for (let k = 0; k < 3; k++) { const j = idx.getX(t + k), i = j * 3; b.rest.push(p.getX(j), p.getY(j), p.getZ(j)); b.pos.push(world[i], world[i + 1], world[i + 2]); }
         }
-        bins.forEach((b, i) => { const count = b.pos.length / 3 - starts[i]; if (count) b.tone.push({ from: starts[i], count, color, ink: '#17111c', side: mat.side }); });
+        bins.forEach((b, i) => { const count = b.pos.length / 3 - starts[i]; if (count) b.tone.push({ from: starts[i], count, mesh: n }); });
       }
       bins.forEach((b, i) => {
         if (!b.pos.length) return; const at = new THREE.Group(), turn = new THREE.Object3D(), all = new THREE.BufferGeometry(); all.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); all.computeBoundingBox();
         const mid = all.boundingBox!.getCenter(new THREE.Vector3()), half = all.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(.5);
         for (const q of b.tone) {
-          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
-          const m = new THREE.Mesh(g, toonMaterial({ color: q.color, side: THREE.DoubleSide, back: q.color.clone().multiplyScalar(.7), shade: [.86, .84, .92] })); m.castShadow = true; m.receiveShadow = true; turn.add(m, new THREE.Mesh(g, outlineMaterial(q.ink)));
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.setAttribute('aRest', new THREE.Float32BufferAttribute(b.rest.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
+          const m = new THREE.Mesh(g, tessa.scrap(q.mesh)); m.castShadow = true; m.receiveShadow = true; turn.add(m, new THREE.Mesh(g, outlineMaterial('#17111c')));
         }
         at.position.copy(mid); at.add(turn); this.group.add(at);
         const away = mid.clone().sub(center).setY(0); if (away.length() < .05 * scale) away.set(0, 0, kind === 'metal' ? 1 : 0); away.normalize();

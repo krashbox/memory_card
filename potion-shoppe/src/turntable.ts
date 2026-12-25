@@ -18,6 +18,7 @@ for (const h of (q.get('hide') ?? '').split(',')) if (h in t.worn) { t.worn[h as
 const tear = +(q.get('tear') ?? 0), taut = +(q.get('taut') ?? 0);
 if (tear || taut || q.has('outfit')) t.dress(Object.fromEntries(Object.keys(t.worn).map((k) => [k, { tear, taut, broken: !t.worn[k as 'hat'] }])) as Parameters<typeof t.dress>[0], q.get('outfit') as 'summer' | null, 1);
 for (const k of ['stone', 'gel', 'crystal'] as const) t.form[k].value = +(q.get(k) ?? 0);
+t.wear((q.get('wear') ?? 'witch') as 'witch'); t.toes.value.setScalar(+(q.get('toes') ?? 0)); t.applyGarments();
 t.face.draw({ ...NEUTRAL_FACE, ...Object.fromEntries([...q].filter(([k]) => k in NEUTRAL_FACE).map(([k, v]) => [k, +v])) });
 const head = q.has('head');
 if (!q.has('rest')) {

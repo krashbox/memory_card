@@ -5,11 +5,13 @@ import { Rig } from './rig';
 import { FABRICS, FABRIC_OF } from './fabric';
 import { outlineMaterial, toonMaterial, type ToonOptions } from './toon';
 import { GARMENTS, type GarmentId } from '../sim/garments';
+import { outfitById, type OutfitId } from '../sim/outfits';
+import { LOOKS, PATTERN_LIB } from './looks';
 import { Wings } from './wings';
 import glbUrl from './tessa.glb?url';
 
 export type { GarmentId };
-/** Mesh names that make up each separately removable garment. */
+/** Mesh names that make up each separately removable garment in her everyday outfit. Others are named in looks.ts. */
 export const GARMENT_MESHES: Record<GarmentId, string[]> = {
   hat: ['hat_cloth', 'hat_band'], capelet: ['capelet', 'clasp'], turtleneck: ['turtleneck'],
   belt: ['belt', 'belt_buckle'], skirt: ['skirt', 'skirt_lining'], tights: ['tights'], bootL: ['bootL'], bootR: ['bootR'],
@@ -17,11 +19,12 @@ export const GARMENT_MESHES: Record<GarmentId, string[]> = {
 export const SOLE = 0.024;
 
 /** Colours each garment mesh takes on in the two magical outfits: [front, back]. */
-const OUTFITS: Record<'gothic' | 'summer', Record<string, [string, string?]>> = {
+const COSTUMES: Record<'gothic' | 'summer', Record<string, [string, string?]>> = {
   gothic: { hat_cloth: ['#191420'], hat_band: ['#9e1734'], capelet: ['#191420', '#8f1531'], clasp: ['#c3c8d4'], turtleneck: ['#4a1022'], belt: ['#151018'], belt_buckle: ['#c3c8d4'], skirt: ['#191420', '#3a0c1a'], tights: ['#4a3644'], bootL: ['#1d1822'], bootR: ['#1d1822'], earrings: ['#c3c8d4'] },
   summer: { hat_cloth: ['#ecd092', '#d9b873'], hat_band: ['#ef6f5c'], turtleneck: ['#fbf3e2'], belt: ['#b9824d'], belt_buckle: ['#e0ac45'], skirt: ['#4fb0c4', '#3a8ea3'] },
 };
-const TUCK = 'transformed -= normal * uTuck;';
+const TUCK = 'transformed -= normal * uTuck;', TUCK_LEGS = 'float tv = position.x > 0. ? uToes.x : uToes.y; transformed -= normal * uTuck * (tv > 0. ? smoothstep(-.012, .004, (tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.)) - position.z) : 1.);';
+const EXTRA = Object.values(LOOKS).flatMap((l) => Object.entries(l.meshes ?? {}) as [GarmentId, string[]][]);
 const SUMMER_OFF: GarmentId[] = ['capelet', 'tights', 'bootL', 'bootR'];
 /** Whole-body changes of substance, applied to skin, hair and clothes alike so she always reads as one figure. */
 const FORMS = `
@@ -53,6 +56,13 @@ export class Tessa {
   /** Per-garment damage and tension, read by the cloth shaders. */
   readonly cloth = Object.fromEntries(GARMENTS.map((g) => [g, { tear: { value: 0 }, taut: { value: 0 } }])) as Record<GarmentId, { tear: { value: number }; taut: { value: number } }>;
   private outfit: 'gothic' | 'summer' | null = null; private outfitMix = { value: 0 }; private gothic = { value: 0 }; private short = { value: 0 };
+  /** Holes at the toes of the stockings: her left, her right. */
+  readonly toes = { value: new THREE.Vector2() };
+  /** The chosen outfit's colours and pattern, per mesh. */
+  private pattern: Record<string, { kind: { value: number }; color: { value: THREE.Color }; count: { value: number } }> = {};
+  private trim = { width: { value: 0 }, color: { value: new THREE.Color() } };
+  private plain: Record<string, { front: THREE.Color; back: THREE.Color }> = {};
+  private look: OutfitId = 'witch';
   private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
   private tuck = { torso: { value: 0 }, legs: { value: 0 } };
   /** Lets the skirt out over a round middle, so nothing beneath pushes through it. */
@@ -76,7 +86,7 @@ export class Tessa {
     this.group.add(root);
     root.updateMatrixWorld = () => {};       // Rig.write owns every bone matrix.
     this.rig = new Rig(skeleton);
-    const owner = (n: string) => GARMENTS.find((g) => GARMENT_MESHES[g].includes(n));
+    const owner = (n: string) => GARMENTS.find((g) => GARMENT_MESHES[g].includes(n) || EXTRA.some(([k, l]) => k === g && l.includes(n)));
     for (const src of skinned) {
       const name = src.name, matName = (src.material as THREE.Material).name;
       const g = owner(name), { mat, ink, inkScale, cloth } = this.material(matName, name, g);
@@ -92,18 +102,20 @@ export class Tessa {
       }
     }
     this.group.add(this.wings.group);
-    for (const n of Object.values(GARMENT_MESHES).flat()) if (!this.meshes[n]) throw new Error(`Character model is missing "${n}"`);
+    for (const n of [...Object.values(GARMENT_MESHES), ...EXTRA.map(([, l]) => l)].flat()) if (!this.meshes[n]) throw new Error(`Character model is missing "${n}"`);
     this.applyGarments(); this.setCat(false);
   }
 
   private material(matName: string, mesh: string, g?: GarmentId): { mat: THREE.Material; ink?: string; inkScale?: number; cloth?: Parameters<typeof outlineMaterial>[2] } {
     const tint = (this.tint[mesh] = { alt: { value: new THREE.Color() }, altBack: { value: new THREE.Color() } }), fabric = g && FABRICS[FABRIC_OF[mesh]];
     const shineUniforms: Record<string, THREE.IUniform> = { uGlow: this.glow, uGel: this.form.gel, uCrystal: this.form.crystal, uStone: this.form.stone, uAlt: tint.alt, uAltBack: tint.altBack, uAltMix: this.outfitMix, uGothic: this.gothic };
-    const clothUniforms: Record<string, THREE.IUniform> = g ? { uTear: this.cloth[g].tear, uTaut: this.cloth[g].taut, uShort: this.short, uPuff: this.puff } : {}, cloth0 = fabric ? { fabric, uniforms: clothUniforms } : undefined;
-    const tucked = mesh === 'skin_torso' ? this.tuck.torso : mesh === 'skin_legs' ? this.tuck.legs : null, cloth = tucked ? { fabric: { hole: 'float h = -1.;', displace: TUCK }, uniforms: { uTuck: tucked, uTear: { value: 0 } } } : cloth0;
+    const clothUniforms: Record<string, THREE.IUniform> = g ? { uTear: this.cloth[g].tear, uTaut: this.cloth[g].taut, uShort: this.short, uPuff: this.puff, uToes: this.toes } : {}, cloth0 = fabric ? { fabric, uniforms: clothUniforms } : undefined;
+    const tucked = mesh === 'skin_torso' ? this.tuck.torso : mesh === 'skin_legs' ? this.tuck.legs : null, cloth = tucked ? { fabric: { hole: 'float h = -1.;', displace: mesh === 'skin_legs' ? TUCK_LEGS : TUCK }, uniforms: { uTuck: tucked, uToes: this.toes, uTear: { value: 0 } } } : cloth0;
     const rim = 'outgoingLight += uGlow * vec3(.62,.72,.95) * (.09 + pow(1. - abs(dot(normalize(vToonN), normalize(vToonV))), 2.) * .9);';
     const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
-    const T = (o: ToonOptions) => toonMaterial({ ...o, fragment: dress + (o.fragment ?? ''), fabric, displace: tucked ? TUCK : undefined, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...(tucked ? { uTuck: tucked } : {}) }, post: (o.post ?? '') + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
+    const pat = (this.pattern[mesh] = { kind: { value: 0 }, color: { value: new THREE.Color() }, count: { value: 1 } }), patUniforms: Record<string, THREE.IUniform> = fabric ? { uPat: pat.kind, uPatA: pat.color, uPatN: pat.count, uTrimW: this.trim.width, uTrimC: this.trim.color } : {};
+    const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, ' + (mesh === 'turtleneck' ? 'vToonUv.x / .7226' : 'around(vRest)') + ');' : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
+    const T = (o: ToonOptions) => toonMaterial({ ...o, lib: fabric ? PATTERN_LIB : undefined, fragment: patterned + dress + (o.fragment ?? ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : undefined, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes } : {}) }, post: (o.post ?? '') + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';
@@ -130,8 +142,8 @@ export class Tessa {
             outgoingLight += ring * mix(uHair, vec3(.45, .60, 1.), .5) * .26 * litK;`,
         }), ink: '#0f1440',
       }),
-      cloth: () => ({ mat: T({ color: '#62556d', fragment: mesh === 'skirt' ? fold + trim : fold, side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' }),
-      capelet: () => ({ mat: T({ color: '#62556d', fragment: `if (gl_FrontFacing) { ${fold} ${trim} }`, side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' }),
+      cloth: () => ({ mat: T({ color: '#62556d', fragment: mesh.startsWith('skirt') ? fold + trim + edge : fold, side: THREE.DoubleSide, back: '#463b50', shade: [.86, .84, .92] }), ink: '#1d1624' }),
+      capelet: () => ({ mat: T({ color: '#62556d', fragment: `if (gl_FrontFacing) { ${fold} ${trim} ${edge} }`, side: THREE.DoubleSide, back: '#2a3fc6', shade: [.86, .84, .92] }), ink: '#1d1624' }),
       lining: () => ({ mat: T({ color: '#241d2b', side: THREE.DoubleSide }) }),
       ribbon: () => ({ mat: T({ color: '#2743c8' }), ink: '#121a52' }),
       knit: () => ({
@@ -145,7 +157,6 @@ export class Tessa {
         ink: '#0d0b10',
       }),
       indigo: () => ({ mat: T({ color: '#3f3568' }), ink: '#17122c' }),
-      gathered: () => ({ mat: T({ color: '#3f3568', fragment: fold }), ink: '#17122c' }),
       fur: () => ({ mat: T({ color: '#ffffff', shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' }),
       earinner: () => ({ mat: T({ color: '#f3a9a0' }) }),
       gold: () => ({ mat: T({ color: '#d9962a', post: 'vec3 gn = normalize(vToonN); outgoingLight += smoothstep(.80,.88, dot(gn, normalize(vec3(-.3,.6,.7))))*vec3(.35,.32,.18);' }), ink: '#5a3208', inkScale: .8 }),
@@ -157,14 +168,33 @@ export class Tessa {
 
   /** Shows garments and hides only the skin they fully cover, so nothing pokes through. */
   applyGarments() {
-    const summer = this.outfit === 'summer' && this.outfitMix.value > .5, w = Object.fromEntries(GARMENTS.map((g) => [g, this.worn[g] && !(summer && SUMMER_OFF.includes(g))])) as Record<GarmentId, boolean>;
-    this.visibleGarments = w; this.short.value = +summer;
-    for (const id of GARMENTS) for (const n of GARMENT_MESHES[id]) this.show(n, w[id]);
+    const summer = this.outfit === 'summer' && this.outfitMix.value > .5, costume = !!this.outfit && this.outfitMix.value > .5, lacks = costume ? [] : outfitById[this.look].lacks, w = Object.fromEntries(GARMENTS.map((g) => [g, this.worn[g] && !lacks.includes(g) && !(summer && SUMMER_OFF.includes(g))])) as Record<GarmentId, boolean>;
+    this.visibleGarments = w; const short = summer || (!costume && !!LOOKS[this.look].short); this.short.value = +short;
+    for (const [, l] of EXTRA) for (const n of l) this.show(n, false);
+    for (const id of GARMENTS) { for (const n of GARMENT_MESHES[id]) this.show(n, false); for (const n of this.meshesOf(id)) this.show(n, w[id]); }
     // Skin shows through tears, tucked a few millimetres in so it never pokes out beside them.
     const open = (g: GarmentId) => this.cloth[g].tear.value > 0 || this.cloth[g].taut.value > .01;
-    this.show('skin_torso', !w.turtleneck || summer || open('turtleneck')); this.tuck.torso.value = w.turtleneck ? .0055 : 0;
-    this.show('skin_legs', !w.tights || open('tights')); this.tuck.legs.value = w.tights ? .0050 : (w.bootL || w.bootR) ? .0030 : 0;
-    this.show('skin_neck', true); this.show('bra', true); this.show('bloomers', true); this.show('bloomers_full', !w.skirt);
+    this.show('skin_torso', !w.turtleneck || short || open('turtleneck')); this.tuck.torso.value = w.turtleneck ? .0055 : 0;
+    this.show('skin_legs', !w.tights || open('tights') || this.toes.value.x + this.toes.value.y > 0 || !!(LOOKS[this.look].meshes?.tights && !costume)); this.tuck.legs.value = w.tights ? .0050 : (w.bootL || w.bootR) ? .0030 : 0;
+    this.show('skin_neck', true); this.show('bra', true); this.show('shorts', true);
+  }
+  /** The meshes that make up a garment as she is wearing it now. */
+  meshesOf(g: GarmentId): string[] { return (this.outfit && this.outfitMix.value > .5 ? undefined : LOOKS[this.look].meshes?.[g]) ?? GARMENT_MESHES[g]; }
+  /** Puts on one of the outfits from the wardrobe. */
+  wear(id: OutfitId) {
+    if (id === this.look) return; this.look = id; const look = LOOKS[id];
+    for (const [n, m] of Object.entries(this.meshes)) {
+      const mat = m.material as THREE.MeshToonMaterial, back = mat.userData.back as { value: THREE.Color } | undefined; if (!back || !this.pattern[n]) continue;
+      const own = (this.plain[n] ??= { front: mat.color.clone(), back: back.value.clone() }), c = look.color[n], p = look.pattern?.[n], u = this.pattern[n];
+      if (c) { mat.color.set(c[0]); back.value.set(c[1] ?? c[0]); } else { mat.color.copy(own.front); back.value.copy(own.back); }
+      u.kind.value = p?.[0] ?? 0; if (p) { u.color.value.set(p[1]); u.count.value = p[2]; }
+    }
+    this.trim.width.value = look.trim?.[1] ?? 0; if (look.trim) this.trim.color.value.set(look.trim[0]); this.applyGarments();
+  }
+  /** Material for a loose piece cut from a garment mesh; the geometry carries its rest pose in `aRest`. */
+  scrap(n: string): THREE.MeshToonMaterial {
+    const p = this.pattern[n], color = this.colorOf(n), on = p?.kind.value && this.outfitMix.value < .5;
+    return toonMaterial({ color, side: THREE.DoubleSide, back: color.clone().multiplyScalar(.7), shade: [.86, .84, .92], ...(on ? { rest: true, lib: PATTERN_LIB, uniforms: { uPat: { value: p.kind.value }, uPatA: { value: p.color.value.clone() }, uPatN: { value: p.count.value } }, fragment: 'if (gl_FrontFacing) diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, around(vRest));' } : {}) });
   }
   /** Colour a garment mesh is showing right now. */
   colorOf(n: string) { return (this.meshes[n].material as THREE.MeshToonMaterial).color.clone().lerp(this.tint[n].alt.value, this.outfitMix.value); }
@@ -173,14 +203,15 @@ export class Tessa {
   visibleGarments: Record<GarmentId, boolean> = { ...this.worn };
 
   /** Takes the state of every garment for this frame. */
-  dress(state: Record<GarmentId, { tear: number; broken: boolean; taut: number }>, outfit: 'gothic' | 'summer' | null, mix: number) {
+  dress(state: Record<GarmentId, { tear: number; broken: boolean; taut: number; toes?: { L: number; R: number } }>, outfit: 'gothic' | 'summer' | null, mix: number) {
     let changed = outfit !== this.outfit || (mix > .5) !== (this.outfitMix.value > .5);
     for (const g of GARMENTS) {
       const s = state[g], c = this.cloth[g], was = (c.tear.value > 0) !== (s.tear > 0) || (c.taut.value > .01) !== (s.taut > .01);
       if (was || this.worn[g] === s.broken) changed = true;
       c.tear.value = s.tear > 0 ? Math.pow(s.tear, .8) : 0; c.taut.value = s.taut; this.worn[g] = !s.broken;
     }
-    if (outfit && outfit !== this.outfit) for (const [n, [a, b]] of Object.entries(OUTFITS[outfit])) { this.tint[n].alt.value.set(a); this.tint[n].altBack.value.set(b ?? a); }
+    const t = state.tights.toes ?? { L: 0, R: 0 }; if ((t.L + t.R > 0) !== (this.toes.value.x + this.toes.value.y > 0)) changed = true; this.toes.value.set(t.L, t.R);
+    if (outfit && outfit !== this.outfit) for (const [n, [a, b]] of Object.entries(COSTUMES[outfit])) { this.tint[n].alt.value.set(a); this.tint[n].altBack.value.set(b ?? a); }
     this.outfit = outfit; this.outfitMix.value = outfit ? mix : 0; this.gothic.value = +(outfit === 'gothic');
     if (changed) this.applyGarments();
   }

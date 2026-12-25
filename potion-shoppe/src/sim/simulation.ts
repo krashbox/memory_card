@@ -1,5 +1,6 @@
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Multiplied, type Timing } from './catalog';
-import { GARMENTS, STRAIN, freshOutfit, strainOn, type GarmentId } from './garments';
+import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
+import { OUTFITS, outfitById, type OutfitId } from './outfits';
 
 /**
  * The whole game state, advanced only by `advance(dt)`. No rendering, timers or Date.
@@ -59,7 +60,7 @@ export type SimEvent =
   /** A modifier had nothing to act on. */
   | { type: 'noTarget'; potion: string; reason: string }
   | { type: 'combo'; id: ComboId }
-  | { type: 'garment'; id: GarmentId; stage: 'split' | 'broken' }
+  | { type: 'garment'; id: GarmentId; stage: 'toes' | 'split' | 'broken' }
   | { type: 'cured' };
 
 /** Seconds from starting to drink until the bottle touches her lips and she swallows, and until she is free again. */
@@ -91,7 +92,10 @@ export class Simulation {
   armedDelay = 0;
   /** Strength multiplier waiting for the next potion. */
   armedBoost = 1;
-  garments = freshOutfit();
+  /** What she has on. Every outfit in the wardrobe keeps its own damage. */
+  outfit: OutfitId = 'witch';
+  private closet = Object.fromEntries(OUTFITS.map((o) => [o.id, freshOutfit()])) as Record<OutfitId, Record<GarmentId, GarmentState>>;
+  get garments() { return this.closet[this.outfit]; }
   /** Combinations currently at work. */
   readonly combos = new Set<ComboId>();
   drinking: Drinking | null = null;
@@ -135,11 +139,23 @@ export class Simulation {
 
   /** Repairs one garment, or explains why it cannot be repaired yet. */
   mend(g: GarmentId): 'mended' | 'whole' | 'tooBig' {
-    const it = this.garments[g]; if (!it.tear && !it.broken) return 'whole';
-    if (strainOn(g, this.shape()) >= STRAIN[g].split) return 'tooBig';
-    this.garments[g] = { tear: 0, broken: false }; return 'mended';
+    if (!isHurt(this.garments[g])) return 'whole';
+    if (this.tooTight(g, this.shape())) return 'tooBig';
+    this.garments[g] = freshPiece(g); return 'mended';
   }
-  damaged(): GarmentId[] { return GARMENTS.filter((g) => this.garments[g].broken || this.garments[g].tear > 0); }
+  damaged(): GarmentId[] { return GARMENTS.filter((g) => this.has(g) && isHurt(this.garments[g])); }
+  /** Makes every outfit whole again. */
+  freshen() { for (const o of OUTFITS) this.closet[o.id] = freshOutfit(); }
+  /** Whether the current outfit includes a piece. */
+  has(g: GarmentId) { return !outfitById[this.outfit].lacks.includes(g); }
+  private tooTight(g: GarmentId, s: Shape) { return strainOn(g, s) >= STRAIN[g].split || (g === 'tights' && this.toed() && Math.max(toeStrain('L', s), toeStrain('R', s)) >= TOES.split); }
+  private toed() { return !outfitById[this.outfit].bareToes; }
+  /** Changes clothes, if the new ones would fit. */
+  wear(id: OutfitId): 'changed' | 'same' | 'tooBig' | 'busy' {
+    if (id === this.outfit) return 'same'; if (this.drinking) return 'busy';
+    const was = this.outfit, s = this.shape(); this.outfit = id; if (GARMENTS.some((g) => this.has(g) && this.tooTight(g, s))) { this.outfit = was; return 'tooBig'; }
+    return 'changed';
+  }
 
   /** Rebuilds the room. Refused while Tessa would still intersect it. */
   restoreRoom(): boolean {
@@ -231,7 +247,7 @@ export class Simulation {
       case 'chain': { const bomb = this.combos.has('bomb'); for (let i = 0; i < 3; i++) this.queue(this.any(), dose * (bomb ? 1 : .5), .4 + i * (bomb ? 1.1 : 2.6), potion); break; }
       case 'panacea': {
         if (!this.underInfluence() && !this.damaged().length) return 'There was nothing left to cure or mend.';
-        this.clear(); this.garments = freshOutfit(); this.events.push({ type: 'cured' }); break;
+        this.clear(); this.freshen(); this.events.push({ type: 'cured' }); break;
       }
     }
     this.note(op === 'echo' ? 2.4 : op === 'chain' ? 3.2 : .9, potion, dose); return null;
@@ -329,8 +345,14 @@ export class Simulation {
   footing(s = this.shape()): number { return Math.max(LANDMARKS.ceiling * s.room, this.height(s) + .34 * s.scale * s.head); }
 
   private strain(s: Shape) {
-    for (const g of GARMENTS) {
+    // A magical costume stands in for whatever pieces this outfit does without.
+    for (const g of GARMENTS) if (this.has(g) || s.outfitMix > .5) {
       const it = this.garments[g]; if (it.broken) continue;
+      if (it.toes && this.toed()) for (const side of ['L', 'R'] as const) {
+        const r = toeStrain(side, s); if (r < TOES.split) continue;
+        if (!it.toes.L && !it.toes.R) this.events.push({ type: 'garment', id: g, stage: 'toes' });
+        it.toes[side] = Math.max(it.toes[side], r < TOES.open ? .3 + .7 * (r - TOES.split) / (TOES.open - TOES.split) : Math.min(2, 1 + (r - TOES.open) / (TOES.peeled - TOES.open)));
+      }
       const lim = STRAIN[g], r = strainOn(g, s); if (r < lim.split) continue;
       if (!it.tear) this.events.push({ type: 'garment', id: g, stage: 'split' });
       it.tear = Math.max(it.tear, Math.min(1, .15 + .85 * (r - lim.split) / (lim.broken - lim.split)));

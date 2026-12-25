@@ -1,4 +1,5 @@
 import { CATALOG, CONCENTRATED_AT, DOSES, OPENING_ROSTER, WAVES, type ComboId, type Dose } from './catalog';
+import { outfitById, type OutfitId } from './outfits';
 import { rng } from './simulation';
 
 /** Bottles that fit on the two racks at once, in reading order: left rack then right rack, top to bottom. Slot 2 is the green flask. */
@@ -14,7 +15,7 @@ export interface SaveData {
   consumed: Record<string, number>;
   /** Secret combinations, in the order they were found. */
   combos: ComboId[];
-  settings: { measure: boolean; calm: boolean };
+  settings: { measure: boolean; calm: boolean; outfit: OutfitId };
 }
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
 export const SAVE_KEY = 'potion-shoppe/save';
@@ -24,7 +25,7 @@ function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); f
 export function newSave(seed = Math.floor(Math.random() * 2 ** 31)): SaveData {
   const rest = shuffle(OPENING_ROSTER.filter((p) => p !== '01'), seed);
   rest.splice(GREEN_SLOT, 0, '01');
-  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, combos: [], settings: { measure: false, calm: false } };
+  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, combos: [], settings: { measure: false, calm: false, outfit: 'witch' } };
 }
 
 export function parseSave(raw: string | null): SaveData | null {
@@ -35,6 +36,7 @@ export function parseSave(raw: string | null): SaveData | null {
     // Version 1 had the opening twelve only; everything in it is still valid.
     const ok = (s.version === 1 || s.version === 2) && Array.isArray(s.assignments) && new Set(s.assignments).size === s.assignments.length && s.assignments.every((p) => known.has(p))
       && OPENING_ROSTER.every((p) => s.assignments.includes(p)) && !!s.discoveries && !!s.consumed;
+    if (ok && s.settings && !outfitById[s.settings.outfit]) s.settings.outfit = 'witch';
     return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
   } catch { return null; }
 }

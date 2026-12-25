@@ -4,17 +4,20 @@ import '@fontsource/crimson-text/latin-400.css';
 import '@fontsource/crimson-text/latin-400-italic.css';
 import './style.css';
 import { COMBOS, DOSES, byId } from '../sim/catalog';
-import { GARMENT_NAMES, type GarmentId } from '../sim/garments';
+import type { GarmentId } from '../sim/garments';
+import { OUTFITS, type OutfitId } from '../sim/outfits';
+import { LOOKS } from '../character/looks';
 import { PER_SHELF, type SaveFile } from '../sim/save';
 import { BOTTLE_DESIGNS } from '../world/bottles';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Actions {
-  select(slot: number): void; drink(): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; state: string }[]; resetScene(): string; newJournal(): void; settingsChanged(): void;
+  select(slot: number): void; drink(): void; neutralize(): void; rebuild(): string; mend(g: GarmentId | 'all'): string; wardrobe(): { id: GarmentId; name: string; state: string }[]; wear(id: OutfitId): string; resetScene(): string; newJournal(): void; settingsChanged(): void;
   /** Swings the camera by radians; both zero returns it to the front. */
   turn(yaw: number, rise: number): void;
 }
 
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** DOM interface. Reads the save, calls actions, and never touches the simulation directly. */
 export class Interface {
   dose = 1;
@@ -63,8 +66,13 @@ export class Interface {
   turnShelf(by: number) { const p = this.page + by; if (p >= 0 && p < this.pages) this.act.select(Math.min(this.save.data.assignments.length - 1, p * PER_SHELF + this.slot % PER_SHELF)); }
 
   private renderWardrobe() {
+    $('outfits').replaceChildren(...OUTFITS.map((o) => {
+      const b = document.createElement('button'), on = this.save.data.settings.outfit === o.id; b.setAttribute('aria-pressed', String(on));
+      b.innerHTML = `<span class="dots">${LOOKS[o.id].swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span><b>${esc(o.name)}</b><small>${esc(o.note)}</small></span>`;
+      b.onclick = () => { const why = this.act.wear(o.id); if (why) $('menuNote').textContent = why; else $<HTMLDialogElement>('menu').close(); $('menuNote').scrollIntoView({ block: 'nearest' }); }; return b;
+    }));
     const list = this.act.wardrobe(); $('mendAll').hidden = list.length < 2;
-    $('wardrobe').replaceChildren(...(list.length ? list.map(({ id, state }) => { const li = document.createElement('li'), b = document.createElement('button'); li.innerHTML = `<span>${GARMENT_NAMES[id]} <em>${state}</em></span>`; b.textContent = 'Mend'; b.setAttribute('aria-label', `Mend the ${GARMENT_NAMES[id].toLowerCase()}`); b.onclick = () => { $('menuNote').textContent = this.act.mend(id); this.renderWardrobe(); }; li.append(b); return li; }) : [Object.assign(document.createElement('li'), { textContent: 'Every piece is in good repair.' })]));
+    $('wardrobe').replaceChildren(...(list.length ? list.map(({ id, name, state }) => { const li = document.createElement('li'), b = document.createElement('button'); li.innerHTML = `<span>${name} <em>${state}</em></span>`; b.textContent = 'Mend'; b.setAttribute('aria-label', `Mend the ${name.toLowerCase()}`); b.onclick = () => { $('menuNote').textContent = this.act.mend(id); this.renderWardrobe(); }; li.append(b); return li; }) : [Object.assign(document.createElement('li'), { textContent: 'Every piece is in good repair.' })]));
   }
 
   private key(e: KeyboardEvent) {
@@ -118,7 +126,7 @@ export class Interface {
   private renderJournal() {
     const d = this.save.data, known = d.assignments.filter((p) => d.discoveries[p]).sort((a, b) => d.discoveries[a].discoveredOrder - d.discoveries[b].discoveredOrder);
     $('jcount').textContent = `${known.length} of 50 potions identified.` + (this.save.nextUnlock ? ` New bottles arrive at ${this.save.nextUnlock}.` : '') + (this.save.persistent ? '' : ' This browser is blocking storage, so entries will be lost when the page closes.');
-    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'), times = (n: number) => (n === 1 ? 'Tasted once' : n ? `Tasted ${n} times` : 'Never tasted');
+    const times = (n: number) => (n === 1 ? 'Tasted once' : n ? `Tasted ${n} times` : 'Never tasted');
     const rows = known.map((id) => {
       const p = byId[id], slot = d.assignments.indexOf(id), e = d.discoveries[id];
       return `<article class="entry"><img alt="" src="${this.icons[slot]}"><div><h3>${esc(p.name)}</h3><p>${esc(p.summary)}</p><p class="note">“${esc(p.notes)}”</p>

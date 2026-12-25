@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import type { Direction } from './character/animator';
 import { Debris } from './character/debris';
 import { Figure, Veil, solidity, type Wardrobe } from './character/figure';
-import { GARMENT_LINES, LINES, cappedNote, onOnset, onSettled, type Beat, type LookAt, type Mood, type PoseName } from './character/reactions';
+import { GARMENT_LINES, LINES, OUTFIT_LINES, TROUSER_LINES, cappedNote, onOnset, onSettled, type Beat, type LookAt, type Mood, type PoseName } from './character/reactions';
 import { SOLE, Tessa } from './character/tessa';
 import { toonGlobals } from './character/toon';
 import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
+import { outfitById, type OutfitId } from './sim/outfits';
 import { PER_SHELF, SaveFile, type Store } from './sim/save';
 import { DRINK_LENGTH, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Shape } from './sim/simulation';
 import { Interface } from './ui/ui';
@@ -42,6 +43,8 @@ async function start() {
   const calm = () => save.data.settings.calm || prefersCalm.matches;
   let queue: (Beat & { at: number })[] = [], beat: (Beat & { until: number }) | null = null, clock = 0, idleAt = 8, wobble = 0;
   let recover: { from: Shape; lift: number; at: number } | null = null;
+  const pieceName = (g: GarmentId) => outfitById[sim.outfit].names?.[g] ?? GARMENT_NAMES[g];
+  const putOn = (id: OutfitId) => { sim.outfit = id; tessa.wear(id); debris.clear(); shedding.length = 0; };
   const shedding: GarmentId[] = []; let turn = 0, garmentTalk = -9;
   const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
   const play = (beats: Beat[], replace = true) => { if (replace) queue = []; for (const b of beats) queue.push({ ...b, at: clock + b.after }); idleAt = clock + 9; };
@@ -63,18 +66,24 @@ async function start() {
     mend(g) {
       const list = g === 'all' ? sim.damaged() : [g], done: GarmentId[] = [], stuck: GarmentId[] = []; for (const x of list) (sim.mend(x) === 'mended' ? done : stuck).push(x); for (const x of done) debris.clear(x);
       if (done.length) quip(pick(LINES.mended), 'relieved', 'clasp', 'self'); else if (stuck.length) quip(LINES.tooBigToMend[0], 'embarrassed', 'clasp', 'self');
-      const names = (a: GarmentId[]) => a.map((x) => GARMENT_NAMES[x].toLowerCase()).join(', ');
+      const names = (a: GarmentId[]) => a.map((x) => pieceName(x).toLowerCase()).join(', ');
       return [done.length ? `Mended: ${names(done)}.` : '', stuck.length ? `Too tight to mend at her current size: ${names(stuck)}.` : ''].join(' ').trim() || 'Nothing needs mending.';
     },
-    wardrobe: () => sim.damaged().map((id) => { const s = sim.garments[id]; return { id, state: s.broken ? 'broken' : s.tear > .55 ? 'badly torn' : 'split seam' }; }),
-    resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); for (const g of sim.damaged()) sim.mend(g); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
-    newJournal() { save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); for (const g of sim.damaged()) sim.mend(g); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
+    wardrobe: () => sim.damaged().map((id) => { const s = sim.garments[id]; return { id, name: pieceName(id), state: s.broken ? 'broken' : s.tear > .55 ? 'badly torn' : s.tear > 0 ? 'split seam' : 'holes at the toes' }; }),
+    wear(id) {
+      const r = sim.wear(id); if (r === 'busy') return 'Let her finish drinking first.';
+      if (r === 'tooBig') { quip(pick(LINES.noFit), 'embarrassed', 'clasp', 'self'); return `${outfitById[id].name} would not fit at her current size or shape. Take the Neutralizer first.`; }
+      if (r === 'changed') { putOn(id); save.data.settings.outfit = id; save.write(); flashAt = clock; wobble = .25; quip(OUTFIT_LINES[id], 'pleased', 'clasp', 'self'); }
+      return '';
+    },
+    resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
+    newJournal() { save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
     settingsChanged() {},
     turn(yaw, rise) { if (yaw || rise) { stage.grab(); stage.drag(yaw, rise, 1); stage.release(false); } else if (calm()) { stage.yaw = stage.rise = 0; } else stage.recenter(); },
   });
   let fetched: number | null = null;
   const stockPage = () => shop.stock(Array.from({ length: PER_SHELF }, (_, i) => { const n = ui.page * PER_SHELF + i; return n < save.data.assignments.length ? BOTTLE_DESIGNS[n] : undefined; }));
-  shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.data.assignments.length)); photograph();
+  putOn(save.data.settings.outfit); shop.select(ui.slot); const photograph = () => ui.setIcons(...renderIcons(renderer, save.data.assignments.length)); photograph();
   play([{ after: .9, hold: 4.2, mood: 'curious', pose: 'think', look: 'bottle', line: Object.keys(save.data.discoveries).length ? pick(LINES.returning) : LINES.opening[0] }]);
 
   // ---------------------------------------------------------------- picking
@@ -123,7 +132,7 @@ async function start() {
         case 'cured': firstSeen.clear(); fetched = ui.slot; debris.clear(); shedding.length = 0; wobble = .3; flashAt = clock; play([{ after: .1, hold: 3, mood: 'relieved', pose: 'clasp', look: 'self', line: LINES.cured[0] }]); break;
         case 'garment': {
           if (e.stage === 'broken') shedding.push(e.id);
-          if (clock > garmentTalk + (e.stage === 'broken' ? 1.3 : 2.6)) { garmentTalk = clock; const l = GARMENT_LINES[e.id]; play([{ after: .05, hold: 2.1, mood: e.stage === 'broken' ? 'mortified' : 'embarrassed', pose: e.id === 'skirt' || e.id === 'tights' ? 'holdSkirt' : e.id.startsWith('boot') ? 'balance' : 'guard', look: e.id.startsWith('boot') ? 'floor' : e.id === 'hat' ? 'up' : 'self', line: e.stage === 'broken' ? pick(l.broken) : l.split }], false); }
+          if (clock > garmentTalk + (e.stage === 'broken' ? 1.3 : 2.6)) { garmentTalk = clock; const l = e.id === 'tights' && outfitById[sim.outfit].bareToes ? { toes: undefined, ...TROUSER_LINES } : GARMENT_LINES[e.id]; play([{ after: .05, hold: 2.1, mood: e.stage === 'broken' ? 'mortified' : 'embarrassed', pose: e.id === 'skirt' || e.id === 'tights' ? 'holdSkirt' : e.id.startsWith('boot') ? 'balance' : 'guard', look: e.id.startsWith('boot') || e.stage === 'toes' ? 'floor' : e.id === 'hat' ? 'up' : 'self', line: e.stage === 'broken' ? pick(l.broken) : e.stage === 'toes' ? l.toes : l.split }], false); }
           break;
         }
         case 'damage':
@@ -163,7 +172,7 @@ async function start() {
     else {
       if (clock > idleAt) { const o = pick<[PoseName, LookAt, Mood]>([['rest', 'door', 'neutral'], ['think', 'bottle', 'curious'], ['clasp', 'player', 'neutral'], ['rest', 'shelf', 'curious'], ...(shape.hands > 1.3 ? [['inspectHands', 'hands', 'curious'] as [PoseName, LookAt, Mood]] : []), ...(shape.scale > 1.8 ? [['guard', 'up', 'concerned'] as [PoseName, LookAt, Mood]] : [])]); play([{ after: 0, hold: 3.4, mood: o[2], pose: o[0], look: o[1] }]); }
       if (lift > .02) dir.pose = 'balance';
-      else { const w = tessa.visibleGarments; if (dir.pose === 'rest' && !(shape.outfit === 'summer') && (!w.turtleneck || !w.skirt)) { dir.pose = !w.turtleneck ? 'guard' : 'clasp'; dir.mood = 'embarrassed'; } }
+      else { const w = tessa.visibleGarments; if (dir.pose === 'rest' && !(shape.outfit === 'summer') && (!w.turtleneck || !(w.skirt || (w.tights && !sim.has('skirt'))))) { dir.pose = !w.turtleneck ? 'guard' : 'clasp'; dir.mood = 'embarrassed'; } }
     }
     // Crooked weight reads through posture: big hands and long legs keep her a little off balance.
     turn = calm() ? Math.round(smoothstep(shape.gravity, .30, .48)) : damp(turn, smoothstep(shape.gravity, .30, .48), 3.4, dt); if (turn < .0005) turn = 0; else if (turn > .9995) turn = 1;
@@ -184,7 +193,7 @@ async function start() {
     dir.duck = (sim.height(shape) / S + SOLE * shape.feet + .15) - roomAbove / S;            // room for her head and most of the hat
     // One broken piece is cut loose per frame, so several giving way at once never stalls the picture.
     const loose = shedding.shift(); if (loose && sim.garments[loose].broken && tessa.visibleGarments[loose]) debris.shed(tessa, loose, S, V(0, .9 * S + lift, 0));
-    const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape) }])) as Wardrobe;
+    const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape), toes: sim.garments[g].toes }])) as Wardrobe;
     her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove }); rootM.copy(her.root); debris.update(dt);
     updateTwin(dt, shape, wardrobe);
     aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.copy(stage.toward).multiplyScalar(-.45 * S).setY(eye - .55 * S * (turn > .5 ? -1 : 1)); aura.scale.set(2.5 * S, 2.9 * S, 1);
@@ -231,7 +240,7 @@ async function start() {
     if (!want) { if (twin) { scene.remove(twin.figure.tessa.group); spare = twin.figure; twin = null; } return; }
     if (!twin) {
       if (!spare) { if (!calling) { calling = true; Tessa.load().then((t) => { spare = new Figure(t); }).finally(() => { calling = false; }); } return; }
-      twin = { figure: spare, shape: { ...shape, double: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; scene.add(spare.tessa.group); spare = null;
+      twin = { figure: spare, shape: { ...shape, double: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; spare.tessa.wear(sim.outfit); scene.add(spare.tessa.group); spare = null;
     }
     const t = twin, S = t.shape.scale;
     if (clock > t.next) { t.next = clock + 2 + Math.random() * 2.6; const o = pick<[PoseName, Mood, LookAt]>([['think', 'suspicious', 'side'], ['clasp', 'pleased', 'player'], ['rest', 'curious', 'side'], ['cheeks', 'embarrassed', 'floor'], ['fist', 'determined', 'player'], ['inspectHands', 'curious', 'hands'], ['guard', 'surprised', 'side']]); t.dir.pose = o[0]; t.dir.mood = o[1]; twinLook = o[2]; }

@@ -221,13 +221,13 @@ out = {}   # name -> (mesh, material)
 # These ARE the body surface: no skin geometry exists beneath them.
 def f_bra(v, w):
     x, y, z = np.abs(v[:, 0]) / .845, v[:, 1], v[:, 2]
-    low = y - 1.105
+    low = y - 1.118
     scoop = np.where(z > .0, 1.300, 1.285)
     neck = np.maximum(scoop - y + .9 * np.clip(x - .03, 0, .05), (x - .070) * 1.2)
     arm = np.minimum(.42 - arm_w(w), np.interp(y, [1.12, 1.24, 1.30, 1.36], [.3, .16, .128, .122]) - x)
     return np.minimum(np.minimum(low, neck), arm * .5)
-def f_bloom(v, w):
-    return np.minimum(np.minimum(1.030 - v[:, 1], v[:, 1] - .690), .4 - arm_w(w))
+def f_shorts(v, w, top=.998, hem=.738):
+    return np.minimum(np.minimum(top - v[:, 1], v[:, 1] - hem), .4 - arm_w(w))
 
 def even(m, f, it=14):
     e = m.adj(); cnt = np.maximum(np.bincount(e[:, 0], minlength=len(f)), 1)
@@ -237,68 +237,24 @@ def halve(m):
     """Splits every triangle in four, so hems can be cut as clean curves."""
     e = np.sort(np.concatenate([m.t[:, [0, 1]], m.t[:, [1, 2]], m.t[:, [2, 0]]]), 1); u, inv = np.unique(e, axis=0, return_inverse=True); n, k = len(m.v), len(m.t); a, b, c = (inv.reshape(-1)[i * k:(i + 1) * k] + n for i in range(3))
     q = Mesh(np.concatenate([m.v, m.v[u].mean(1)]), np.concatenate([np.stack(x, 1) for x in ((m.t[:, 0], a, c), (a, m.t[:, 1], b), (c, b, m.t[:, 2]), (a, b, c))]), np.concatenate([m.w, m.w[u].mean(1)])); q.relax(2, .35); return q.normals()
-fb_, fl_ = even(body, f_bra(body.v, body.w), 2), even(body, f_bloom(body.v, body.w), 2)
+fb_, fl_ = even(body, f_bra(body.v, body.w), 2), even(body, f_shorts(body.v, body.w), 2)
 bra = body.copy(); bra = bra.clip(np.minimum(bra.v[:, 1] - 1.05, .5 - arm_w(bra.w))); bra = halve(halve(bra)); bra = bra.clip(even(bra, f_bra(bra.v, bra.w), 6))
 # bridge the bust so the fabric reads as one modest, fitted panel
 front = smooth(.0, .05, bra.v[:, 2]) * (1 - smooth(.06, .095, np.abs(bra.v[:, 0]))) * smooth(1.115, 1.15, bra.v[:, 1]) * (1 - smooth(1.25, 1.285, bra.v[:, 1]))
-bra.relax(22, .5, front); bra.normals(); bra = offset(bra, .0045); low_ = bra.v[:, 1] < 1.110; bra.v[low_, 1] = 1.104; bra.normals()
+bra.relax(22, .5, front); bra.normals(); bra = offset(bra, .0045); low_ = bra.v[:, 1] < 1.123; bra.v[low_, 1] = 1.117; bra.normals()
 out['bra'] = (bra, 'indigo')
 
-bl = body.copy(); bl = bl.clip(f_bloom(bl.v, bl.w)); bl.normals()
+sh_ = body.copy(); sh_ = sh_.clip(np.minimum(np.minimum(1.03 - sh_.v[:, 1], sh_.v[:, 1] - .70), .4 - arm_w(sh_.w))); sh_ = halve(sh_); sh_ = sh_.clip(f_shorts(sh_.v, sh_.w)); sh_.normals()
+# Close-fitting, with a slightly raised band at the waist and each hem.
+sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.750, .754, sh_.v[:, 1]))).normals()
+out['shorts'] = (sh_, 'indigo')
+# A fuller version that only sets how much room the skirt and belt leave around the hips.
+bl = body.copy(); bl = bl.clip(f_shorts(bl.v, bl.w, 1.030, .690)); bl.normals()
 yy = bl.v[:, 1]; ang = np.arctan2(bl.v[:, 0], bl.v[:, 2])
 puff = smooth(1.030, .93, yy) * smooth(.690, .735, yy)
 side = .35 + .65 * smooth(.02, .11, np.abs(bl.v[:, 0]))
 bl.relax(6, .5, puff)
 bl.normals(); bl = offset(bl, .006 + puff * side * (.014 + .003 * np.sin(ang * 22))).normals()
-out['bloomers'] = (bl, 'indigo')
-# The gathered shape seen once nothing is worn over them. The fitted layer above always stays underneath.
-def ring_radius(p, c, th):
-    h = p[ConvexHull(p).vertices] - c; h2 = np.roll(h, -1, 0); e = h2 - h; r = np.zeros(len(th))
-    for i, t in enumerate(th):
-        d = np.array([np.sin(t), np.cos(t)])
-        with np.errstate(all='ignore'):
-            den = d[0] * e[:, 1] - d[1] * e[:, 0]; q = (h[:, 0] * e[:, 1] - h[:, 1] * e[:, 0]) / den; k = (h[:, 0] * d[1] - h[:, 1] * d[0]) / den
-        ok = (q > 0) & (k >= -1e-6) & (k <= 1 + 1e-6); r[i] = q[ok].max() if ok.any() else 0
-    return r
-bt_ = np.linspace(-np.pi, np.pi, 121)[:-1] + 1e-4; parts_ = []; solid = body.v[arm_w(body.w) < .2]
-LEG_ = {}
-def outline(poly, th):
-    """Farthest crossing of rays from the body's axis with an outline that may not contain that axis."""
-    e = np.roll(poly, -1, 0) - poly; r = np.zeros(len(th))
-    for i, t in enumerate(th):
-        d = np.array([np.sin(t), np.cos(t)])
-        with np.errstate(all='ignore'):
-            den = d[0] * e[:, 1] - d[1] * e[:, 0]; q = (poly[:, 0] * e[:, 1] - poly[:, 1] * e[:, 0]) / den; k = (poly[:, 0] * d[1] - poly[:, 1] * d[0]) / den
-        ok = (q > 0) & (k >= -1e-6) & (k <= 1 + 1e-6); r[i] = q[ok].max() if ok.any() else 0
-    return r
-def shell(sg, ys):
-    P = []; U = []; R = []; rows = []
-    for y in ys:
-        q = solid[(np.abs(solid[:, 1] - y) < .010) & ((sg * solid[:, 0] > -.001) if sg else True)][:, [0, 2]]
-        c = np.array([sg * np.interp(y, [.62, .92], [.078, .066]), q[:, 1].mean() * .5]) if sg else np.array([0, 0.]); R.append((c, ring_radius(q, c, bt_)))
-    rr = gaussian_filter(np.array([r for _, r in R]), (3.2, 2.2) if len(ys) > 25 else (1.6, 2.2), mode=('nearest', 'wrap'))
-    for (c, _), r, y in zip(R, rr, ys):
-        cuff = y < .664; band = y > 1.004; out_ = np.sin(bt_) * (sg if sg else np.sign(np.sin(bt_))); lat = smooth(-.55, .55, out_) if sg else .55 + .45 * np.abs(np.sin(bt_))
-        bal = 0 if cuff or band else np.interp(y, [.664, .672, .70, .75, .82, .90, .97, 1.004], [.10, .42, .85, 1, .90, .62, .30, .06])
-        ga = np.sin(bt_ * 13 + 1.3 * np.sin(bt_ * 3) + (sg or 0)); bal *= np.interp(y, [.80, .92], [1, .25]) if sg else 1; near_ = np.interp(y, [.664, .672, .715, .76, .93, .975, 1.0], [.6, 1, .75, 0, 0, .8, .5])
-        rad = r + .0105 + bal * (.008 + .038 * lat) + ga * near_ * .0032 * (0 if cuff or band else 1) + (.0012 * np.sin(bt_ * 40) if cuff or band else 0)
-        if sg: LEG_[sg, round(float(y), 5)] = np.stack([c[0] + np.sin(bt_) * rad, c[1] + np.cos(bt_) * rad], 1); rad = rad - .005 * smooth(.795, .815, y) - .022 * smooth(.83, .92, y)      # tops of the legs tuck inside the body
-        elif y < .93:      # and the body swells to meet them, so the two read as one piece of cloth
-            hs = np.array(sorted({k[1] for k in LEG_})); lo = hs[hs <= y].max(); hi = hs[hs >= y].min() if (hs >= y).any() else lo; f_ = 0 if hi == lo else (y - lo) / (hi - lo)
-            u = np.maximum(*[outline(LEG_[s, lo] * (1 - f_) + LEG_[s, hi] * f_, bt_) for s in (1, -1)]); rad = rad * (1 - smooth(.93, .83, y)) + np.where(u > 0, u, rad) * smooth(.93, .83, y)
-        rows.append((c, rad, y))
-    if not sg: soft = gaussian_filter(np.array([r for _, r, _ in rows[4:]]), (1.3, 1.0), mode=('nearest', 'wrap')); rows = rows[:4] + [(c, s_, y) for (c, _, y), s_ in zip(rows[4:], soft)]
-    for c, rad, y in rows:
-        cuff = y < .664; band = y > 1.004; ga = np.sin(bt_ * 13 + 1.3 * np.sin(bt_ * 3) + (sg or 0)); near_ = np.interp(y, [.664, .672, .715, .76, .93, .975, 1.0], [.6, 1, .75, 0, 0, .8, .5])
-        pt = np.stack([c[0] + np.sin(bt_) * rad, np.full_like(bt_, y), c[1] + np.cos(bt_) * rad], 1)
-        if sg: pt[:, 0] = np.where(sg * pt[:, 0] < .0015, sg * .0015, pt[:, 0])
-        P.append(pt); U.append(np.stack([np.where(ga < 0, -ga, 0) * near_ * (0 if cuff or band else 1) + (.6 if cuff or band else 0) * (np.sin(bt_ * 40) < -.75), np.full_like(bt_, y)], 1))
-    m = grid(np.array(P), closed=True); m.uv = np.concatenate(U); m.normals()
-    if ((m.v - np.repeat(np.array(P).mean(1), len(bt_), 0)) * m.n).sum() < 0: m.t = m.t[:, ::-1]; m.normals()
-    return body_weights(m)
-leg_y = np.r_[np.linspace(.92, .672, 26), .664, .6635, .650, .640]
-legs_ = [shell(1, leg_y), shell(-1, leg_y)]; bf = merge([shell(0, np.r_[1.034, 1.020, 1.0045, 1.0035, np.linspace(.995, .795, 24)]), *legs_]); bf.n = np.concatenate([bf.normals().n])
-out['bloomers_full'] = (bf, 'gathered')
 
 # ------------------------------------------------------------------ visible skin, split so clothing can hide parts
 skin = body.copy(); fu_ = np.maximum(fb_, fl_); skin.v = skin.v - skin.n * (.006 * smooth(-.002, .010, fu_))[:, None]      # tucks under the hems
@@ -432,6 +388,30 @@ out['skirt'] = (skirt_weights(merge([main, flap, lip])).normals(), 'cloth')
 ring = polar(th, hipR(th, np.full_like(th, .668)) + .010, np.full_like(th, .668))
 cap = grid(np.array([ring, ring * [.5, 1, .5] + [0, .012, 0], ring * [.02, 1, .02] + [0, .014, 0]]), closed=True)
 out['skirt_lining'] = (skirt_weights(cap).normals(), 'lining')
+
+# Long skirt: same waist and hips, then a flare to mid-calf.
+P = []; U = []
+for t in np.linspace(0, 1, 44):
+    y = 1.046 + (.300 - 1.046) * t; hang = smooth(.80, .30, y); yy_ = np.full_like(th, max(y, .632))
+    ph_ = np.sin(th * 9 + .6 + .8 * np.sin(th * 2)); fold = (.004 * smooth(1.0, .8, y) + .016 * hang) * ph_
+    P.append(polar(th, hipR(th, yy_) + .015 + max(.90 - y, 0) * .125 + max(.632 - y, 0) * .06 + .008 * hang + fold, np.full_like(th, y))); U.append(np.stack([np.clip(-ph_, 0, 1) * (.35 + .55 * hang) * smooth(.12, .4, t), np.full_like(th, t)], 1))
+def long_weights(m):
+    y = m.v[:, 1]; k = skirt_weights(m).w; s = smooth(-.13, .13, m.v[:, 0]); low = smooth(.62, .34, y); m.w = k * (1 - low)[:, None]
+    m.w[:, BI['shinL']] += low * .92 * s; m.w[:, BI['shinR']] += low * .92 * (1 - s); m.w[:, BI['hips']] += low * .08; return m
+ls_ = grid(np.array(P), closed=True); ls_.uv = np.concatenate(U); out['skirt_long'] = (long_weights(ls_).normals(), 'cloth')
+ring = np.array(P)[-3] * [.97, 1, .97]; cap = grid(np.array([ring, ring * [.5, 1, .5] + [0, .012, 0], ring * [.02, 1, .02] + [0, .014, 0]]), closed=True); out['skirt_long_lining'] = (long_weights(cap).normals(), 'lining')
+
+# Trousers: straight-legged, tucked into the boots.
+tr = body.copy(); tr = tr.clip(np.minimum(np.minimum(1.046 - tr.v[:, 1], tr.v[:, 1] - .088), .2 - arm_w(tr.w))); y = tr.v[:, 1]
+tr.relax(10, .5, smooth(.20, .26, y) * (1 - smooth(1.00, 1.04, y))); tr.normals(); y = tr.v[:, 1]
+an_ = np.arctan2(np.abs(tr.v[:, 0]) - np.interp(y, [.1, .75], [.150, .086]), tr.v[:, 2] - .02)
+rumple = np.sin(y * 70 + an_ * 2) * smooth(.36, .24, y) * smooth(.18, .22, y) + .7 * np.sin(y * 95 - an_ * 3) * np.exp(-((y - .475) / .04) ** 2)
+tr = offset(tr, .0022 + smooth(.175, .230, y) * (.0180 + .0035 * smooth(.95, 1.04, y) + .0030 * rumple)); tr.normals()
+st_ = cKDTree(sh_.v); ti_ = np.where(y > .70)[0]
+for _ in range(4):      # stays outside the shorts everywhere
+    d_, i_ = st_.query(tr.v[ti_], k=4); gap = ((tr.v[ti_][:, None] - sh_.v[i_]) * sh_.n[i_]).sum(2); f_ = np.zeros((len(tr.v), 1)); f_[ti_, 0] = np.where(d_[:, 0] < .05, np.clip(.010 - gap.min(1), 0, .006), 0); tr.v += f_ * tr.n; tr.relax(1, .3, smooth(.70, .74, tr.v[:, 1]) * (1 - smooth(1.0, 1.03, tr.v[:, 1]))); tr.normals()
+crease = np.exp(-((an_ + .1) / .10) ** 2) * smooth(.24, .3, y) * (1 - smooth(.72, .80, y)); tr.uv = np.stack([np.clip(rumple * -1, 0, 1) * .62 + .0 * crease, np.clip((1.046 - y) / .95, 0, .94)], 1)
+out['trousers'] = (tr, 'cloth')
 
 # belt + buckle
 P = []

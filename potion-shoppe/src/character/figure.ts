@@ -6,7 +6,7 @@ import { Tessa } from './tessa';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 const NATURAL_HAIR = new THREE.Color('#3444ac'), NATURAL_EYES = new THREE.Color('#e79a1c');
-export type Wardrobe = Record<GarmentId, { tear: number; broken: boolean; taut: number }>;
+export type Wardrobe = Record<GarmentId, { tear: number; broken: boolean; taut: number; toes?: { L: number; R: number } }>;
 
 /** One visible Tessa: model, animator and everything that turns a Shape into looks and placement. */
 export class Figure {

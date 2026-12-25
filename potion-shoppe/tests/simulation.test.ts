@@ -138,9 +138,18 @@ describe('garments', () => {
     const broke = s.drainEvents().flatMap((e) => (e.type === 'garment' && e.stage === 'broken' ? [e.id] : [])); expect(broke[0]).toBe('capelet'); expect(broke.indexOf('belt')).toBeLessThan(broke.indexOf('turtleneck')); expect(broke.indexOf('bootL')).toBeLessThan(broke.indexOf('tights'));
   });
   it('every piece strains before it splits and splits before it breaks', () => { for (const g of GARMENTS) { expect(STRAIN[g].taut).toBeLessThan(STRAIN[g].split); expect(STRAIN[g].split).toBeLessThan(STRAIN[g].broken); } });
+  it('stocking toes go before the boots do, and the feet are out by half again her size', () => {
+    const s = new Simulation(); s.drink('01', 1); let toesAt = 0, bootAt = 0; for (let i = 0; i < 1200; i++) { s.advance(1 / 60); if (!toesAt && s.garments.tights.toes!.L > 0) toesAt = s.shape().scale; if (!bootAt && s.garments.bootL.broken) { bootAt = s.shape().scale; expect(s.garments.tights.toes!.L).toBeGreaterThanOrEqual(1); } }
+    expect(toesAt).toBeGreaterThan(1); expect(toesAt).toBeLessThan(1.1); expect(bootAt).toBeLessThan(1.4);
+  });
+  it('each outfit keeps its own damage and only strains the pieces it has', () => {
+    const s = new Simulation(); expect(s.wear('field')).toBe('changed'); take(s, '01', 1); expect(s.garments.capelet.broken).toBe(false); expect(s.garments.skirt.tear).toBe(0); expect(s.garments.tights.toes!.L).toBe(0); expect(s.damaged()).toContain('bootL');
+    expect(s.wear('hedge')).toBe('tooBig'); expect(s.outfit).toBe('field'); s.neutralize(); expect(s.wear('hedge')).toBe('changed'); expect(s.damaged()).toEqual([]); expect(s.wear('field')).toBe('changed'); expect(s.damaged()).toContain('bootL');
+    s.freshen(); expect(s.damaged()).toEqual([]);
+  });
   it('only the pieces under strain are hurt, each foot on its own', () => {
-    const s = new Simulation(); take(s, '10', 1); expect(s.garments.bootL.broken && s.garments.bootR.broken).toBe(true); expect(s.damaged()).toEqual(['bootL', 'bootR']);
-    expect(s.mend('bootL')).toBe('tooBig'); s.neutralize(); expect(s.mend('bootL')).toBe('mended'); expect(s.damaged()).toEqual(['bootR']); expect(s.mend('bootL')).toBe('whole');
+    const s = new Simulation(); take(s, '10', 1); expect(s.garments.bootL.broken && s.garments.bootR.broken).toBe(true); expect(s.damaged()).toEqual(['bootL', 'bootR', 'tights']); expect(s.garments.tights.toes!.L).toBeGreaterThanOrEqual(1); expect(s.garments.tights.tear).toBeLessThan(.3);
+    expect(s.mend('bootL')).toBe('tooBig'); s.neutralize(); expect(s.mend('bootL')).toBe('mended'); expect(s.damaged()).toEqual(['bootR', 'tights']); expect(s.mend('bootL')).toBe('whole');
   });
   it('the Neutralizer leaves clothing torn; Panacea mends it', () => { const s = new Simulation(); take(s, '01', 1); const d = s.damaged(); expect(d).toContain('capelet'); s.neutralize(); s.advance(60); expect(s.damaged()).toEqual(d); take(s, '50', 1); expect(s.damaged()).toEqual([]); });
   it('shrinking never damages clothes', () => { const s = new Simulation(); take(s, '04', 2); expect(s.damaged()).toEqual([]); });

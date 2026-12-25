@@ -11,11 +11,12 @@ export const FABRIC_LIB = `
   vec2 arm(vec3 p) { vec2 d = vec2(.274, -.300), q = vec2(abs(p.x), p.y) - vec2(.135, 1.284); float t = dot(q, d) / dot(d, d); return vec2(t, length(q - d * t)); }
   float armZ(float t) { return .021 + .145 * max(0., (t - .59) / .41); }`;
 
-export interface Fabric { /** mm-scale tears */ hole: string; /** moves `transformed` as the piece pulls tight (uTaut) */ displace?: string; /** where strain creases gather: |x|, y, spread */ crease?: [number, number, number] }
+export interface Fabric { /** mm-scale tears */ hole: string; /** GLSL condition that needs `hole` even without damage */ when?: string; /** loose threads left across the edge of a tear, in metres */ fray?: number; /** moves `transformed` as the piece pulls tight (uTaut) */ displace?: string; /** where strain creases gather: |x|, y, spread */ crease?: [number, number, number] }
 
 const side = 'float s = p.x < 0. ? .78 : 1.; vec3 m = vec3(abs(p.x), p.yz);';
 export const FABRICS: Record<string, Fabric> = {
   turtleneck: {
+    when: 'uShort > .5', fray: .010,
     hole: `${side} vec2 a = arm(p); float h = gap(m, vec3(.142, 1.30, .055), vec3(.030, .055, .040) * k * s);
       h = max(h, gap(m, vec3(.108, 1.145, .070), vec3(.045, .068, .034) * k * (1.75 - s)));
       h = max(h, gap(p, vec3(-.045, 1.20, -.055), vec3(.030, .075, .05) * k));
@@ -24,17 +25,33 @@ export const FABRICS: Record<string, Fabric> = {
     displace: 'vec2 ta = arm(position); if (ta.y < .085) transformed -= vec3(sign(position.x) * .113, -.125, .141) * uTaut * .34 * smoothstep(.62, 1., ta.x);',
     crease: [.112, 1.20, .05],
   },
+  skirt_long: {
+    fray: .013,
+    hole: `${side} float top = .34 + .58 * k * (p.x < 0. ? .70 : 1.); float h = m.x > .05 ? slit((top - p.y) / (top - .28), p.z - .035, .060 * k) : -.05;
+      h = max(h, gap(p, vec3(.09, .470, .16), vec3(.055, .085, .10) * k)); h = max(h, gap(p, vec3(-.13, .640, .11), vec3(.045, .055, .07) * max(0., k - .3) * 1.4)); h = max(h, gap(p, vec3(-.06, .36, -.20), vec3(.05, .09, .09) * k));`,
+    displace: 'transformed.y += uTaut * .045 * smoothstep(.95, .40, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
+  },
+  trousers: {
+    fray: .012,
+    hole: `${side} float h = gap(m, vec3(.112, .480, .10), vec3(.050, .034, .07) * k * s); h = max(h, gap(m, vec3(.110, .640, .11), vec3(.032, .045, .06) * max(0., k - .25) * 1.33 * (1.75 - s)));
+      float out_ = mix(.150, .086, smoothstep(.05, .75, p.y)); if (m.x > out_ && p.y < .78) h = max(h, slit((.10 + .62 * k * s - p.y) / (.62 * k + .001), p.z - .025, .034 * k)); h = max(h, gap(m, vec3(.150, .27, -.045), vec3(.036, .070, .05) * k));`,
+    displace: 'transformed.y += uTaut * .020 * smoothstep(.35, .10, position.y);', crease: [.10, .80, .06],
+  },
   skirt: {
+    fray: .013,
     hole: `${side} float top = .585 + .24 * k * (p.x < 0. ? .62 : 1.); float h = m.x > .06 ? slit((top - p.y) / (top - .555), p.z - .035, .045 * k) : -.05;
       h = max(h, gap(p, vec3(-.115, .655, .11), vec3(.040, .045, .06) * max(0., k - .35) * 1.4));`,
     displace: 'transformed.y += uTaut * .040 * smoothstep(.95, .56, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
   },
   tights: {
+    when: 'uToes.x + uToes.y > 0.', fray: .006,
     hole: `${side} vec2 q = m.xz - vec2(mix(.150, .086, smoothstep(.05, .75, p.y)), mix(.02, .045, smoothstep(.05, .5, p.y))); float an = atan(q.x, q.y), run = -.05;
       float rung = step(.30, fract(p.y * 88.));
       float len = .30 * k; if (rung > 0.) { run = max(run, (.004 + .010 * k) * step(abs(p.y - .52), len) - abs(an - .55) * .055); run = max(run, (.003 + .009 * k) * step(abs(p.y - .30), len * .8 * s) - abs(an + 2.2) * .045); run = max(run, .010 * k * step(abs(p.y - .60), len * .5) - abs(an + .7) * .06); }
       float h = max(run, gap(m, vec3(.098, .585, .115), vec3(.034, .050, .05) * k * s)); h = max(h, gap(m, vec3(.112, .425, .095), vec3(.032, .040, .05) * k * (1.75 - s)));
-      h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));`,
+      h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
+      // Toes first: the tip wears through, then the knit rolls back over the foot.
+      float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .11) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.); h = max(h, p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007); }`,
     crease: [.09, .47, .03],
   },
   boot: {
@@ -42,13 +59,15 @@ export const FABRICS: Record<string, Fabric> = {
     displace: 'transformed.y -= uTaut * .016 * smoothstep(.09, .16, position.y);', crease: [.165, .07, .03],
   },
   capelet: {
+    fray: .014,
     hole: `float an = atan(p.x, p.z), top = .97 + .32 * k; float al = (top - p.y) / (top - .95); float h = slit(al, (an - 1.25) * .20, .045 * k); h = max(h, slit((top - .06 - p.y) / (top - .95), (an + 1.05) * .20, .036 * k)); h = max(h, slit(al, (abs(an) - 2.85) * .20, .035 * k));`,
     displace: 'transformed.y += uTaut * .030 * smoothstep(1.30, .97, position.y);', crease: [.14, 1.28, .05],
   },
   belt: { hole: `float h = gap(p, vec3(-.075, 1.058, .115), vec3(.016, .022, .05) * k); h = max(h, gap(p, vec3(.088, 1.027, .085), vec3(.05, .016, .016) * k)); h = max(h, gap(p, vec3(.04, 1.058, -.045), vec3(.016, .020, .05) * k));` },
   hat: {
+    fray: .010,
     hole: `vec2 q = p.xz - vec2(0., .02); float r = length(q), an = atan(q.x, q.y); float h = p.y < 1.60 ? slit((r - .17) / .10, (an - 1.9) * .24, .050 * k) : -.05; if (p.y < 1.60) h = max(h, slit((r - .20) / .10, (an + .95) * .24, .030 * k)); h = max(h, gap(p, vec3(-.065, 1.665, .055), vec3(.030, .060, .045) * k));`,
   },
 };
 /** Which recipe each garment mesh uses. */
-export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_lining: 'skirt', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };
+export const FABRIC_OF: Record<string, string> = { turtleneck: 'turtleneck', skirt: 'skirt', skirt_lining: 'skirt', skirt_long: 'skirt_long', skirt_long_lining: 'skirt_long', trousers: 'trousers', tights: 'tights', bootL: 'boot', bootR: 'boot', capelet: 'capelet', belt: 'belt', hat_cloth: 'hat', hat_band: 'hat' };
