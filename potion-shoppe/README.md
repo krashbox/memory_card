@@ -26,13 +26,15 @@ npm run dev        # open the printed address; the "Network" address works from 
 
 Choose a bottle on the shelves (or from the tray on narrow screens), choose a dose, press **Drink**. A bottle gets its name once the result is visible. Effects stack until you use the **Neutralizer**, which is always at the bottom right.
 
-**Swipe or drag** across the shop to walk the camera around her. The round button at the bottom left returns to the front.
+**Brew** opens the cauldron. Two bottles and a method (simmer, shake or moonlight) make one of 24 brews, which goes on a shelf of its own. A recipe always gives the same brew, but never one that does what either bottle does. Tessa's hunches point toward brews not found yet, and the journal keeps every recipe.
 
-Her clothes have limits. They pull tight, split and break as she outgrows them, starting with the capelet, and the pieces stay on the floor. The Neutralizer brings back her size, not her clothes: mend them one at a time in the menu. Her bra and bloomers are enchanted and stretch to any size.
+**Swipe or drag** across the shop to walk the camera around her. **Pinch**, or scroll, to move closer or further away; two fingers together slide the view. The round button at the bottom left returns to the front.
 
-Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discoveries, up to all 50; the shelf switcher at the bottom left changes the bottles on the racks. Some pairs do something extra together.
+Her clothes have limits. They pull tight, split and break as she outgrows them, starting with the capelet and the toes of her tights, and the pieces stay on the floor. Five outfits are in the menu, each with its own damage. The Neutralizer brings back her size, not her clothes: mend them one at a time in the menu. The crop top and shorts beneath are enchanted and stretch to any size.
 
-Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
+Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discoveries, up to all 57; the shelf switcher at the bottom left changes the bottles on the racks. Some pairs do something extra together.
+
+Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
 
 The journal, bottle assignments and settings are kept in the browser's local storage. Active effects and damage are deliberately not saved; reloading finds Tessa at her normal size with her clothes and shop whole.
 
@@ -40,12 +42,13 @@ The journal, bottle assignments and settings are kept in the browser's local sto
 
 | Path | Role |
 |---|---|
-| `src/sim/catalog.ts` | All 50 potions by stable ID, doses, opening roster, unlock waves and combinations |
+| `src/sim/catalog.ts` | All 57 potions by stable ID, doses, opening roster, unlock waves and combinations |
 | `src/sim/simulation.ts` | Pure, deterministic game state in fixed 1/60 s steps. Tessa's shape is derived from effect records each time, so clearing the records is the cure |
+| `src/sim/brews.ts` | The 24 brews, and the rule that decides what two bottles make |
 | `src/sim/garments.ts` | How far each garment stretches before it strains, splits and breaks |
 | `src/sim/save.ts` | Versioned local save, unlocks |
-| `src/character/` | Rig solver, animation, painted face, toon materials, torn cloth (`fabric.ts`), fallen pieces (`debris.ts`), whole-body effects (`figure.ts`), reactions and dialogue |
-| `src/world/` | Shop geometry, bottles, painted textures, camera |
+| `src/character/` | Rig solver, animation, painted face, toon materials, torn cloth (`fabric.ts`), fallen pieces (`debris.ts`), body shapes (`body.ts`), moving hair and cloth (`soft.ts`), fur, whole-body effects (`figure.ts`), reactions and dialogue |
+| `src/world/` | Shop geometry, broken timber (`rubble.ts`, using cannon-es), cauldron, bottles, painted textures, camera |
 | `src/ui/` | Interface; talks to the game only through actions |
 | `tools/build_tessa.py` | Generates `src/character/tessa.glb` |
 

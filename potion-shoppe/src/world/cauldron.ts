@@ -10,7 +10,7 @@ export const COOKING = 3.2;
 export class Cauldron {
   readonly group = new THREE.Group(); readonly hit: THREE.Mesh;
   private brewMat: THREE.ShaderMaterial; private bubbles: { m: THREE.Mesh; at: number; x: number; z: number; r: number }[] = []; private steam: { s: THREE.Sprite; at: number }[] = [];
-  private pour: Bottle[] = []; private t = -1; private boil = .15; private clock = 0; private froth = new THREE.MeshBasicMaterial({ color: '#7be0a0' }); private fire: THREE.Sprite; private glow: THREE.Sprite;
+  private pour: Bottle[] = []; private streams: THREE.Mesh[] = []; private t = -1; private boil = .15; private clock = 0; private froth = new THREE.MeshBasicMaterial({ color: '#7be0a0' }); private fire: THREE.Sprite; private glow: THREE.Sprite;
 
   constructor() {
     const iron = toonMaterial({ color: '#4a4160', shade: [.62, .56, .72] }), brass = toonMaterial({ color: '#d79a38', shade: [.78, .64, .58] }), ink = outlineMaterial('#1d1220');
@@ -37,16 +37,18 @@ export class Cauldron {
   get busy() { return this.t >= 0; }
   brew(a: BottleDesign, b: BottleDesign, out: BottleDesign) {
     this.stop(); this.t = 0; this.colors = [a, b, out].map((d) => new THREE.Color(d.color));
+    this.streams = [a, b].map((d) => { const s = new THREE.Mesh(new THREE.CylinderGeometry(.010, .017, 1, 10).translate(0, -.5, 0), new THREE.MeshBasicMaterial({ color: d.color })); s.visible = false; this.group.add(s); return s; });
     this.pour = [a, b].map((d) => { const q = new Bottle(d); this.group.add(q.group); q.group.visible = false; return q; });
   }
   private colors: THREE.Color[] = [];
-  private stop() { for (const b of this.pour) b.dispose(); this.pour = []; }
+  private stop() { for (const b of this.pour) b.dispose(); for (const s of this.streams) { s.removeFromParent(); s.geometry.dispose(); (s.material as THREE.Material).dispose(); } this.pour = []; this.streams = []; }
   update(dt: number, calm: boolean) {
     this.clock += dt * (calm ? .4 : 1); const u = this.brewMat.uniforms, on = this.t >= 0; if (on) this.t += dt; const t = this.t;
     this.boil += ((on && t > .8 ? 1 : .15) - this.boil) * Math.min(1, dt * 3); u.uT.value = this.clock; u.uBoil.value = calm ? .15 : this.boil;
     if (on) {
       const [a, b, o] = this.colors, k = smoothstep(t, .9, 1.7), done = smoothstep(t, 2.2, 2.9); (u.uA.value as THREE.Color).copy(a).lerp(b, k * .7).lerp(o, done).multiplyScalar(.75); (u.uB.value as THREE.Color).copy(b).lerp(a, k * .4).lerp(o, done);
-      this.pour.forEach((q, i) => { const s = i ? 1 : -1, t0 = t - i * .28, g = q.group, up = smoothstep(t0, 0, .35) * (1 - smoothstep(t0, 1.35, 1.7)), tip = smoothstep(t0, .35, .75) * (1 - smoothstep(t0, 1.15, 1.5)); g.visible = up > .01; g.scale.setScalar(Math.max(.001, up * .85)); g.position.set(s * .46, .88 + .10 * up, .05); g.rotation.z = s * tip * 2.05; q.setOpen(tip > .1); g.updateWorldMatrix(true, false); q.settle(1 - smoothstep(t0, .6, 1.2) * .95); });
+      this.pour.forEach((q, i) => { const s = i ? 1 : -1, t0 = t - i * .28, g = q.group, up = smoothstep(t0, 0, .35) * (1 - smoothstep(t0, 1.35, 1.7)), tip = smoothstep(t0, .35, .75) * (1 - smoothstep(t0, 1.15, 1.5)); g.visible = up > .01; g.scale.setScalar(Math.max(.001, up * .85)); g.position.set(s * .47, .90 + .10 * up, .05); g.rotation.z = s * tip * 2.05; q.setOpen(tip > .1); g.updateWorldMatrix(true, false); q.settle(1 - smoothstep(t0, .6, 1.2) * .95);
+        const st = this.streams[i], top = g.position.clone().add(new THREE.Vector3(0, .34 * g.scale.x, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), g.rotation.z)); st.visible = t0 > .62 && t0 < 1.28; const from = top.y - (top.y - .58) * smoothstep(t0, 1.12, 1.28), to = top.y - (top.y - .58) * smoothstep(t0, .62, .74); st.position.set(top.x, from, top.z); st.scale.set(1, Math.max(.001, from - to), 1); });
       if (t > COOKING) { this.t = -1; this.stop(); }
     }
     this.froth.color.copy(u.uB.value as THREE.Color).lerp(new THREE.Color('#ffffff'), .25); const rate = .35 + this.boil * 1.1;

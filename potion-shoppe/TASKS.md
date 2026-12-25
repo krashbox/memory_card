@@ -23,9 +23,17 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Coverage check from 36 directions at 14 shapes with every outer garment gone
 
 **Milestone 4, first part: potions**
-- All 50 potions playable, each with its own look, reactions and journal entry
+- The brief's 50 potions playable, each with its own look, reactions and journal entry
 - 50 bottles that differ by shape and color, twelve to a shelf page
 - Unlocks at 10, 20 and 35 discoveries, concentrated doses at 35, five secret combinations
+
+**Milestone 4, second part: more shapes and the cauldron**
+- 57 potions: weight gain and loss, a natural hourglass and its two halves, a fur coat that spreads and thickens, and a parade balloon with ropes. Balloon Bloom is a proper sphere; the head grows upward from the chin
+- Clothes give way much sooner, toes first; five outfits; a slim crop top and shorts beneath
+- Limits raised as far as the numbers hold (see the table)
+- Pinch, wheel and key zoom
+- Simulated hair, tail, capelet, skirts, body wobble, torn clothes and broken timber
+- Brewing: two bottles and a method, 24 brews that behave like no ordinary potion, recipes, hunches, a cauldron in the shop
 
 ## Active
 
@@ -34,9 +42,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 ## Next
 
-**Rest of milestone 4.** Mixing two bottles (10 discoveries), custom brewing (20), rare ingredients (35), sandbox (50).
+**Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
-**Milestone 5: polish.** Final character art, lighting, photo mode, sound, performance on real phones.
+**Milestone 5: polish.** Final character art, lighting, photo mode, sound (there is none yet; Tessa speaks only in bubbles), performance on real phones.
 
 ## Blocked
 
@@ -50,9 +58,10 @@ Milestones come from the project brief. Each one stays playable before the next 
 | Shrinking dose curve | Reciprocal of growth, so equal doses of 01 and 02 cancel exactly |
 | Growth Spurt | 2.2x at a full bottle, five uneven bursts |
 | Helping Hands, Bigfoot, High Strider | 2.5x, 2.4x and 1.7x at a full bottle |
-| Garment limits | Capelet splits at 1.15x and falls at 1.24x; belt 1.42x; boots 1.75x; skirt 2.6x; hat 3.2x; turtleneck 4.6x; tights 5.2x. Shrinking harms nothing: the outfit takes itself in |
+| Garment limits | Tights open at the toes from 1.06x. Capelet splits at 1.05x and falls at 1.12x; belt 1.20x; boots 1.32x; skirt 1.55x; hat 1.85x; turtleneck 1.95x; tights 2.10x. Shrinking harms nothing: the outfit takes itself in |
 | Slow Burn | 15 s times the dose, spent on the next potion |
-| Overall size limits | 1/20 to 12x. Doses past a limit still count and a notice says so |
+| Size limits | Overall 1/10,000 to 1,000,000x; hands, feet and head to 100x; arms and legs to 200x; muscle and balloon to 30 full bottles' worth. The hourglass stops at a natural full figure. Doses past a limit still count and a notice says so |
+| Brewing | Open from the start. The order of the bottles does not matter, each method gives a different brew, and a brew never changes anything that either bottle changes |
 | Active effects after a reload | Not restored; Tessa starts at baseline |
 
 ## Known differences from the reference art
@@ -62,4 +71,4 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 ## Resume here
 
-`npm install && npm run build && npm test && npm run check:browser`, then start with mixing: the two-bottle rules can reuse `COMBOS` in `src/sim/catalog.ts` and `Simulation.drink`. The browser checks take two to four minutes on four cores; run groups with `-- --only=` while working.
+`npm install && npm run build && npm test && npm run check:browser`, then start with rare ingredients: `brewOf` in `src/sim/brews.ts` decides what a recipe makes. The browser checks take several minutes on four cores; run groups with `-- --only=` while working.

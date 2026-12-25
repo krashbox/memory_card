@@ -98,3 +98,6 @@ dialog label { display: flex; align-items: center; gap: .6em; min-height: 44px; 
 #stock { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: .5rem 0 1rem; } #stock button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: .4rem .25rem; border-radius: 12px; font-size: .95rem; font-weight: 600; line-height: 1.08; } #stock img { height: 48px; }
 #hunches { margin: .4rem 0; padding-left: 1.2rem; } #hunches em { color: #7a4f2c; }
 @media (max-width: 620px) { #corner .secondary span { display: none; } #corner .secondary { width: 44px; padding: 0; justify-content: center; } }
+details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-items: center; font-size: 1.15rem; font-weight: 700; cursor: pointer; } summary::before { content: '▸'; width: 1.2em; color: #b97a1c; } details[open] summary::before { content: '▾'; }
+/* Sideways phones without room for the shelf switcher beside the strip: it moves up a row. */
+@media (max-width: 760px) and (orientation: landscape) { #left { bottom: calc(100% + 8px); } #inventory { margin-left: auto; margin-right: 0; } }

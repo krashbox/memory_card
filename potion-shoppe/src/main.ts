@@ -8,6 +8,7 @@ import { toonGlobals } from './character/toon';
 import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
 import { ballOf } from './sim/ball';
+import { touches } from './sim/brews';
 import { BODY_LIB, BODY_SKIN } from './character/body';
 import { Tethers } from './character/tethers';
 import { outfitById, type OutfitId } from './sim/outfits';
@@ -133,7 +134,7 @@ async function start() {
     for (const e of sim.drainEvents()) {
       const shape = sim.shape(), known = 'potion' in e && save.isKnown(e.potion), ctx = { first: !known, shape, height: sim.height(shape), dose: 'dose' in e ? e.dose : 0, pick };
       switch (e.type) {
-        case 'drinkStart': queue = []; beat = null; ui.hush(); break;
+        case 'drinkStart': queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
         case 'swallow':
           save.recordSwallow(e.potion);
           if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? 'Lit the fuse. Next one waits.' : LINES.hush[0] }]);
@@ -266,11 +267,12 @@ async function start() {
   }
   const wingsAndAll: THREE.Object3D[] = [];
 
+  const fetchTwin = () => { if (twin || spare || calling) return; calling = true; Tessa.load().then((t) => { spare = new Figure(t); }).finally(() => { calling = false; }); };
   function updateTwin(dt: number, shape: Shape, wardrobe: Wardrobe) {
     const want = shape.double > .05;
     if (!want) { if (twin) { scene.remove(twin.figure.tessa.group); spare = twin.figure; twin = null; } return; }
     if (!twin) {
-      if (!spare) { if (!calling) { calling = true; Tessa.load().then((t) => { spare = new Figure(t); }).finally(() => { calling = false; }); } return; }
+      if (!spare) { fetchTwin(); return; }
       twin = { figure: spare, shape: { ...shape, double: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; spare.tessa.wear(sim.outfit); scene.add(spare.tessa.group); spare = null;
     }
     const t = twin, S = t.shape.scale;
