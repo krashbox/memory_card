@@ -48,7 +48,7 @@ export const BODY_LIB = `
     float restY = p.y;
     if (aBody.z < 0. && uFoot > 1.001) {      // a big foot keeps its shape; above it the ankle and shin thicken to meet it, instead of a thin leg stuck in a huge ankle
       float more = uFoot - 1., have = mix(1., uFoot, -aBody.z), up = p.y - .066, side = p.x < 0. ? -1. : 1.;
-      float wide = 1. + more * (.46 + .54 * (1. - smoothstep(.055, .135, p.y))) * (1. - smoothstep(.09, .37, p.y)); vec2 c = mix(vec2(side * ${ANKLE_X}, ${ANKLE_Z}), vec2(side * .122, .045), clamp(up / .418, 0., 1.));
+      float wide = 1. + more * (.26 + .74 * (1. - smoothstep(.036, .165, p.y))) * (1. - smoothstep(.10, .40, p.y)); vec2 c = mix(vec2(side * ${ANKLE_X}, ${ANKLE_Z}), vec2(side * .122, .045), clamp(up / .418, 0., 1.));
       p.xz = c + (p.xz - c) * wide / have; if (up > 0.) p.y = .066 + (up + min(more, 6.) * .028 * (1. - exp(-up / .028)) * (1. - smoothstep(.12, .44, p.y))) / have;
     }
     if (uBuild.x > 0. && aBody.x < 1.5) {
@@ -72,7 +72,7 @@ export const BODY_LIB = `
     }
     float w = uBallA.x * clamp(aBody.z, 0., 1.);
     if (uBallA.x > 0. && aBody.x < .5 && restY > .30 && restY < .95 && abs(p.x) < .26) {      // legs lead into the underside of the ball instead of running up its outside
-      vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = .80 * -lid, k2 = uBallA.x * smoothstep(-.02, .10, restY * 1. - (uBallA.y - uBallA.z)) * (1. - w);
+      vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = .80 * -lid, k2 = uBallA.x * smoothstep(-.10, .06, restY - (uBallA.y - uBallA.z)) * (1. - w);
       if (d2.y > -1. && flat_ > room) p.xz = mix(p.xz, vec2(0., -.01) + d2.xz / flat_ * room * s2.xz, k2);
     }
     if (w <= 0.) return;
