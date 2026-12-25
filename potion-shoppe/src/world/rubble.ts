@@ -29,7 +29,7 @@ export class Rubble {
   }
   /** Places her body in the room so timber bounces off it and gets kicked about. `room` is the size of the shop. */
   private meet(balls: Ball[], room: number, dt: number) {
-    while (this.her.length < balls.length) { const b = new Body({ type: BODY_TYPES.KINEMATIC, shape: new Sphere(.1), position: new Vec3(0, -50, 0), collisionFilterGroup: HER, collisionFilterMask: LOOSE }); this.world.addBody(b); this.her.push(b); }
+    while (this.her.length < balls.length) { const b = new Body({ type: BODY_TYPES.KINEMATIC, allowSleep: false, shape: new Sphere(.1), position: new Vec3(0, -50, 0), collisionFilterGroup: HER, collisionFilterMask: LOOSE }); this.world.addBody(b); this.her.push(b); }
     this.her.forEach((b, i) => {
       const s = balls[i], r = s ? s.r / room : 0, ok = !!s && r > .004 && r < 40; const x = ok ? s.c.x / room : 0, y = ok ? s.c.y / room : -50 - i, z = ok ? s.c.z / room : 0, far = Math.hypot(x - b.position.x, y - b.position.y, z - b.position.z);
       const k = ok && dt > 0 && far < 2 ? Math.min(1, 6 * dt / Math.max(far, 1e-6)) / dt : 0; b.velocity.set((x - b.position.x) * k, (y - b.position.y) * k, (z - b.position.z) * k); if (!k) b.position.set(x, y, z);
@@ -50,7 +50,7 @@ export class Rubble {
     if (this.age > 2.5) for (const { body: b } of this.chunks) if (b.position.y > 2.3 && b.velocity.length() < .5 && b.collisionFilterMask !== FLOOR) { b.collisionFilterMask = FLOOR; b.wakeUp(); b.velocity.set(0, -.5, 0); this.calmFor = 0; this.age = Math.min(this.age, 6); }
     // Friction takes over as the dust settles, so nothing rattles against her legs for ever.
     this.age += dt; for (const { body: b } of this.chunks) b.linearDamping = b.angularDamping = this.age > 4 && b.position.y < 5 ? Math.min(.95, .1 + (this.age - 4) * .2) : .1;
-    let fast = 0; for (const { body: b } of this.chunks) if (b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * .3); this.calmFor = fast < .30 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if (this.calmFor > .7 || this.age > 10) this.frozen = true;
+    let fast = 0; for (const { body: b, size } of this.chunks) if (size.length() > .45 && b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * (this.age > 4 ? .08 : .3)); /* a board rocking against her leg does not keep the rest awake */ this.calmFor = fast < .38 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if (this.calmFor > .7 || this.age > 10) this.frozen = true;
     for (const c of this.chunks) { const { position: p, quaternion: q } = c.body; c.mesh.position.set(p.x, p.y, p.z); c.mesh.quaternion.set(q.x, q.y, q.z, q.w); }
   }
   clear(part?: Part) {

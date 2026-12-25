@@ -51,7 +51,7 @@ const probe = () => {
       s.renderer.setRenderTarget(rt); s.renderer.setClearColor(0, 1); s.renderer.clear(); s.renderer.render(s.scene, cam); s.renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf); for (let i = 0; i < buf.length; i += 4) { if (buf[i + 2] > 200 && buf[i] < 90) seen++; else if (buf[i + 1] > 200 && buf[i] < 60) under++; } }
     s.renderer.setRenderTarget(null); s.scene.background = bg; for (const [g, mat, vis] of keep) { g.material.dispose(); g.material = mat; g.visible = vis; } for (const o of hide) o.visible = true; rt.dispose(); return { seen, under, marked: blue.skin_torso + blue.skin_legs };
   };
-  window.door = () => { const o = []; s.shop.group.traverse((x) => { if (x.isMesh && x.geometry.type === 'SphereGeometry' && Math.abs(x.position.y - 1.18) < .001 && x.position.x < -1) o.push(...x.getWorldPosition(new V()).toArray()); }); return o; };
+  window.door = () => { const o = []; s.shop.group.traverse((x) => { if (x.isMesh && x.geometry.type === 'BoxGeometry' && Math.abs(x.position.y - .38) < .001 && x.position.x < -1) o.push(...x.getWorldPosition(new V()).toArray()); }); return o; };
 };
 async function open(ctx) {
   const p = await ctx.newPage(); p.errors = [];
@@ -93,7 +93,8 @@ async function gameplay() {
   check('bottle meets her lips as she swallows', gap < .015, `${(gap * 1000).toFixed(0)} mm`); await shot(p, '2-drinking');
   check('drink cannot be pressed twice', await p.evaluate(() => document.getElementById('drink').disabled));
   await step(p, 1.7); await shot(p, '3-mid-change'); const mid = await measure(p); check('mid-change is between 1x and 2x', mid.head > base.head * 1.05 && mid.head < base.head * 1.95, `${(mid.head / base.head).toFixed(2)}x`);
-  await step(p, 9); const g1 = await measure(p); await shot(p, '4-giant-once');
+  // By now she is sitting under the beams. These checks are about her full height, so she is told to stand; `positions` covers the sitting.
+  await step(p, 7); check('she has sat down by herself', await p.evaluate(() => window.__shoppe.sim.ducking)); await p.evaluate(() => window.__shoppe.ui.act.pose('stand')); await step(p, 2.5); const g1 = await measure(p); await shot(p, '4-giant-once');
   check('one full Giant’s Draught doubles the visible figure', near(g1.head / base.head, 2, .005), `${(g1.head / base.head).toFixed(3)}x, calculated ${g1.calc.toFixed(3)} m`);
   check('potion is now named and journaled', await p.evaluate(() => /Giant’s Draught/.test(document.getElementById('potion').textContent)));
   await drink(p, '01', FULL, 12); const g2 = await measure(p); await shot(p, '5-giant-twice');
@@ -243,7 +244,7 @@ async function positions() {
   check('all positions in three outfits: finite, covered, and as low as the game thinks', !bad.length, bad.slice(0, 4).join('; ') || JSON.stringify(seen));
   await p.evaluate(() => { const s = window.__shoppe; s.ui.act.wear('witch'); s.ui.act.pose('stand'); s.step(2); }); await p.click('#stage', { position: { x: 500, y: 40 } }); await p.keyboard.press('p'); const open_ = await p.evaluate(() => !document.getElementById('poses').hidden); await p.click('[data-pose=kneel]'); await step(p, 2);
   check('P opens the positions, and picking one moves her and marks it', open_ && await p.evaluate(() => window.__shoppe.sim.posture.kneel === 1 && document.querySelector('[data-pose=kneel]').getAttribute('aria-pressed') === 'true')); await p.click('[data-pose=stand]'); await p.keyboard.press('Escape'); await step(p, 2);
-  const auto = await p.evaluate(() => { const s = window.__shoppe, beam = 11 * .3048, head = () => s.tessa.rig.by.head.bone.matrixWorld.elements[13] + .17 * s.sim.shape().scale, out = { under: true }; s.sim.drink('01', 1); for (let i = 0; i < 60; i++) { s.step(.2, false); if (head() > beam) out.under = false; } out.sat = s.sim.posture.sit; out.beam = s.sim.damage.beam; out.tall = s.sim.height(); return out; }); await p.screenshot({ path: `${out}/21-minding-the-beams.jpg`, quality: 86, type: 'jpeg' });
+  const auto = await p.evaluate(() => { const s = window.__shoppe, beam = 11 * .3048, head = () => s.tessa.rig.by.head.bone.matrixWorld.elements[13] + .17 * s.sim.shape().scale, out = { under: true }; s.sim.drink('01', 1); for (let i = 0; i < 60; i++) { s.step(.2, false); if (head() > beam) out.under = false; } out.sat = s.sim.posture.sit; out.beam = s.sim.damage.beam; out.tall = s.sim.height(); return out; }); await step(p, .3); await p.screenshot({ path: `${out}/21-minding-the-beams.jpg`, quality: 86, type: 'jpeg' });
   check('she sits down rather than hit the beams', auto.sat === 1 && !auto.beam && auto.under && auto.tall > 3, `${auto.tall.toFixed(2)} m tall`);
   const after = await p.evaluate(() => { const s = window.__shoppe; s.sim.drink('01', 1); s.step(3.2, false); const mid = s.sim.posture.sit; s.step(11); return { mid, sit: s.sim.posture.sit, roof: s.sim.damage.roof }; }); check('she outgrows the room sitting, then stands up through the roof', after.mid === 1 && after.sit === 0 && after.roof, JSON.stringify(after));
   await p.evaluate(() => { const s = window.__shoppe; s.sim.neutralize(); s.sim.restoreRoom(); s.sim.freshen(); s.step(5); s.ui.act.pose('sit'); s.step(2); s.ui.act.drink?.(); s.sim.drink('08', 1); s.step(1.4); }); const sip = await p.evaluate(() => { const s = window.__shoppe, h = s.tessa.rig.by.head.bone.matrixWorld.elements, b = s.animator.bottle.position; return Math.hypot(b.x * 1 - h[12], b.y - h[13], b.z - h[14]); }); check('she can drink sitting down', sip < .42, `${sip.toFixed(2)} m from her lips`);
