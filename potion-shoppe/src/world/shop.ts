@@ -13,7 +13,8 @@ import { goldBall, moonChart, orb, radial } from './paint';
 import { Carpenter, makeFloor, makePlaster, makeTimber, roomGlobals, shadePlane, type Block } from './timber';
 
 export const WALL_Z = -3.57;
-const HALF_W = 5.45, FRONT_Z = 2.35, APRON_Z = 7, RACK_X = 2.64, DOOR_X = -1.50, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
+export const HALF_W = 5.45;
+const FRONT_Z = 2.35, APRON_Z = 7, RACK_X = 2.64, DOOR_X = -1.50, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
 /** Shelf bottles are a little oversized so their silhouettes read from across the room. */
 export const SHELF_SCALE = 1.03;
 /** Where the cauldron stands: x and z. */

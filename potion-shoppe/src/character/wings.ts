@@ -4,6 +4,9 @@ import * as THREE from 'three';
 export class Wings {
   readonly group = new THREE.Group();
   private pairs: { hinge: THREE.Group; side: 1 | -1; lower: boolean }[] = [];
+  private rims: { upper: number[][]; lower: number[][] } = { upper: [], lower: [] };
+  private spread = { upper: 0, lower: 0 }; private last = 0; private beat = 0;
+  /** How far the top pair rises above her shoulder blades, in the units of her chest. */ top = 0;
   private uniforms = { uTime: { value: 0 }, uFade: { value: 0 } };
 
   constructor() {
@@ -11,6 +14,7 @@ export class Wings {
       const s = new THREE.Shape(); s.moveTo(0, 0);
       if (lower) { s.bezierCurveTo(.10, .03, .30, -.02, .33, -.17); s.bezierCurveTo(.34, -.30, .22, -.36, .15, -.27); s.bezierCurveTo(.09, -.19, .03, -.08, 0, 0); }
       else { s.bezierCurveTo(.06, .13, .20, .38, .43, .43); s.bezierCurveTo(.60, .45, .60, .27, .50, .16); s.bezierCurveTo(.38, .04, .14, .00, 0, 0); }
+      this.rims[lower ? 'lower' : 'upper'] = s.getPoints(12).map((p) => [p.x, p.y]);
       return new THREE.ShapeGeometry(s, 28);
     };
     const mat = new THREE.ShaderMaterial({
@@ -30,12 +34,21 @@ export class Wings {
     }
     this.group.matrixAutoUpdate = false; this.group.visible = false;
   }
-  /** `bone` is the solved upper-chest matrix; size 0..1; speed scales the flutter. */
-  update(time: number, bone: THREE.Matrix4, size: number, speed: number) {
+  /** Height the rim reaches (or depth, for the lower pair) with the pair swung `t` radians towards level. */
+  private reach(pair: 'upper' | 'lower', t: number) { const s = Math.sin(t), c = Math.cos(t); let m = 0; for (const [x, y] of this.rims[pair]) m = Math.max(m, Math.abs(y) * c - x * s); return m; }
+  /** The smallest swing towards level that fits the pair into `room`. */
+  private fit(pair: 'upper' | 'lower', room: number, most: number) {
+    if (this.reach(pair, 0) <= room) return 0; if (this.reach(pair, most) >= room) return most;
+    let a = 0, b = most; for (let i = 0; i < 12; i++) { const m = (a + b) / 2; if (this.reach(pair, m) > room) a = m; else b = m; } return b;
+  }
+  /** `bone` is the solved upper-chest matrix; above, below, behind and beside are the clear space around her shoulder blades. Bigger wings beat slower. */
+  update(time: number, bone: THREE.Matrix4, size: number, above = 1e3, below = 1e3, behind = 1e3, beside = 1e3) {
     this.group.visible = size > .01; if (!this.group.visible) return;
     this.uniforms.uTime.value = time; this.uniforms.uFade.value = Math.min(1, size * 2);
-    const flap = Math.sin(time * 11 * speed) * .30 + Math.sin(time * 1.7) * .10;
-    for (const w of this.pairs) { w.hinge.rotation.set(0, w.side * (.42 + flap * (w.lower ? .7 : 1)), 0); w.hinge.position.set(w.side * .018, w.lower ? -.02 : .02, 0); }
-    const k = size * 1.05; this.group.matrix.copy(bone).multiply(new THREE.Matrix4().makeTranslation(0, .02, -.165)).multiply(new THREE.Matrix4().makeScale(k, k, k)); this.group.matrixWorldNeedsUpdate = true;
+    const k = size * 1.05, dt = Math.max(0, time - this.last), ease = 1 - Math.exp(-5 * dt), lo = Math.acos(Math.min(1, beside / (.64 * k))), hi = Math.min(.82, Math.asin(Math.min(1, Math.max(.05, behind) / (.68 * k)))) / .82, round = Math.min(1, lo / .2), sweep = hi * .42 * (1 - round) - (Math.min(1.05, lo) + .12) * round, beat = hi * (1 - .6 * round);      // too wide for the shop: they curve forward around her, where it is open this.last = time; this.beat += dt * 20 / Math.max(1, size) ** .7;
+    this.spread.upper += (this.fit('upper', Math.max(0, above - .06) / k, 1) - this.spread.upper) * ease; this.spread.lower += (this.fit('lower', Math.max(0, below - .06) / k, .45) - this.spread.lower) * ease; this.top = this.reach('upper', this.spread.upper) * k + .04;
+    const flap = Math.sin(this.beat) * .30 + Math.sin(time * 1.7) * .10;
+    for (const w of this.pairs) { w.hinge.rotation.set(0, w.side * (sweep + beat * flap * (w.lower ? .7 : 1)), w.side * (w.lower ? this.spread.lower : -this.spread.upper), 'YZX'); w.hinge.position.set(w.side * .018, w.lower ? -.02 : .02, 0); }
+    this.group.matrix.copy(bone).multiply(new THREE.Matrix4().makeTranslation(0, .02, -.165)).multiply(new THREE.Matrix4().makeScale(k, k, k)); this.group.matrixWorldNeedsUpdate = true;
   }
 }
