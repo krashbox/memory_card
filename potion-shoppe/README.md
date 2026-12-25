@@ -20,24 +20,31 @@ npm run dev        # open the printed address; the "Network" address works from 
 | `npm run preview` | Serve that build |
 | `npx vite build --mode single` | One self-contained HTML file in `dist-single/` |
 | `npm test` | Simulation and save tests |
-| `npm run check:browser` | Acceptance checks in headless Chromium against `dist/`. Needs Playwright; add `-- --captures` to refresh `docs/captures` |
+| `npm run check:browser` | Acceptance checks in headless Chromium against `dist/`. Needs Playwright. Add `-- --only=wardrobe,orbit` to run some groups, `-- --captures` to refresh `docs/captures` |
 
 ## Play
 
 Choose a bottle on the shelves (or from the tray on narrow screens), choose a dose, press **Drink**. A bottle gets its name once the result is visible. Effects stack until you use the **Neutralizer**, which is always at the bottom right.
 
-Keyboard: arrows choose a bottle, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal. The menu has a height readout, reduced motion, a bottle list, room restoration and a scene reset.
+**Swipe or drag** across the shop to walk the camera around her. The round button at the bottom left returns to the front.
 
-The journal, bottle assignments and settings are kept in the browser's local storage. Active effects are deliberately not saved; reloading finds Tessa at her normal size.
+Her clothes have limits. They pull tight, split and break as she outgrows them, starting with the capelet, and the pieces stay on the floor. The Neutralizer brings back her size, not her clothes: mend them one at a time in the menu. Her bra and bloomers are enchanted and stretch to any size.
+
+Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discoveries, up to all 50; the shelf switcher at the bottom left changes the bottles on the racks. Some pairs do something extra together.
+
+Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
+
+The journal, bottle assignments and settings are kept in the browser's local storage. Active effects and damage are deliberately not saved; reloading finds Tessa at her normal size with her clothes and shop whole.
 
 ## How it fits together
 
 | Path | Role |
 |---|---|
-| `src/sim/catalog.ts` | All 50 potions by stable ID, doses, and the opening roster. `effect: null` means not built, and such potions are never placed on a shelf |
+| `src/sim/catalog.ts` | All 50 potions by stable ID, doses, opening roster, unlock waves and combinations |
 | `src/sim/simulation.ts` | Pure, deterministic game state in fixed 1/60 s steps. Tessa's shape is derived from effect records each time, so clearing the records is the cure |
-| `src/sim/save.ts` | Versioned local save |
-| `src/character/` | Rig solver, animation, painted face, toon materials, reactions and dialogue |
+| `src/sim/garments.ts` | How far each garment stretches before it strains, splits and breaks |
+| `src/sim/save.ts` | Versioned local save, unlocks |
+| `src/character/` | Rig solver, animation, painted face, toon materials, torn cloth (`fabric.ts`), fallen pieces (`debris.ts`), whole-body effects (`figure.ts`), reactions and dialogue |
 | `src/world/` | Shop geometry, bottles, painted textures, camera |
 | `src/ui/` | Interface; talks to the game only through actions |
 | `tools/build_tessa.py` | Generates `src/character/tessa.glb` |

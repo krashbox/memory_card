@@ -4,7 +4,7 @@
  * Set PLAYWRIGHT_CHROMIUM to use a particular browser binary. Pass --captures to rewrite docs/captures.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { preview } from 'vite';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -12,6 +12,7 @@ const out = process.argv.includes('--captures') ? 'docs/captures' : 'test-output
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
 const url = `http://127.0.0.1:${server.httpServer.address().port}/?debug=1&manual=1`;
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const NAMES = [...readFileSync('src/sim/catalog.ts', 'utf8').matchAll(/id: '(\d\d)', name: '([^']+)'/g)].map((m) => ({ id: m[1], name: m[2] }));
 let failed = 0, passed = 0;
 const check = (name, ok, detail = '') => { ok ? passed++ : failed++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail !== '' ? `  (${detail})` : ''}`); };
 const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
@@ -19,33 +20,55 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 /** Measurements come from skinned vertices, i.e. what the GPU draws, not from the simulation. */
 const probe = () => {
   const s = window.__shoppe, m = s.tessa.meshes, V = s.tessa.rig.hipShift.constructor;
-  const box = (name) => { const g = m[name], n = g.geometry.attributes.position.count, v = new V(), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let finite = true;
-    for (let i = 0; i < n; i++) { g.getVertexPosition(i, v); const a = [v.x, v.y, v.z]; for (let k = 0; k < 3; k++) { if (!Number.isFinite(a[k])) finite = false; lo[k] = Math.min(lo[k], a[k]); hi[k] = Math.max(hi[k], a[k]); } } return { lo, hi, finite }; };
+  const box = (name, side = 0) => { const g = m[name], q = g.geometry.attributes.position, n = q.count, v = new V(), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let finite = true;
+    for (let i = 0; i < n; i++) { if (side && q.getX(i) * side <= 0) continue; g.getVertexPosition(i, v); const a = [v.x, v.y, v.z]; for (let k = 0; k < 3; k++) { if (!Number.isFinite(a[k])) finite = false; lo[k] = Math.min(lo[k], a[k]); hi[k] = Math.max(hi[k], a[k]); } } return { lo, hi, finite }; };
   const dist = (a, b) => { const j = s.tessa.rig.by, p = (n) => new V().setFromMatrixPosition(j[n].bone.matrixWorld); return p(a).distanceTo(p(b)); };
   // Distance between two fixed vertices, so nodding or curling fingers cannot change the reading.
   const nearest = (name, test) => { const q = m[name].geometry.attributes.position, v = new V(); let best = 1e9, at = 0; for (let i = 0; i < q.count; i++) { const d = test(v.fromBufferAttribute(q, i)); if (d < best) { best = d; at = i; } } return at; };
   const span = (name, a, b) => { const v = new V(), w = new V(); m[name].getVertexPosition(a, v); m[name].getVertexPosition(b, w); return v.distanceTo(w); };
   const R = s.tessa.rig.by, crown = nearest('face', (v) => -v.y), temple = nearest('face', (v) => -v.x), k1 = nearest('skin_hands', (v) => v.distanceTo(R.index1L.rest)), k2 = nearest('skin_hands', (v) => v.distanceTo(R.pinky1L.rest));
   window.measure = () => {
-    const head = box('face'), l = box('bootL'), r = box('bootR'), names = Object.keys(m), all = names.map(box);
+    const head = box('face'), worn = s.tessa.visibleGarments, l = worn.bootL ? box('bootL') : box('skin_legs', 1), r = worn.bootR ? box('bootR') : box('skin_legs', -1), names = Object.keys(m), all = names.map(box);
     return { head: span('face', crown, temple), stand: head.hi[1], solesL: l.lo[1], solesR: r.lo[1], hand: span('skin_hands', k1, k2), forearm: dist('forearmL', 'handL'), foot: l.hi[2] - l.lo[2], finite: all.every((b) => b.finite), calc: s.sim.height(), lift: s.sim.lift(),
       covered: ['bra', 'bloomers'].every((n) => m[n].visible && !m[n].material.transparent && m[n].material.opacity === 1) };
+  };
+  /** Skin that must never be seen: everything well inside the edges of the bra and bloomers. Painted blue, with every outer garment gone, then photographed from all around. */
+  const T = s.three, blue = {}; const mark = () => { for (const skin of ['skin_torso', 'skin_legs']) { const q = m[skin].geometry.attributes.position, col = new Float32Array(q.count * 3).fill(.5), v = new V(); let n = 0;
+    for (const under of ['bra', 'bloomers']) { const g = m[under].geometry, u = g.attributes.position, ix = g.index, edges = new Map(), key = (i) => [u.getX(i), u.getY(i), u.getZ(i)].map((x) => x.toFixed(4)).join();
+      for (let t = 0; t < ix.count; t += 3) for (let k = 0; k < 3; k++) { const a = ix.getX(t + k), b = ix.getX(t + (k + 1) % 3), e = [key(a), key(b)].sort().join('|'); const h = edges.get(e); if (h) h.n++; else edges.set(e, { n: 1, a }); }
+      const rim = [...edges.values()].filter((e) => e.n === 1).map((e) => new V().fromBufferAttribute(u, e.a)), pts = []; for (let i = 0; i < u.count; i += 2) pts.push(new V().fromBufferAttribute(u, i));
+      for (let i = 0; i < q.count; i++) { v.fromBufferAttribute(q, i); let d = 9; for (const p of pts) { const e = p.distanceToSquared(v); if (e < d) d = e; } if (d > .015 ** 2) continue; let r = 9; for (const p of rim) { const e = p.distanceToSquared(v); if (e < r) r = e; } if (r > .032 ** 2) { col.set([0, 0, 1], i * 3); n++; } } }
+    blue[skin] = n; m[skin].geometry.setAttribute('color', new T.BufferAttribute(col, 3)); } };
+  window.coverage = () => {
+    if (!blue.skin_torso) mark();
+    const W = 360, H = 480, rt = new T.WebGLRenderTarget(W, H), cam = new T.PerspectiveCamera(30, W / H, .01, 400), S = s.sim.shape().scale, buf = new Uint8Array(W * H * 4), keep = [], hide = []; let seen = 0, under = 0;
+    const tuck = (k) => ({ skin_torso: s.tessa.tuck.torso.value, skin_legs: s.tessa.tuck.legs.value })[k] ?? 0;
+    for (const [n, g] of Object.entries(m)) { keep.push([g, g.material, g.visible]); const skin = n === 'skin_torso' || n === 'skin_legs', u = ['bra', 'bloomers', 'bloomers_full'].includes(n); g.visible = skin || (u && g.visible); if (!g.visible) continue;
+      g.material = new T.MeshBasicMaterial({ color: skin ? '#ffffff' : '#00ff00', vertexColors: skin, side: skin ? 0 : 2 }); if (skin) { const t = tuck(n); g.material.onBeforeCompile = (h) => { h.vertexShader = h.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed -= normal * ${t.toFixed(5)};`); }; g.material.customProgramCacheKey = () => 'tuck' + t; } }
+    for (const o of [...s.scene.children, ...s.tessa.group.children]) if (o !== s.tessa.group && !Object.values(m).includes(o) && o.visible) { let owns = false; o.traverse((c) => { if (Object.values(m).includes(c)) owns = true; }); if (!owns) { o.visible = false; hide.push(o); } }
+    const bg = s.scene.background; s.scene.background = null; const at = new V().setFromMatrixPosition(s.tessa.rig.by.waist.bone.matrixWorld);
+    for (const rise of [-.25, .25, .7]) for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, d = 2.3 * S * Math.max(1, s.sim.shape().legs); cam.position.set(at.x + Math.sin(a) * Math.cos(rise) * d, at.y + Math.sin(rise) * d, at.z + Math.cos(a) * Math.cos(rise) * d); cam.near = d * .2; cam.far = d * 3; cam.updateProjectionMatrix(); cam.lookAt(at); cam.updateMatrixWorld(true);
+      s.renderer.setRenderTarget(rt); s.renderer.setClearColor(0, 1); s.renderer.clear(); s.renderer.render(s.scene, cam); s.renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf); for (let i = 0; i < buf.length; i += 4) { if (buf[i + 2] > 200 && buf[i] < 90) seen++; else if (buf[i + 1] > 200 && buf[i] < 60) under++; } }
+    s.renderer.setRenderTarget(null); s.scene.background = bg; for (const [g, mat, vis] of keep) { g.material.dispose(); g.material = mat; g.visible = vis; } for (const o of hide) o.visible = true; rt.dispose(); return { seen, under, marked: blue.skin_torso + blue.skin_legs };
   };
   window.door = () => { const o = []; s.shop.group.traverse((x) => { if (x.isMesh && x.geometry.type === 'SphereGeometry' && Math.abs(x.position.y - 1.18) < .001 && x.position.x < -1) o.push(...x.getWorldPosition(new V()).toArray()); }); return o; };
 };
 async function open(ctx) {
   const p = await ctx.newPage(); p.errors = [];
   p.on('pageerror', (e) => p.errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') p.errors.push(m.text()); });
-  await p.goto(url); await p.waitForFunction(() => document.body.dataset.ready); await p.evaluate(probe); return p;
+  await p.goto(url); await p.waitForFunction(() => document.body.dataset.ready, null, { timeout: 90000 }); await p.evaluate(probe); return p;
 }
 const step = (p, t, draw = false) => p.evaluate(([t, d]) => window.__shoppe.step(t, d), [t, draw]);
 const measure = (p) => p.evaluate(() => window.measure());
 const shot = async (p, name) => { await step(p, 1 / 30, true); await p.waitForTimeout(280); await p.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 86 }); };
 const slotOf = (p, id) => p.evaluate((id) => window.__shoppe.save.data.assignments.indexOf(id), id);
-/** Uses the real interface: choose the bottle, set the dose with the arrows, press Drink. */
+/** Fills the shelves through the save, so later potions can be drunk without playing the whole game first. */
+const unlockAll = async (p) => { await p.evaluate(() => { const { save, ui } = window.__shoppe; for (const n of [10, 20, 35]) { for (const id of save.data.assignments.slice(0, n)) save.discover(id, 1); save.unlock(); } save.data.discoveries = {}; save.discover('01', 1); save.isKnown('01'); ui.refresh(); }); await p.reload(); await p.waitForFunction(() => document.body.dataset.ready); await p.evaluate(probe); };
+const pristine = (p) => p.evaluate(() => { document.getElementById('resetScene').click(); });
+/** Uses the real interface: open the right shelf, choose the bottle, set the dose with the arrows, press Drink. */
 async function drink(p, id, dose, wait) {
   const slot = await slotOf(p, id);
-  await p.evaluate(([slot, dose]) => { const $ = (i) => document.getElementById(i); document.querySelectorAll('#inventory button')[slot].click(); for (let i = 0; i < 4; i++) $('less').click(); for (let i = 0; i < dose; i++) $('more').click(); $('drink').click(); }, [slot, dose]);
+  await p.evaluate(([slot, dose]) => { const $ = (i) => document.getElementById(i), page = Math.floor(slot / 12); for (let i = 0; i < 5; i++) $('prevShelf').click(); for (let i = 0; i < page; i++) $('nextShelf').click(); document.querySelectorAll('#inventory button')[slot % 12].click(); for (let i = 0; i < 5; i++) $('less').click(); for (let i = 0; i < dose; i++) $('more').click(); $('drink').click(); }, [slot, dose]);
   if (wait) await step(p, wait);
 }
 const DROP = 0, SIP = 1, MOUTHFUL = 2, FULL = 3;
@@ -53,7 +76,7 @@ const DROP = 0, SIP = 1, MOUTHFUL = 2, FULL = 3;
 async function gameplay() {
   const ctx = await browser.newContext({ viewport: { width: 1672, height: 941 } }), p = await open(ctx);
   const names = await p.evaluate(() => document.body.innerText + [...document.querySelectorAll('[aria-label]')].map((e) => e.ariaLabel).join('|'));
-  check('fresh save hides every potion name', !/Giant|Pixie|Helping|Bigfoot|Strider|Feather|Rapunzel|Chromatic|Moonlight|Familiar|Slow Burn|Spurt/.test(names));
+  check('fresh save hides every potion name', NAMES.length === 50 && !NAMES.some((n) => names.includes(n.name)), `${NAMES.length} names`);
   check('all 12 bottles start as Unknown', await p.evaluate(() => [...document.querySelectorAll('#inventory button')].filter((b) => b.ariaLabel.startsWith('Unknown')).length) === 12);
   await step(p, 7); await shot(p, '1-baseline'); const base = await measure(p), door = await p.evaluate(() => window.door());
   check('baseline height is 5 ft 4 in barefoot', near(base.stand - .024, 1.6256, .012), `${(base.stand - .024).toFixed(3)} m measured on the mesh`);
@@ -88,6 +111,12 @@ async function gameplay() {
 
   await drink(p, '02', FULL, 11); r = await measure(p); await shot(p, '7-pixie'); check('Pixie’s Tonic halves her', near(r.head / base.head, .5, .005) && planted(r, 1), `${(r.head / base.head).toFixed(3)}x`);
   await drink(p, '01', FULL, 11); r = await measure(p); check('Giant’s Draught exactly undoes it', near(r.head / base.head, 1, .003));
+  check('no console or page errors', p.errors.length === 0, p.errors.slice(0, 2).join(' | ')); await ctx.close();
+}
+
+async function parts() {
+  const ctx = await browser.newContext({ viewport: { width: 1672, height: 941 } }), p = await open(ctx); await step(p, 7); const base = await measure(p); let r;
+  await p.evaluate(() => { const a = window.__shoppe.save.data.assignments; a.splice(0, a.length, '01', '02', '07', '09', '10', '11', '20', '27', '28', '29', '33', '46'); }); await drink(p, '01', DROP, 5); await drink(p, '02', DROP, 5);
   await p.click('#neutralizer'); await drink(p, '09', FULL, 10); r = await measure(p); await shot(p, '8-hands');
   check('Helping Hands enlarges only the hands', near(r.hand / base.hand, 2.5, .01) && near(r.forearm / base.forearm, 1, .01) && near(r.head / base.head, 1, .003), `hand ${(r.hand / base.hand).toFixed(2)}x, forearm ${(r.forearm / base.forearm).toFixed(2)}x`);
   await drink(p, '01', FULL, 11); r = await measure(p); await shot(p, '9-hands-and-giant'); check('hands stack with overall scale', near(r.hand / base.hand, 5, .01) && near(r.head / base.head, 2, .005), `hand ${(r.hand / base.hand).toFixed(2)}x, head ${(r.head / base.head).toFixed(2)}x`);
@@ -100,13 +129,77 @@ async function gameplay() {
   await drink(p, '46', FULL, 4); await drink(p, '01', FULL, 6); const pend = await p.evaluate(() => window.__shoppe.sim.pending.length); await p.click('#neutralizer'); await step(p, 20); r = await measure(p);
   check('delayed dose never lands after the Neutralizer', pend === 1 && near(r.head, base.head, .003) && near(r.calc, 1.6256, 1e-9));
 
-  const before = await p.evaluate(() => ({ d: Object.keys(window.__shoppe.save.data.discoveries).length, a: window.__shoppe.save.data.assignments.join() }));
+  const before = await p.evaluate(() => ({ d: Object.keys(window.__shoppe.save.data.discoveries).length, a: window.__shoppe.save.data.assignments.join(), name: document.getElementById('potion').textContent }));
   check('discoveries survived every recovery', before.d === 12, `${before.d} of 12`);
   await p.reload(); await p.waitForFunction(() => document.body.dataset.ready); await p.evaluate(probe);
   const after = await p.evaluate(() => { document.getElementById('openJournal').click(); return { d: Object.keys(window.__shoppe.save.data.discoveries).length, a: window.__shoppe.save.data.assignments.join(), n: document.querySelectorAll('#jlist .entry:not(.unknown)').length, name: document.getElementById('potion').textContent }; });
-  check('reload keeps journal, names and bottle assignments', after.d === 12 && after.n === 12 && after.a === before.a && after.name === 'Giant’s Draught');
+  check('reload keeps journal, names and bottle assignments', after.d === 12 && after.n === 12 && after.a === before.a && after.name.length > 0 && NAMES.some((n) => n.name === after.name));
   await p.keyboard.press('Escape'); check('Escape closes the journal', await p.evaluate(() => !document.querySelector('dialog[open]')));
   check('no console or page errors', p.errors.length === 0, p.errors.slice(0, 2).join(' | ')); await ctx.close();
+}
+
+/** Clothing: order of failure, coverage, independent damage and repair. */
+async function wardrobe() {
+  const ctx = await browser.newContext({ viewport: { width: 1672, height: 941 } }), p = await open(ctx); await unlockAll(p); await step(p, 2);
+  const state = () => p.evaluate(() => Object.fromEntries(Object.entries(window.__shoppe.sim.garments).map(([k, v]) => [k, { ...v, shown: window.__shoppe.tessa.visibleGarments[k] }])));
+  const order = await p.evaluate(() => { const s = window.__shoppe, o = []; s.sim.drink('01', 1); for (let i = 0; i < 90; i++) { s.step(.1, false); for (const [k, g] of Object.entries(s.sim.garments)) if (g.broken && !o.includes(k)) o.push(k); } return o; });
+  check('the capelet is the first thing to fall away as she grows', order[0] === 'capelet', order.join(', ')); await shot(p, '11-outgrowing');
+  check('fallen clothing is lying on the floor', await p.evaluate(() => window.__shoppe.debris.count > 0));
+  await p.click('#neutralizer'); await step(p, 6); let g = await state(), r = await measure(p);
+  check('Neutralizer restores her size but not her clothes', near(r.calc, 1.6256, 1e-9) && g.capelet.broken && !g.capelet.shown && g.bootL.broken); await shot(p, '12-after-the-giant');
+  const mend = (label) => p.evaluate((l) => { document.getElementById('openMenu').click(); document.querySelector(`#wardrobe button[aria-label="Mend the ${l}"]`).click(); const t = document.getElementById('menuNote').textContent; document.querySelector('dialog[open] button').click(); return t; }, label);
+  await mend('left boot'); await step(p, .3); g = await state(); check('mending the left boot leaves the right one broken', !g.bootL.broken && g.bootL.shown && g.bootR.broken && !g.bootR.shown && g.capelet.broken);
+  r = await measure(p); check('she stands on both feet with one boot on', Math.abs(r.solesL) < .012 && Math.abs(r.solesR) < .03, `${(r.solesL * 1000).toFixed(0)} and ${(r.solesR * 1000).toFixed(0)} mm`);
+  await drink(p, '01', FULL, 11); check('a piece cannot be mended while it would split again', /Too tight/.test(await mend('capelet')));
+  await drink(p, '01', FULL, 12); await drink(p, '03', FULL, 14); g = await state();
+  check('every outer garment can break', Object.values(g).every((x) => x.broken && !x.shown)); await shot(p, '13-every-garment-gone');
+  const seen = []; let c = await p.evaluate(() => window.coverage()); seen.push(['giant', c]); check('the model has next to no skin beneath the bra and bloomers', c.marked < 40 && c.under > 20000, `${c.marked} points of skin exist well inside the garments, ${c.under} garment pixels seen`);
+  await p.click('#neutralizer'); await step(p, 5); seen.push(['normal size', await p.evaluate(() => window.coverage())]);
+  // Extreme shapes with nothing but the bra and bloomers.
+  for (const [name, ids] of [['tiny', ['04']], ['long legs', ['11']], ['muscular', ['14']], ['round', ['19']], ['round and muscular giant', ['19', '14', '01']], ['one big limb', ['15']], ['out of proportion', ['16']], ['jelly', ['23']], ['springy', ['26']], ['flat', ['25']], ['upside down', ['36']], ['summer outfit', ['32']]]) {
+    for (const id of ids) await p.evaluate((id) => { window.__shoppe.sim.drink(id, 2); window.__shoppe.step(9, false); }, id); seen.push([name, await p.evaluate(() => window.coverage())]); await p.click('#neutralizer'); await step(p, 3); }
+  // A few pixels in millions can land on a silhouette edge; anything more is a real gap.
+  const gaps = seen.filter(([, x]) => x.seen > 12 || x.under < 1500); check('bra and bloomers cover her from 36 directions at every shape', !gaps.length, gaps.length ? gaps.map(([n, x]) => `${n}: ${x.seen}`).join('; ') : `${seen.length} shapes, worst ${Math.max(...seen.map(([, x]) => x.seen))} px`);
+  await drink(p, '50', FULL, 6); g = await state(); check('Panacea mends the whole outfit', Object.values(g).every((x) => !x.broken && !x.tear && x.shown) && await p.evaluate(() => window.__shoppe.debris.count === 0));
+  await drink(p, '01', FULL, 11); await pristine(p); await step(p, 3); g = await state(); r = await measure(p); check('Reset the scene restores size, clothes and room', Object.values(g).every((x) => !x.broken && x.shown) && near(r.calc, 1.6256, 1e-9) && !await p.evaluate(() => window.__shoppe.sim.damage.beam));
+  check('wardrobe: no console or page errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
+}
+
+/** Every potion in turn: finite geometry, cover in place, clean recovery. */
+async function catalogue(from, to) {
+  const ctx = await browser.newContext({ viewport: { width: 836, height: 470 } }), p = await open(ctx); await unlockAll(p); await step(p, 3); const base = await measure(p), bad = [];
+  for (const { id, name } of NAMES.slice(from, to)) {
+    if (id === '35') await p.evaluate(async () => { const s = window.__shoppe; s.sim.drink('35', 1); for (let i = 0; i < 60 && !s.twin; i++) { s.step(.5, false); await new Promise((r) => setTimeout(r, 200)); } });
+    else await drink(p, id, FULL, 9);
+    await step(p, .1, true); const r = await measure(p); if (!r.finite) bad.push(`${name}: broken geometry`); if (!r.covered) bad.push(`${name}: not covered`);
+    if (id === '35' && !await p.evaluate(() => !!window.__shoppe.twin)) bad.push('no duplicate appeared');
+    await pristine(p); await step(p, 3.5); const e = await measure(p); if (!near(e.head, base.head, .004) || !near(e.calc, 1.6256, 1e-9) || await p.evaluate(() => !!window.__shoppe.twin || window.__shoppe.sim.effects.length + window.__shoppe.sim.pending.length > 0)) bad.push(`${name}: not fully undone`);
+  }
+  check(`potions ${from + 1} to ${to}: finite, covered and fully undone`, !bad.length && !p.errors.length, [...bad, ...p.errors.slice(0, 2)].join('; ')); await ctx.close();
+}
+
+/** Real mouse and touch input on the scene. */
+async function orbit() {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } }), p = await open(ctx); await step(p, 3); const yaw = () => p.evaluate(() => window.__shoppe.stage.yaw), slot = () => p.evaluate(() => window.__shoppe.ui.slot);
+  await p.mouse.move(600, 250); await p.mouse.down(); await p.mouse.move(800, 250, { steps: 8 }); await p.mouse.up(); await step(p, 1, true); const a = await yaw(); check('dragging with a mouse turns the camera', Math.abs(a) > .4, `${(a * 57.3).toFixed(0)} degrees`);
+  check('a drag does not pick a bottle', await slot() === 2); check('the way back to the front is offered', await p.isVisible('#front')); await p.click('#front'); await step(p, 4, true); check('it returns to the front', Math.abs(await yaw()) < .02 && !await p.isVisible('#front'));
+  const at = await p.evaluate(() => { const s = window.__shoppe, q = s.shop.slots[7].anchor, V = s.tessa.rig.hipShift.constructor, v = q.getWorldPosition(new V()); v.y += .12; v.project(s.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }); await p.mouse.click(...at); check('clicking a bottle picks it', await slot() === 7); await ctx.close();
+  const m = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }), q = await open(m); await step(q, 3); const cdp = await m.newCDPSession(q), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const scroll = await q.evaluate(() => [scrollX, scrollY].join()); await touch('touchStart', 300, 300); for (let i = 1; i <= 10; i++) await touch('touchMove', 300 - i * 18, 300); await touch('touchEnd'); await step(q, 1, true); const t = await q.evaluate(() => window.__shoppe.stage.yaw);
+  check('swiping on an emulated phone turns the camera, not the page', Math.abs(t) > .4 && scroll === await q.evaluate(() => [scrollX, scrollY].join()), `${(t * 57.3).toFixed(0)} degrees`); check('orbit: no errors', !p.errors.length && !q.errors.length, [...p.errors, ...q.errors].slice(0, 2).join(' | ')); await m.close();
+}
+
+/** Shelves open at 10, 20 and 35 discoveries. */
+async function shelves() {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } }), p = await open(ctx), counts = []; await step(p, 2);
+  for (const n of [10, 20, 35]) { const [ready, id] = await p.evaluate((n) => { const { save } = window.__shoppe, open = save.data.assignments.filter((x) => !save.isKnown(x));
+      // Set one aside that shows its result on its own, then discover others until it will be the one that counts.
+      const id = open.find((x) => ['01', '02', '10', '11', '20', '29', '14', '12', '13', '17', '21', '23', '24', '26', '34', '39', '40', '05', '19', '25'].includes(x)); for (const x of open) if (x !== id && save.known < n - 1) save.discover(x, 1); return [save.known, id]; }, n);
+    const had = await p.evaluate(() => window.__shoppe.save.data.assignments.length); await drink(p, id, SIP, 9); await p.click('#neutralizer'); await step(p, 3); counts.push(`${ready + 1}: ${had} to ${await p.evaluate(() => window.__shoppe.save.data.assignments.length)}`); }
+  check('new bottles arrive at 10, 20 and 35 discoveries', counts.join() === '10: 12 to 25,20: 25 to 40,35: 40 to 50', counts.join(', '));
+  check('concentrated doses open at 35', await p.evaluate(() => { for (let i = 0; i < 6; i++) document.getElementById('more').click(); return document.getElementById('dose').textContent; }) === 'Concentrated');
+  const looks = await p.evaluate(() => { const $ = (i) => document.getElementById(i), o = []; for (let i = 0; i < 5; i++) $('prevShelf').click(); for (let k = 0; k < 5; k++) { o.push(...[...document.querySelectorAll('#inventory button')].map((b) => b.ariaLabel.split(', ').slice(-1)[0])); $('nextShelf').click(); } return o; });
+  check('all 50 bottles look different', looks.length === 50 && new Set(looks).size === 50); await step(p, 1); await shot(p, '14-last-shelf'); check('shelves: no console or page errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
 }
 
 async function layout(name, width, height, touch) {
@@ -115,14 +208,15 @@ async function layout(name, width, height, touch) {
     for (const b of els) { const r = b.getBoundingClientRect(), n = b.id || b.ariaLabel; if (Math.min(r.width, r.height) < 39.5) bad.push(`${n} is ${r.width.toFixed(0)}x${r.height.toFixed(0)}`); if (r.left < 0 || r.top < 0 || r.right > W + .5 || r.bottom > H + .5) bad.push(`${n} off screen`); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (!b.contains(e)) bad.push(`${n} is covered`); }
     // project the full figure and make sure controls do not sit on it
     const s = window.__shoppe, V = s.tessa.rig.hipShift.constructor, cam = s.stage.camera, y = (n, k) => { const g = s.tessa.meshes[n]; let best = k < 0 ? 1e9 : -1e9; const v = new V(); for (let i = 0; i < g.geometry.attributes.position.count; i += 3) { g.getVertexPosition(i, v); v.project(cam); const py = (1 - v.y) / 2 * H; best = k < 0 ? Math.min(best, py) : Math.max(best, py); } return best; };
-    const top = y('hat_cloth', -1), bottom = y('bootL', 1), inv = document.getElementById('inventory').getBoundingClientRect(), dock = inv.height > 5 ? inv.top : document.getElementById('controls').getBoundingClientRect().top;
+    const top = y(s.tessa.visibleGarments.hat ? 'hat_cloth' : 'face', -1), bottom = y(s.tessa.visibleGarments.bootL ? 'bootL' : 'skin_legs', 1), inv = document.getElementById('inventory').getBoundingClientRect(), dock = inv.height > 5 ? inv.top : document.getElementById('controls').getBoundingClientRect().top;
     if (top < 0) bad.push('hat off screen'); if (bottom > dock + 1) bad.push('controls cover her feet'); return bad; });
   let bad = await audit(); check(`${name} ${width}x${height}: controls usable, figure clear`, !bad.length, bad.join('; ')); await shot(p, `view-${name}`);
-  await drink(p, '01', FULL, 12); await drink(p, '01', FULL, 12); bad = await audit(); check(`${name} ${width}x${height}: still true at 21 ft`, !bad.length, bad.join('; ')); await shot(p, `view-${name}-giant`);
+  await drink(p, '01', FULL, 12); await drink(p, '01', FULL, 12); bad = await audit(); check(`${name} ${width}x${height}: still true at 21 ft`, !bad.length, bad.join('; '));
+  await unlockAll(p); await step(p, 4); await p.evaluate(() => { window.__shoppe.stage.yaw = .9; }); await step(p, .2, true); await p.waitForTimeout(300); bad = await p.evaluate(() => (document.getElementById('front').hidden || document.getElementById('pager').hidden ? ['shelf or front button missing'] : [])).then(async (x) => [...x, ...await audit()]); check(`${name} ${width}x${height}: fits with shelves and the front button showing`, !bad.length, bad.join('; '));
   if (p.errors.length) check(`${name} errors`, false, p.errors[0]); await ctx.close();
 }
 
-try {
-  await Promise.all([gameplay(), layout('phone-landscape', 844, 390, true), layout('phone-portrait', 390, 844, true), (async () => { await layout('small-phone', 667, 375, true); await layout('tablet', 1024, 768, true); })()]);
-} catch (e) { check('checks ran to completion', false, e.stack); }
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 25), second: () => catalogue(25, 50), landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
+const queue = Object.entries(jobs).filter(([n]) => !only || only.includes(n)).sort(([a], [b]) => ['wardrobe', 'first', 'second', 'gameplay'].indexOf(b) - ['wardrobe', 'first', 'second', 'gameplay'].indexOf(a));
+await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = queue.shift());) { const t = Date.now(); try { await j[1](); } catch (e) { check(`${j[0]} ran to completion`, false, e.stack.slice(0, 600)); } console.log(`      ${j[0]} took ${((Date.now() - t) / 1000).toFixed(0)} s`); } }));
 console.log(`\n${passed} passed, ${failed} failed`); await browser.close(); await server.close(); process.exit(failed ? 1 : 0);

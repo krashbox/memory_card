@@ -86,8 +86,8 @@ export class Shop {
 
   constructor() {
     this.surfaces(); this.walls(); this.beams(); this.door(); this.rack(-RACK_X, 0); this.rack(RACK_X, 6); this.lavender(); this.roof(); this.outside();
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(.225, .0075, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: false, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: false })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(.225, .0075, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: true, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(.225, .024, 10, 64), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: true })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
     for (const s of this.sections) { s.seal(this.inks); this.inside.add(s.group); } this.inside.add(this.bottles); this.group.add(this.inside, this.garden);
   }
 
@@ -253,7 +253,10 @@ export class Shop {
 
   /** Swaps the twelve bottles on the racks. */
   stock(designs: (BottleDesign | undefined)[]) {
-    this.slots.forEach((s, i) => { const d = designs[i]; s.filled = !!d; if (!d) return; s.bottle.dispose(); s.bottle = new Bottle(d); s.bottle.group.scale.setScalar(SHELF_SCALE); s.anchor.add(s.bottle.group); s.glow.material.color.set(d.color); s.arrive = 0; });
+    const old: Bottle[] = [];
+    this.slots.forEach((s, i) => { const d = designs[i]; s.filled = !!d; if (!d) return; s.bottle.group.removeFromParent(); old.push(s.bottle); s.bottle = new Bottle(d); s.bottle.group.scale.setScalar(SHELF_SCALE); s.anchor.add(s.bottle.group); s.glow.material.color.set(d.color); s.arrive = 0; });
+    // The new bottles pick up the old ones' shaders before those are let go.
+    requestAnimationFrame(() => requestAnimationFrame(() => { for (const b of old) b.dispose(); }));
   }
   get shelvesShown() { return this.back.shown; }
 

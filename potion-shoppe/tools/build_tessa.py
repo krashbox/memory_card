@@ -261,8 +261,18 @@ def ring_radius(p, c, th):
         ok = (q > 0) & (k >= -1e-6) & (k <= 1 + 1e-6); r[i] = q[ok].max() if ok.any() else 0
     return r
 bt_ = np.linspace(-np.pi, np.pi, 121)[:-1] + 1e-4; parts_ = []; solid = body.v[arm_w(body.w) < .2]
+LEG_ = {}
+def outline(poly, th):
+    """Farthest crossing of rays from the body's axis with an outline that may not contain that axis."""
+    e = np.roll(poly, -1, 0) - poly; r = np.zeros(len(th))
+    for i, t in enumerate(th):
+        d = np.array([np.sin(t), np.cos(t)])
+        with np.errstate(all='ignore'):
+            den = d[0] * e[:, 1] - d[1] * e[:, 0]; q = (poly[:, 0] * e[:, 1] - poly[:, 1] * e[:, 0]) / den; k = (poly[:, 0] * d[1] - poly[:, 1] * d[0]) / den
+        ok = (q > 0) & (k >= -1e-6) & (k <= 1 + 1e-6); r[i] = q[ok].max() if ok.any() else 0
+    return r
 def shell(sg, ys):
-    P = []; U = []; R = []
+    P = []; U = []; R = []; rows = []
     for y in ys:
         q = solid[(np.abs(solid[:, 1] - y) < .010) & ((sg * solid[:, 0] > -.001) if sg else True)][:, [0, 2]]
         c = np.array([sg * np.interp(y, [.62, .92], [.078, .066]), q[:, 1].mean() * .5]) if sg else np.array([0, 0.]); R.append((c, ring_radius(q, c, bt_)))
@@ -272,6 +282,14 @@ def shell(sg, ys):
         bal = 0 if cuff or band else np.interp(y, [.664, .672, .70, .75, .82, .90, .97, 1.004], [.10, .42, .85, 1, .90, .62, .30, .06])
         ga = np.sin(bt_ * 13 + 1.3 * np.sin(bt_ * 3) + (sg or 0)); bal *= np.interp(y, [.80, .92], [1, .25]) if sg else 1; near_ = np.interp(y, [.664, .672, .715, .76, .93, .975, 1.0], [.6, 1, .75, 0, 0, .8, .5])
         rad = r + .0105 + bal * (.008 + .038 * lat) + ga * near_ * .0032 * (0 if cuff or band else 1) + (.0012 * np.sin(bt_ * 40) if cuff or band else 0)
+        if sg: LEG_[sg, round(float(y), 5)] = np.stack([c[0] + np.sin(bt_) * rad, c[1] + np.cos(bt_) * rad], 1); rad = rad - .005 * smooth(.795, .815, y) - .022 * smooth(.83, .92, y)      # tops of the legs tuck inside the body
+        elif y < .93:      # and the body swells to meet them, so the two read as one piece of cloth
+            hs = np.array(sorted({k[1] for k in LEG_})); lo = hs[hs <= y].max(); hi = hs[hs >= y].min() if (hs >= y).any() else lo; f_ = 0 if hi == lo else (y - lo) / (hi - lo)
+            u = np.maximum(*[outline(LEG_[s, lo] * (1 - f_) + LEG_[s, hi] * f_, bt_) for s in (1, -1)]); rad = rad * (1 - smooth(.93, .83, y)) + np.where(u > 0, u, rad) * smooth(.93, .83, y)
+        rows.append((c, rad, y))
+    if not sg: soft = gaussian_filter(np.array([r for _, r, _ in rows[4:]]), (1.3, 1.0), mode=('nearest', 'wrap')); rows = rows[:4] + [(c, s_, y) for (c, _, y), s_ in zip(rows[4:], soft)]
+    for c, rad, y in rows:
+        cuff = y < .664; band = y > 1.004; ga = np.sin(bt_ * 13 + 1.3 * np.sin(bt_ * 3) + (sg or 0)); near_ = np.interp(y, [.664, .672, .715, .76, .93, .975, 1.0], [.6, 1, .75, 0, 0, .8, .5])
         pt = np.stack([c[0] + np.sin(bt_) * rad, np.full_like(bt_, y), c[1] + np.cos(bt_) * rad], 1)
         if sg: pt[:, 0] = np.where(sg * pt[:, 0] < .0015, sg * .0015, pt[:, 0])
         P.append(pt); U.append(np.stack([np.where(ga < 0, -ga, 0) * near_ * (0 if cuff or band else 1) + (.6 if cuff or band else 0) * (np.sin(bt_ * 40) < -.75), np.full_like(bt_, y)], 1))
@@ -279,7 +297,7 @@ def shell(sg, ys):
     if ((m.v - np.repeat(np.array(P).mean(1), len(bt_), 0)) * m.n).sum() < 0: m.t = m.t[:, ::-1]; m.normals()
     return body_weights(m)
 leg_y = np.r_[np.linspace(.92, .672, 26), .664, .6635, .650, .640]
-bf = merge([shell(0, np.r_[1.034, 1.020, 1.0045, 1.0035, np.linspace(.995, .80, 20)]), shell(1, leg_y), shell(-1, leg_y)]); bf.n = np.concatenate([bf.normals().n])
+legs_ = [shell(1, leg_y), shell(-1, leg_y)]; bf = merge([shell(0, np.r_[1.034, 1.020, 1.0045, 1.0035, np.linspace(.995, .795, 24)]), *legs_]); bf.n = np.concatenate([bf.normals().n])
 out['bloomers_full'] = (bf, 'gathered')
 
 # ------------------------------------------------------------------ visible skin, split so clothing can hide parts

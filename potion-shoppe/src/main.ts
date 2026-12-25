@@ -245,7 +245,7 @@ async function start() {
   let last = performance.now(), manual = new URLSearchParams(location.search).has('manual');
   const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min((now - last) / 1000, .1); last = now; if (!manual) frame(dt); };
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-    (window as unknown as Record<string, unknown>).__shoppe = { sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
+    (window as unknown as Record<string, unknown>).__shoppe = { sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
   }
   frame(1 / 60); document.getElementById('loading')!.remove(); document.title = 'Potion Shoppe'; document.body.dataset.ready = '1'; requestAnimationFrame(loop);
 }
@@ -255,11 +255,13 @@ function renderIcons(renderer: THREE.WebGLRenderer, count: number): [string[], s
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, .8, .1, 10), size = 160, rt = new THREE.WebGLRenderTarget(size * .8, size, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   cam.position.set(0, .24, 1.62); cam.lookAt(0, .195, 0);
   const buf = new Uint8Array(size * .8 * size * 4), c = document.createElement('canvas'); c.width = size * .8; c.height = size; const g = c.getContext('2d')!;
+  // Bottles share compiled shaders, which would be thrown away and rebuilt each time if every one were disposed straight after its picture.
+  const used: Bottle[] = [];
   const shoot = (b: Bottle) => {
     scene.add(b.group); b.group.updateWorldMatrix(true, true); b.settle(1); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam); renderer.readRenderTargetPixels(rt, 0, 0, size * .8, size, buf); renderer.setRenderTarget(null);
-    const im = g.createImageData(c.width, c.height); for (let y = 0; y < c.height; y++) im.data.set(buf.subarray((c.height - 1 - y) * c.width * 4, (c.height - y) * c.width * 4), y * c.width * 4); g.putImageData(im, 0, 0); b.dispose(); return c.toDataURL();
+    const im = g.createImageData(c.width, c.height); for (let y = 0; y < c.height; y++) im.data.set(buf.subarray((c.height - 1 - y) * c.width * 4, (c.height - y) * c.width * 4), y * c.width * 4); g.putImageData(im, 0, 0); b.group.removeFromParent(); used.push(b); return c.toDataURL();
   };
-  const icons = BOTTLE_DESIGNS.slice(0, count).map((d) => shoot(new Bottle(d))), neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); return [icons, neutral];
+  const icons = BOTTLE_DESIGNS.slice(0, count).map((d) => shoot(new Bottle(d))), neutral = shoot(new Bottle({ shape: 'neutralizer', color: '#f2efe9' })); rt.dispose(); for (const b of used) b.dispose(); return [icons, neutral];
 }
 
 start().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = `The shop could not open: ${e instanceof Error ? e.message : e}. This game needs WebGL 2; try reloading or using a current browser.`; });

@@ -83,3 +83,5 @@ dialog label { display: flex; align-items: center; gap: .6em; min-height: 44px; 
   #neutralizer { position: static; align-self: flex-end; min-height: 48px; } #notice { top: calc(max(var(--pad), env(safe-area-inset-top)) + 56px); width: max-content; max-width: 88%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; } }
+/* Short and narrow: the way back to the front sits above the shelf switcher, clear of the potion strip. */
+@media (max-height: 480px) and (max-width: 960px) { #left { flex-direction: column-reverse; align-items: flex-start; } }

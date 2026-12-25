@@ -64,7 +64,7 @@ export class Animator {
       by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
       by['upperArm' + S].girth = 1 + .55 * m + .60 * f - .12 * Math.min(1, rub); by['forearm' + S].girth = 1 + .40 * m + .35 * f - .12 * Math.min(1, rub); by['thigh' + S].girth = 1 + .32 * m + .42 * f; by['shin' + S].girth = 1 + .30 * m + .26 * f; by['clavicle' + S].girth = 1 + .20 * m;
     }
-    by.hips.girth = 1 + .10 * m + .62 * f; by.spine.girth = 1 + .05 * m + .86 * f; by.waist.girth = 1 + .06 * m + .96 * f; by.chest.girth = 1 + .20 * m + .72 * f; by.upperChest.girth = 1 + .24 * m + .40 * f; by.neck.girth = 1 + .22 * m + .12 * f; by.head.grow = shape.head;
+    by.hips.girth = 1 + .10 * m + .56 * f; by.spine.girth = 1 + .05 * m + .82 * f; by.waist.girth = 1 + .06 * m + .98 * f; by.chest.girth = 1 + .16 * m + .46 * f; by.upperChest.girth = 1 + .20 * m + .30 * f; by.neck.girth = 1 + .22 * m + .12 * f; by.head.grow = shape.head;
     const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; this.tessa.setCat(shape.cat > .01);
 
     this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
