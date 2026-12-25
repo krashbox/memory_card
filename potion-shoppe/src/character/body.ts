@@ -78,13 +78,14 @@ export const BODY_LIB = `
     if (w <= 0.) return;
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
     if (aBody.x > 1.5) {      // hair lies over the ball
-      vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.045 + .05 * clamp(r, 0., 1.)); if (p.y < ${(1.40).toFixed(2)}) { p = mix(p, middle + d / max(r, 1e-4) * far * size, w); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
+      vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.016 + (.012 + .035 * clamp(r, 0., 1.)) / size.x), low = w * smoothstep(1.47, 1.35, p.y); if (low > 0.) { p = mix(p, middle + d / max(r, 1e-4) * far * size, low); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
     }
     // Her middle takes the largest share of the ball, so the belly swells out between the crop top and the shorts.
     // Her height becomes the angle up or down the ball, so she is spread evenly over it and closed underneath.
     float dy = p.y - 1.075, up = min(dy / .290, 1.1), dn = min(-dy / .300, 1.), el = dy > 0. ? 1.36 * pow(up, 1.6) + .30 * (up / .145) * exp(1. - up / .145) : -1.5707 * dn - .30 * (1. - dn) * (dn / .25) * exp(1. - dn / .25), fall = aBody.y > 1.33 && aBody.y < 1.66 ? max(0., .949 - restY) : 0.; if (fall > 0.) el = max(el, -.86); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
     // A skirt does not close underneath: it drops from where the ball starts to turn under.
-    vec3 on = middle + d * size * (1. + .07 * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
+    float lie = aBody.y > 1.165 && aBody.y < 1.18 ? mix(.25, 1., smoothstep(.995, .93, restY)) : aBody.y > 1.20 && aBody.y < 1.22 ? mix(1., .40, smoothstep(1.22, 1.30, restY)) + .50 * smoothstep(1.31, 1.345, restY) : 1.;      // waistband and straps press in close
+    vec3 on = middle + d * size * (1. + .07 * lie * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
     p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 

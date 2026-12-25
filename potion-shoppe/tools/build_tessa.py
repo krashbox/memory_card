@@ -302,7 +302,7 @@ neck_f = lambda v, w: v[:, 1] - 1.366
 
 # The middle of her body stretches over a whole ball, so it needs far more points than its size suggests.
 def middle(m):
-    for lo, hi in ((.93, 1.19), (.955, 1.165)): m = refine(m, (m.v[:, 1] > lo) & (m.v[:, 1] < hi) & (np.abs(m.v[:, 0]) < .20)).normals()
+    for lo, hi in ((.93, 1.30), (.955, 1.165)): m = refine(m, (m.v[:, 1] > lo) & (m.v[:, 1] < hi) & (np.abs(m.v[:, 0]) < .20)).normals()
     return m
 out['skin_torso'] = (part(lambda v, w: np.minimum(np.minimum(-wr(v, w), -leg(v, w)), -neck_f(v, w))), 'skin'); out['skin_torso'] = (middle(out['skin_torso'][0]), 'skin')
 out['skin_legs'] = (part(leg), 'skin')
