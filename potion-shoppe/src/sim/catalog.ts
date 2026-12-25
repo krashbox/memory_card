@@ -1,101 +1,171 @@
 /**
  * All 50 potions, keyed by permanent ID. This is data only: the simulation interprets `effect`.
- * `effect: null` marks a potion that is designed but not built; those are never offered to the player.
  */
-export type Channel = 'scale' | 'hands' | 'feet' | 'legs' | 'hair' | 'buoyancy' | 'glow' | 'cat';
+/** Multiplicative channels rest at 1, additive ones at 0. */
+export const MULTIPLIED = ['scale', 'hands', 'feet', 'legs', 'arms', 'head', 'hair', 'armL', 'armR', 'legL', 'legR', 'tempo', 'room'] as const;
+export const ADDED = ['buoyancy', 'glow', 'cat', 'muscle', 'inflate', 'rubber', 'spring', 'stone', 'gel', 'crystal', 'flat', 'fade', 'wings', 'gravity', 'double'] as const;
+export type Multiplied = typeof MULTIPLIED[number]; export type Added = typeof ADDED[number]; export type Channel = Multiplied | Added;
+/** Channels that describe her proportions, which Restoring Balance evens out. */
+export const PROPORTIONS: Channel[] = ['hands', 'feet', 'legs', 'arms', 'head', 'armL', 'armR', 'legL', 'legR', 'muscle', 'inflate'];
+
 export type Timing =
   | { type: 'smooth'; seconds: number }
+  /** Starts gently and keeps speeding up until it is done. */
+  | { type: 'rush'; seconds: number }
   | { type: 'bursts'; count: number; burst: number; pause: [number, number] }
   | { type: 'continuous' };
 
+export type ModifierOp = 'balance' | 'invert' | 'echo' | 'wild' | 'double' | 'catalyze' | 'chain' | 'runaway' | 'remedy' | 'panacea';
 export type EffectSpec =
   /** Multiplies a channel. full > 1 uses 1 + dose*(full-1); full < 1 uses the reciprocal curve so it can never reach zero. */
-  | { kind: 'multiply'; channel: Channel; full: number; timing: Timing }
+  | { kind: 'multiply'; channel: Multiplied; full: number; timing: Timing }
   /** Adds dose*full to a channel. */
-  | { kind: 'add'; channel: Channel; full: number; timing: Timing }
-  /** Grows without stopping at dose*rate per second (log2 units), until the channel's limit. */
-  | { kind: 'grow'; channel: Channel; rate: number }
+  | { kind: 'add'; channel: Added; full: number; timing: Timing }
+  /** Grows (or shrinks, with a negative rate) without stopping, in log2 units per second, until the channel's limit. */
+  | { kind: 'grow'; channel: Multiplied; rate: number }
+  /** Swings between larger and smaller for as long as it lasts. */
+  | { kind: 'swing'; channel: Multiplied; full: number; period: number }
+  /** One limb, chosen by the effect's own seed. */
+  | { kind: 'limb'; full: number; timing: Timing }
+  /** Several regions at once, each with its own seeded amount. */
+  | { kind: 'jumble'; timing: Timing }
   | { kind: 'recolor'; timing: Timing }
-  | { kind: 'delayNext'; seconds: number };
+  | { kind: 'costume'; outfit: 'gothic' | 'summer'; timing: Timing }
+  | { kind: 'delayNext'; seconds: number }
+  /** Acts on other potions instead of on Tessa. */
+  | { kind: 'modifier'; op: ModifierOp };
 
 export interface Potion {
   id: string; name: string; category: 'size' | 'parts' | 'body' | 'form' | 'look' | 'magic' | 'modifier' | 'remedy';
-  summary: string; effect: EffectSpec | null;
-  taste?: string; duration?: string; recommended?: string; notes?: string;
+  summary: string; effect: EffectSpec;
+  taste: string; duration: string; recommended: string; notes: string;
 }
 
 const smooth = (seconds: number): Timing => ({ type: 'smooth', seconds });
-const later = (id: string, name: string, category: Potion['category'], summary: string): Potion => ({ id, name, category, summary, effect: null });
+const rush = (seconds: number): Timing => ({ type: 'rush', seconds });
+const UNTIL = 'Until reversed.';
 
 export const CATALOG: Potion[] = [
   { id: '01', name: 'Giant’s Draught', category: 'size', summary: 'Doubles overall size at a full bottle.', effect: { kind: 'multiply', channel: 'scale', full: 2, timing: smooth(3.6) },
-    taste: 'Fresh basil and something loamy.', duration: 'Until reversed.', recommended: 'A sip, somewhere with a high ceiling.', notes: 'My stockings kept up, my boots kept up. The ceiling is the one I’m worried about.' },
+    taste: 'Fresh basil and something loamy.', duration: 'Until reversed.', recommended: 'A sip, somewhere with a high ceiling.', notes: 'The cape goes first, then the boots, then my composure. Take the cape off beforehand.' },
   { id: '02', name: 'Pixie’s Tonic', category: 'size', summary: 'Halves overall size at a full bottle. Exactly undoes an equal dose of Giant’s Draught.', effect: { kind: 'multiply', channel: 'scale', full: .5, timing: smooth(3.2) },
     taste: 'Sugared violets, then pepper.', duration: 'Until reversed.', recommended: 'A mouthful. Move the cat bowl first.', notes: 'The room gets louder as I get smaller. I should measure that.' },
-  later('03', 'Titan’s Blood', 'size', 'Rapid tenfold growth.'),
-  later('04', 'Dewdrop', 'size', 'Shrink to one tenth.'),
-  later('05', 'Everrise', 'size', 'Continuous growth.'),
-  later('06', 'Diminishing Returns', 'size', 'Continuous shrinking.'),
+  { id: '03', name: 'Titan’s Blood', category: 'size', summary: 'Tenfold growth, very fast, all in one go.', effect: { kind: 'multiply', channel: 'scale', full: 10, timing: rush(3.2) },
+    taste: 'Iron and thunder.', duration: UNTIL, recommended: 'A drop. Outdoors. Far outdoors.', notes: 'Fifty-three feet. I could read the weathervane on the church in the next valley.' },
+  { id: '04', name: 'Dewdrop', category: 'size', summary: 'Shrinks her to a tenth of her size at a full bottle.', effect: { kind: 'multiply', channel: 'scale', full: .1, timing: smooth(3.4) },
+    taste: 'Rain off a leaf.', duration: UNTIL, recommended: 'A drop. Close the windows first.', notes: 'Six and a half inches. The floorboards have valleys. I have named two.' },
+  { id: '05', name: 'Everrise', category: 'size', summary: 'Slow growth that never stops on its own.', effect: { kind: 'grow', channel: 'scale', rate: .062 },
+    taste: 'Yeast.', duration: 'Keeps going. Stronger doses grow faster.', recommended: 'None. If you must, a drop, with the Neutralizer in your other hand.', notes: 'You don’t notice it. Then you notice the ceiling.' },
+  { id: '06', name: 'Diminishing Returns', category: 'size', summary: 'Slow shrinking that never stops on its own.', effect: { kind: 'grow', channel: 'scale', rate: -.062 },
+    taste: 'Soup, but less each spoonful.', duration: 'Keeps going. Stronger doses shrink faster.', recommended: 'A drop, and set a timer.', notes: 'I kept thinking the shop had been tidied. It was only further away.' },
   { id: '07', name: 'Growth Spurt', category: 'size', summary: 'Growth in irregular bursts, with pauses that are never the same length.', effect: { kind: 'multiply', channel: 'scale', full: 2.2, timing: { type: 'bursts', count: 5, burst: .55, pause: [.7, 2.6] } },
     taste: 'Fizzy. Aggressively fizzy.', duration: 'Until reversed. The bursts end after about ten seconds.', recommended: 'A sip. Wait for all five.', notes: 'Every time I think it’s finished, it isn’t. Count to five before sitting down.' },
-  later('08', 'Pendulum', 'size', 'Alternate growth and shrinking.'),
+  { id: '08', name: 'Pendulum', category: 'size', summary: 'Grows, then shrinks, then grows again, like a clock.', effect: { kind: 'swing', channel: 'scale', full: 1.9, period: 9 },
+    taste: 'Salt, sweet, salt, sweet.', duration: 'Swings until reversed.', recommended: 'A sip, sitting down.', notes: 'Do not try to pour tea. I have now tried to pour tea.' },
   { id: '09', name: 'Helping Hands', category: 'parts', summary: 'Enlarges both hands. Everything else stays put.', effect: { kind: 'multiply', channel: 'hands', full: 2.5, timing: smooth(3) },
     taste: 'Warm bread crust.', duration: 'Until reversed.', recommended: 'A sip, for opening jars.', notes: 'Superb grip. Terrible for buttons. I have to turn sideways to reach the shelf.' },
   { id: '10', name: 'Bigfoot', category: 'parts', summary: 'Enlarges both feet.', effect: { kind: 'multiply', channel: 'feet', full: 2.4, timing: smooth(3) },
     taste: 'Moss and cold river water.', duration: 'Until reversed.', recommended: 'A sip. Clear the floor.', notes: 'Remarkably stable. I could not be knocked over if I tried, and I did try.' },
   { id: '11', name: 'High Strider', category: 'parts', summary: 'Lengthens the legs, raising standing height.', effect: { kind: 'multiply', channel: 'legs', full: 1.7, timing: smooth(3.4) },
     taste: 'Celery. Just celery.', duration: 'Until reversed.', recommended: 'A sip, instead of the step-stool.', notes: 'The top shelf is suddenly easy. The bottom shelf is suddenly a project.' },
-  later('12', 'Long Reach', 'parts', 'Lengthen arms.'),
-  later('13', 'Bright Mind', 'parts', 'Enlarge head.'),
-  later('14', 'Heavy Lifter', 'parts', 'Increase muscularity.'),
-  later('15', 'Lopsided Luck', 'parts', 'Enlarge one random limb.'),
-  later('16', 'Disproportia', 'parts', 'Change multiple regions independently.'),
-  later('17', 'Rubber Root', 'body', 'Make limbs elastic.'),
-  later('18', 'Restoring Balance', 'remedy', 'Normalize proportions while preserving standing height.'),
-  later('19', 'Balloon Bloom', 'body', 'Round whole-body inflation.'),
+  { id: '12', name: 'Long Reach', category: 'parts', summary: 'Lengthens both arms.', effect: { kind: 'multiply', channel: 'arms', full: 1.9, timing: smooth(3) },
+    taste: 'Liquorice laces.', duration: UNTIL, recommended: 'A sip, for the cobwebs.', notes: 'I dusted the beam without a stool and scratched my own ankle standing up.' },
+  { id: '13', name: 'Bright Mind', category: 'parts', summary: 'Enlarges the head.', effect: { kind: 'multiply', channel: 'head', full: 1.8, timing: smooth(3) },
+    taste: 'Walnuts.', duration: UNTIL, recommended: 'A drop. Loosen your hat.', notes: 'I do not feel cleverer. I feel top-heavy, and slightly smug about it.' },
+  { id: '14', name: 'Heavy Lifter', category: 'parts', summary: 'Builds muscle from head to heel.', effect: { kind: 'add', channel: 'muscle', full: 1, timing: smooth(3.4) },
+    taste: 'Beef broth, raw egg.', duration: UNTIL, recommended: 'A sip, on delivery days.', notes: 'Lifted the counter to find a quill. Did not need to lift the counter.' },
+  { id: '15', name: 'Lopsided Luck', category: 'parts', summary: 'Enlarges one limb. There is no telling which.', effect: { kind: 'limb', full: 1.9, timing: smooth(2.8) },
+    taste: 'Half of it tastes of lemon.', duration: UNTIL, recommended: 'A sip. Stand near a wall.', notes: 'Left, right, up, down. I flip a coin now and the coin is always wrong.' },
+  { id: '16', name: 'Disproportia', category: 'parts', summary: 'Changes several parts at once, each by a different amount.', effect: { kind: 'jumble', timing: smooth(4) },
+    taste: 'Everything in the pantry.', duration: UNTIL, recommended: 'A drop, with a mirror and a sense of humor.', notes: 'I looked like a portrait painted by a committee.' },
+  { id: '17', name: 'Rubber Root', category: 'body', summary: 'Makes the arms and legs stretch and spring.', effect: { kind: 'add', channel: 'rubber', full: 1, timing: smooth(2.4) },
+    taste: 'Chewing gum.', duration: UNTIL, recommended: 'A sip. Hold the banister.', notes: 'I waved at the postman and the wave went on for some time.' },
+  { id: '18', name: 'Restoring Balance', category: 'remedy', summary: 'Evens out her proportions but keeps the height she had.', effect: { kind: 'modifier', op: 'balance' },
+    taste: 'Plain porridge.', duration: 'At once, and it stays.', recommended: 'A full bottle. Smaller doses only do part of the job.', notes: 'It does not make me smaller. It makes me make sense.' },
+  { id: '19', name: 'Balloon Bloom', category: 'body', summary: 'Rounds her out all over, like a balloon.', effect: { kind: 'add', channel: 'inflate', full: 1, timing: smooth(4) },
+    taste: 'Sherbet.', duration: UNTIL, recommended: 'A sip. Unbuckle first.', notes: 'I bounced off the door frame. It was, briefly, quite fun.' },
   { id: '20', name: 'Featherweight', category: 'body', summary: 'Increases buoyancy. At a full bottle, the floor becomes optional.', effect: { kind: 'add', channel: 'buoyancy', full: 1, timing: smooth(4) },
     taste: 'Almost nothing. Cold air.', duration: 'Until reversed.', recommended: 'A mouthful, near something to hold.', notes: 'Not flying. Bobbing. There is a difference, and it is dignity.' },
-  later('21', 'Leadbelly', 'body', 'Increase weight without changing appearance.'),
-  later('22', 'Stoneheart', 'form', 'Gradually turn to marble.'),
-  later('23', 'Liquid Luck', 'form', 'Gelatinous translucent form.'),
-  later('24', 'Glass Slipper', 'form', 'Living crystal.'),
-  later('25', 'Paper Thin', 'form', 'Flatten into a paper-like form.'),
-  later('26', 'Springwater', 'form', 'Whole-body rubber elasticity.'),
+  { id: '21', name: 'Leadbelly', category: 'body', summary: 'Makes her far heavier without looking any different.', effect: { kind: 'add', channel: 'buoyancy', full: -1.2, timing: smooth(3) },
+    taste: 'Wet clay.', duration: UNTIL, recommended: 'A mouthful, to undo a Featherweight.', notes: 'The scales went round twice and gave up. I look exactly the same, for the record.' },
+  { id: '22', name: 'Stoneheart', category: 'form', summary: 'Turns her slowly to marble from the feet up.', effect: { kind: 'add', channel: 'stone', full: 1, timing: { type: 'smooth', seconds: 9 } },
+    taste: 'Chalk.', duration: UNTIL, recommended: 'A drop. It climbs higher with every dose.', notes: 'I can still talk. I checked by complaining the entire time.' },
+  { id: '23', name: 'Liquid Luck', category: 'form', summary: 'A wobbling, see-through, jelly-like body.', effect: { kind: 'add', channel: 'gel', full: 1, timing: smooth(3) },
+    taste: 'Lime jelly.', duration: UNTIL, recommended: 'A sip. Stay off the rug.', notes: 'I jiggled when the clock struck. All twelve times.' },
+  { id: '24', name: 'Glass Slipper', category: 'form', summary: 'A living body of cut crystal.', effect: { kind: 'add', channel: 'crystal', full: 1, timing: smooth(3.4) },
+    taste: 'Ice, with an edge.', duration: UNTIL, recommended: 'A sip, in good light.', notes: 'Rainbows on every wall. Did not dare sneeze.' },
+  { id: '25', name: 'Paper Thin', category: 'form', summary: 'Flattens her until she is as thin as paper.', effect: { kind: 'add', channel: 'flat', full: 1, timing: smooth(2.4) },
+    taste: 'Envelope glue.', duration: UNTIL, recommended: 'A sip. Shut the door against drafts.', notes: 'From the front, nothing is wrong. Walk around me and there is no me.' },
+  { id: '26', name: 'Springwater', category: 'form', summary: 'Makes her whole body bounce like rubber.', effect: { kind: 'add', channel: 'spring', full: 1, timing: smooth(1.8) },
+    taste: 'Pond water and mint.', duration: UNTIL, recommended: 'A sip. Clear the shelves.', notes: 'Boing is not a scientific term. I have written it down eleven times.' },
   { id: '27', name: 'Rapunzel’s Regret', category: 'look', summary: 'Hair grows continuously until it reaches the floor or is neutralized.', effect: { kind: 'grow', channel: 'hair', rate: .085 },
     taste: 'Chamomile with a hint of shampoo.', duration: 'Keeps going. Stronger doses grow faster.', recommended: 'A drop, before a trim.', notes: 'I used to beg for hair like this. I would like to apologise to my past self.' },
   { id: '28', name: 'Chromatic Cordial', category: 'look', summary: 'Changes hair and eye color at random.', effect: { kind: 'recolor', timing: smooth(1.8) },
     taste: 'Different every sip.', duration: 'Until reversed or redrunk.', recommended: 'Any. The dose only changes how vivid it is.', notes: 'No two results alike so far. I am keeping a swatch card.' },
   { id: '29', name: 'Moonlight', category: 'look', summary: 'A silvery glow from head to toe.', effect: { kind: 'add', channel: 'glow', full: 1, timing: smooth(2.6) },
     taste: 'Cold milk and mint.', duration: 'Until reversed.', recommended: 'A sip, for reading in bed.', notes: 'Cheaper than candles. Harder to blow out.' },
-  later('30', 'Vanishing Violet', 'look', 'Gradual invisibility.'),
-  later('31', 'Midnight Makeover', 'look', 'Gothic outfit.'),
-  later('32', 'Summer Solstice', 'look', 'Casual summer outfit.'),
+  { id: '30', name: 'Vanishing Violet', category: 'look', summary: 'Fades her gradually out of sight, clothes and all.', effect: { kind: 'add', channel: 'fade', full: 1, timing: smooth(5) },
+    taste: 'Nearly nothing, then nothing.', duration: UNTIL, recommended: 'A mouthful. Say something so people know.', notes: 'I waved at the mirror and the mirror was very quiet about it.' },
+  { id: '31', name: 'Midnight Makeover', category: 'look', summary: 'Changes her outfit to black velvet and crimson.', effect: { kind: 'costume', outfit: 'gothic', timing: smooth(1.6) },
+    taste: 'Black cherry and candle smoke.', duration: UNTIL, recommended: 'Any. Fabric has no middle ground.', notes: 'It suits me. I am not going to discuss how much it suits me.' },
+  { id: '32', name: 'Summer Solstice', category: 'look', summary: 'Changes her outfit for a hot day.', effect: { kind: 'costume', outfit: 'summer', timing: smooth(1.6) },
+    taste: 'Peaches.', duration: UNTIL, recommended: 'Any. Check the weather.', notes: 'Short sleeves! In front of a customer! There was no customer, but in principle.' },
   { id: '33', name: 'Familiar Spirit', category: 'magic', summary: 'Cat ears, a tail, and a few feline habits.', effect: { kind: 'add', channel: 'cat', full: 1, timing: smooth(1.6) },
     taste: 'Cream. A little tuna.', duration: 'Until reversed.', recommended: 'A sip. Keep away from string.', notes: 'The tail has opinions. The ears heard me say that.' },
-  later('34', 'Fairy Dust', 'magic', 'Functional fairy wings.'),
-  later('35', 'Double Trouble', 'magic', 'Independently reacting duplicate.'),
-  later('36', 'Gravity’s End', 'magic', 'Reverse gravity for Tessa.'),
-  later('37', 'Time Thief', 'magic', 'Accelerate her movements.'),
-  later('38', 'Molasses', 'magic', 'Slow her movements.'),
-  later('39', 'Housewarming', 'magic', 'Shrink the room around her.'),
-  later('40', 'Room to Spare', 'magic', 'Expand the room around her.'),
-  later('41', 'Looking Glass', 'modifier', 'Invert active transformations using defined inverse rules.'),
-  later('42', 'Echo Essence', 'modifier', 'Repeat the previous eligible potion three times.'),
-  later('43', 'Wild Magic', 'modifier', 'One random eligible effect.'),
-  later('44', 'Double Dose', 'modifier', 'Double the next potion’s strength.'),
-  later('45', 'Catalyst', 'modifier', 'Intensify existing effects.'),
+  { id: '34', name: 'Fairy Dust', category: 'magic', summary: 'Grows working fairy wings.', effect: { kind: 'add', channel: 'wings', full: 1, timing: smooth(2.4) },
+    taste: 'Icing sugar.', duration: UNTIL, recommended: 'A sip. Look up before you do.', notes: 'They work. I do not entirely, but they do.' },
+  { id: '35', name: 'Double Trouble', category: 'magic', summary: 'Makes a second Tessa with opinions of her own.', effect: { kind: 'add', channel: 'double', full: 1, timing: smooth(1.4) },
+    taste: 'The same thing twice.', duration: UNTIL, recommended: 'Any. One is plenty.', notes: 'She says she is the original. I let her have it. It seemed important to her.' },
+  { id: '36', name: 'Gravity’s End', category: 'magic', summary: 'Turns gravity upside down, but only for her.', effect: { kind: 'add', channel: 'gravity', full: 1, timing: smooth(2.6) },
+    taste: 'Upside-down cake.', duration: UNTIL, recommended: 'A mouthful, under a clean ceiling.', notes: 'The ceiling needs sweeping. I know this because I was standing on it.' },
+  { id: '37', name: 'Time Thief', category: 'magic', summary: 'Speeds up everything she does.', effect: { kind: 'multiply', channel: 'tempo', full: 3, timing: smooth(1.6) },
+    taste: 'Six coffees.', duration: UNTIL, recommended: 'A drop, before stocktaking.', notes: 'Finished the week’s dusting. Then did it again. Then looked at the clock: one minute.' },
+  { id: '38', name: 'Molasses', category: 'magic', summary: 'Slows down everything she does.', effect: { kind: 'multiply', channel: 'tempo', full: .3, timing: smooth(2.4) },
+    taste: 'Treacle.', duration: UNTIL, recommended: 'A sip, when the day is too short.', notes: 'A moth overtook me. We both knew it.' },
+  { id: '39', name: 'Housewarming', category: 'magic', summary: 'Shrinks the shop around her. Tessa stays the same size.', effect: { kind: 'multiply', channel: 'room', full: .5, timing: smooth(4) },
+    taste: 'Dust and floor polish.', duration: UNTIL, recommended: 'A drop. Stand in the middle.', notes: 'I thought I was growing. I measured myself against a ruler I had brought from upstairs. Clever me.' },
+  { id: '40', name: 'Room to Spare', category: 'magic', summary: 'Makes the shop bigger around her. Tessa stays the same size.', effect: { kind: 'multiply', channel: 'room', full: 2, timing: smooth(4) },
+    taste: 'Fresh plaster.', duration: UNTIL, recommended: 'A sip, when the walls close in.', notes: 'So much shelf space. So very far to walk to it.' },
+  { id: '41', name: 'Looking Glass', category: 'modifier', summary: 'Turns active effects into their opposites: big becomes small, light becomes heavy.', effect: { kind: 'modifier', op: 'invert' },
+    taste: 'Mint first, then the smell of mint.', duration: 'At once. The reversed effects last until cured.', recommended: 'A full bottle, when something has gone too far one way.', notes: 'Twice as tall became half as tall. Same dress. Different shelf.' },
+  { id: '42', name: 'Echo Essence', category: 'modifier', summary: 'Repeats the last potion three more times.', effect: { kind: 'modifier', op: 'echo' },
+    taste: 'Whatever you had before. Again. Again. Again.', duration: 'Three repeats over about six seconds.', recommended: 'Only after something small.', notes: 'Never after Titan’s Blood. Never after Titan’s Blood. Never after Titan’s Blood.' },
+  { id: '43', name: 'Wild Magic', category: 'modifier', summary: 'Becomes one other potion, chosen at random.', effect: { kind: 'modifier', op: 'wild' },
+    taste: 'It has not decided.', duration: 'Depends what it turns into.', recommended: 'None I can defend.', notes: 'Six bottles, six different results. I am calling that a pattern.' },
+  { id: '44', name: 'Double Dose', category: 'modifier', summary: 'Doubles the strength of the next potion.', effect: { kind: 'modifier', op: 'double' },
+    taste: 'Very strong tea.', duration: 'Used up by the next potion.', recommended: 'A sip, and then something gentle.', notes: 'It does nothing at all, right up until it does everything.' },
+  { id: '45', name: 'Catalyst', category: 'modifier', summary: 'Makes every effect already at work half again as strong.', effect: { kind: 'modifier', op: 'catalyze' },
+    taste: 'Hot pepper.', duration: 'At once, and it stays.', recommended: 'A drop.', notes: 'Whatever you are, you are more of it.' },
   { id: '46', name: 'Slow Burn', category: 'modifier', summary: 'Delays the next potion: fifteen seconds for a full bottle, less for smaller doses.', effect: { kind: 'delayNext', seconds: 15 },
     taste: 'Ginger that arrives late.', duration: 'Used up by the next potion.', recommended: 'A full bottle, so there is time to sit down.', notes: 'I wrote “no effect” in pen. Never again in pen.' },
-  later('47', 'Chain Reaction', 'modifier', 'Trigger three eligible potions in succession.'),
-  later('48', 'Runaway Reaction', 'modifier', 'Continuously intensify an active transformation.'),
-  later('49', 'Selective Remedy', 'remedy', 'Remove the latest active effect.'),
-  later('50', 'Panacea', 'remedy', 'Restore Tessa completely, including outfit.'),
+  { id: '47', name: 'Chain Reaction', category: 'modifier', summary: 'Sets off three random potions, one after another.', effect: { kind: 'modifier', op: 'chain' },
+    taste: 'Popping candy.', duration: 'About eight seconds, plus consequences.', recommended: 'A drop. Clear your afternoon.', notes: 'One, two, three. I had time to say “oh” between each.' },
+  { id: '48', name: 'Runaway Reaction', category: 'modifier', summary: 'Makes the latest effect grow stronger and stronger by itself.', effect: { kind: 'modifier', op: 'runaway' },
+    taste: 'It gets hotter as you swallow.', duration: 'Until it reaches a limit or is cured.', recommended: 'None. Truly none.', notes: 'It found the one thing that was wrong with me and got enthusiastic.' },
+  { id: '49', name: 'Selective Remedy', category: 'remedy', summary: 'Removes only the most recent effect.', effect: { kind: 'modifier', op: 'remedy' },
+    taste: 'Lemon and hot water.', duration: 'At once.', recommended: 'A sip will do.', notes: 'Kept the glow, lost the feet. Very civilized.' },
+  { id: '50', name: 'Panacea', category: 'remedy', summary: 'Cures everything and mends every stitch she is wearing.', effect: { kind: 'modifier', op: 'panacea' },
+    taste: 'Clean linen.', duration: 'At once.', recommended: 'A full bottle, on a bad day.', notes: 'Good as new, including the left boot. I had said goodbye to that boot.' },
 ];
 
 export const byId: Record<string, Potion> = Object.fromEntries(CATALOG.map((p) => [p.id, p]));
 
-/** The twelve bottles on the shelves at the start. Configurable; every ID here must have an effect. */
+/** The twelve bottles on the shelves at the start, then what each milestone unlocks. Configurable. */
 export const OPENING_ROSTER = ['01', '02', '07', '09', '10', '11', '20', '27', '28', '29', '33', '46'];
+export const WAVES: { at: number; potions: string[] }[] = [
+  { at: 10, potions: ['03', '04', '12', '13', '14', '19', '21', '22', '25', '30', '37', '38', '49'] },
+  { at: 20, potions: ['05', '06', '08', '15', '16', '17', '18', '23', '24', '26', '31', '32', '34', '44', '45'] },
+  { at: 35, potions: ['35', '36', '39', '40', '41', '42', '43', '47', '48', '50'] },
+];
+/** Two potions that do something extra together. Found by causing them, then kept in the journal. */
+export const COMBOS = [
+  { id: 'growth', parts: ['01', '48'], name: 'Unstoppable Growth', summary: 'Runaway Reaction takes hold of Giant’s Draught twice as fiercely.', notes: 'It is only unstoppable if you drop the Neutralizer. I dropped the Neutralizer.' },
+  { id: 'balloon', parts: ['19', '20'], name: 'Human Hot-Air Balloon', summary: 'Round and weightless together lifts her far higher than either alone.', notes: 'I tied myself to the counter with ribbon. The ribbon had other ideas.' },
+  { id: 'fairy', parts: ['02', '34'], name: 'True Fairy', summary: 'Small enough for her wings, she glows and flies properly.', notes: 'I have never been so dignified at ten inches.' },
+  { id: 'outgrown', parts: ['03', '39'], name: 'Outgrown Shoppe', summary: 'Growing giant inside a shrinking shop takes the whole roof off at once.', notes: 'I wore the shop for a moment. Like a hat.' },
+  { id: 'bomb', parts: ['46', '47'], name: 'Ticking Time Bomb', summary: 'A delayed Chain Reaction arrives faster and at double strength.', notes: 'Fifteen seconds is long enough to regret something thoroughly.' },
+] as const;
+export type ComboId = typeof COMBOS[number]['id'];
 
 export interface Dose { id: string; label: string; amount: number }
 export const DOSES: Dose[] = [
@@ -103,5 +173,7 @@ export const DOSES: Dose[] = [
   { id: 'sip', label: 'A sip', amount: .25 },
   { id: 'mouthful', label: 'A mouthful', amount: .50 },
   { id: 'full', label: 'Full bottle', amount: 1 },
-  // Concentrated (2.00) unlocks at 35 discoveries.
+  { id: 'concentrated', label: 'Concentrated', amount: 2 },
 ];
+/** Concentrated doses open with the last shelf. */
+export const CONCENTRATED_AT = 35;

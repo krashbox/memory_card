@@ -1,4 +1,5 @@
-import { byId, type Channel, type EffectSpec, type Timing } from './catalog';
+import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Multiplied, type Timing } from './catalog';
+import { GARMENTS, STRAIN, freshOutfit, strainOn, type GarmentId } from './garments';
 
 /**
  * The whole game state, advanced only by `advance(dt)`. No rendering, timers or Date.
@@ -8,27 +9,42 @@ import { byId, type Channel, type EffectSpec, type Timing } from './catalog';
  */
 export const BASE_HEIGHT = 1.6256;          // metres, 5 ft 4 in barefoot
 /** Share of standing height between hip joint and ankle, and below the ankle (measured on the rig). */
-export const LEG_SPAN = 0.759, ANKLE = 0.070;
+export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.216;
 export const FT = 0.3048;
 export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 13 * FT, peak: 20 * FT };
 
 /** Bounded behavior at extremes. A dose past a limit is still recorded and still counts; only the result saturates. */
 export const LIMITS: Record<Channel, [number, number]> = {
-  scale: [1 / 20, 12], hands: [.2, 6], feet: [.2, 6], legs: [.4, 4], hair: [1, 6], buoyancy: [0, 3], glow: [0, 1.5], cat: [0, 1],
+  scale: [1 / 20, 12], hands: [.2, 6], feet: [.2, 6], legs: [.4, 4], arms: [.4, 3.2], head: [.4, 3.2], hair: [1, 6],
+  armL: [.4, 3], armR: [.4, 3], legL: [.6, 2.6], legR: [.6, 2.6], tempo: [.2, 6], room: [.3, 4],
+  buoyancy: [-2, 3], glow: [0, 1.5], cat: [0, 1], muscle: [0, 1.5], inflate: [0, 1.4], rubber: [0, 1.5], spring: [0, 1.5],
+  stone: [0, 1], gel: [0, 1], crystal: [0, 1], flat: [0, 1], fade: [0, 1], wings: [0, 1], gravity: [0, 1], double: [0, 1],
 };
+/** Reaching the top of these is simply the full effect, not a limit worth announcing. */
+const QUIET: Channel[] = ['cat', 'wings', 'double', 'gravity', 'stone', 'gel', 'crystal', 'flat', 'fade'];
 
 export interface Shape extends Record<Channel, number> {
   hairColor: [number, number, number] | null;   // hue 0..1, saturation, lightness
   eyeColor: [number, number, number] | null;
   colorMix: number;
+  outfit: 'gothic' | 'summer' | null; outfitMix: number;
   capped: Channel[];
 }
 export interface ActiveEffect {
   uid: number; potion: string; dose: number; startedAt: number; seed: number; observed: boolean;
   /** Burst schedule, fixed when the effect begins. */
   bursts?: { at: number; share: number }[];
+  /** Seeded choices: which channels, and how much each changes at a full dose. */
+  picks?: { channel: Multiplied; full: number }[];
+  /** Strength, 1 when drunk. Modifiers move it; below zero the effect runs backwards. */
+  weight: { from: number; to: number; at: number; seconds: number };
+  runaway?: { at: number; rate: number };
+  /** The modifier that brought this effect about, if she never drank it herself. */
+  via?: string;
+  /** Leaves the list once its weight has faded out. */
+  ending?: boolean;
 }
-export interface PendingDose { uid: number; potion: string; dose: number; dueAt: number; swallowedAt: number; delaySource: boolean }
+export interface PendingDose { uid: number; potion: string; dose: number; dueAt: number; swallowedAt: number; delaySource: boolean; via?: string }
 export interface Drinking { potion: string; dose: number; startedAt: number }
 export type SimEvent =
   | { type: 'drinkStart'; potion: string; dose: number }
@@ -39,7 +55,12 @@ export type SimEvent =
   | { type: 'settled'; potion: string; dose: number; uid: number }
   | { type: 'capped'; channel: Channel }
   | { type: 'damage'; part: 'beam' | 'ceiling' | 'roof' }
-  | { type: 'neutralized'; hadEffects: boolean };
+  | { type: 'neutralized'; hadEffects: boolean }
+  /** A modifier had nothing to act on. */
+  | { type: 'noTarget'; potion: string; reason: string }
+  | { type: 'combo'; id: ComboId }
+  | { type: 'garment'; id: GarmentId; stage: 'split' | 'broken' }
+  | { type: 'cured' };
 
 /** Seconds from starting to drink until the bottle touches her lips and she swallows, and until she is free again. */
 export const SWALLOW_AT = 1.75, DRINK_LENGTH = 2.7;
@@ -52,9 +73,15 @@ export function rng(seed: number) {       // mulberry32
 export function doseMultiplier(full: number, dose: number): number {
   return full >= 1 ? 1 + dose * (full - 1) : 1 / (1 + dose * (1 / full - 1));
 }
+/** Potions that chance is allowed to pick: anything that changes Tessa directly. Modifiers are excluded, so random chains always end. */
+const ELIGIBLE = CATALOG.filter((p) => p.effect.kind !== 'modifier' && p.effect.kind !== 'delayNext').map((p) => p.id);
+const MAX_AUTO = 12;
 const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 function timingOf(e: EffectSpec): Timing { return 'timing' in e ? e.timing : { type: 'continuous' }; }
+/** Effects that have an opposite. */
+const reversible = (e: EffectSpec) => e.kind === 'multiply' || e.kind === 'grow' || e.kind === 'limb' || e.kind === 'jumble' || e.kind === 'recolor' || (e.kind === 'add' && e.channel === 'buoyancy');
+const shapesHer = (e: EffectSpec) => e.kind === 'limb' || e.kind === 'jumble' || ('channel' in e && PROPORTIONS.includes(e.channel));
 
 export class Simulation {
   time = 0;
@@ -62,6 +89,11 @@ export class Simulation {
   pending: PendingDose[] = [];
   /** Seconds of delay waiting to be applied to the next eligible potion. */
   armedDelay = 0;
+  /** Strength multiplier waiting for the next potion. */
+  armedBoost = 1;
+  garments = freshOutfit();
+  /** Combinations currently at work. */
+  readonly combos = new Set<ComboId>();
   drinking: Drinking | null = null;
   damage = { beam: false, ceiling: false, roof: false };
   /** Highest point her crown has reached through broken structure; drives how far debris is pushed. */
@@ -73,6 +105,9 @@ export class Simulation {
   private capped = new Set<Channel>();
   private settled = new Set<number>();
   private burstsDone = new Map<number, number>();
+  /** The last potion that Echo Essence could repeat. */
+  private last: { potion: string; dose: number } | null = null;
+  private notes: { at: number; event: SimEvent }[] = [];
 
   constructor(seed = 1) { this.random = rng(seed); }
 
@@ -80,7 +115,7 @@ export class Simulation {
   canDrink() { return !this.drinking; }
 
   drink(potion: string, dose: number): boolean {
-    if (this.drinking || !byId[potion]?.effect || !(dose > 0)) return false;
+    if (this.drinking || !byId[potion] || !(dose > 0)) return false;
     this.drinking = { potion, dose, startedAt: this.time }; this.swallowed = false;
     this.events.push({ type: 'drinkStart', potion, dose });
     return true;
@@ -88,15 +123,27 @@ export class Simulation {
 
   /** Potion 000. Immediate and idempotent: every record that could change Tessa is discarded. */
   neutralize() {
-    const hadEffects = this.effects.length > 0 || this.pending.length > 0 || this.armedDelay > 0 || !!this.drinking;
-    this.effects = []; this.pending = []; this.armedDelay = 0; this.drinking = null; this.swallowed = false;
-    this.capped.clear(); this.settled.clear(); this.burstsDone.clear();
+    const hadEffects = this.underInfluence() || !!this.drinking;
+    this.clear(); this.drinking = null; this.swallowed = false;
     this.events.push({ type: 'neutralized', hadEffects });
   }
+  private underInfluence() { return this.effects.length > 0 || this.pending.length > 0 || this.armedDelay > 0 || this.armedBoost > 1; }
+  private clear() {
+    this.effects = []; this.pending = []; this.notes = []; this.armedDelay = 0; this.armedBoost = 1; this.last = null;
+    this.capped.clear(); this.settled.clear(); this.burstsDone.clear(); this.combos.clear();
+  }
+
+  /** Repairs one garment, or explains why it cannot be repaired yet. */
+  mend(g: GarmentId): 'mended' | 'whole' | 'tooBig' {
+    const it = this.garments[g]; if (!it.tear && !it.broken) return 'whole';
+    if (strainOn(g, this.shape()) >= STRAIN[g].split) return 'tooBig';
+    this.garments[g] = { tear: 0, broken: false }; return 'mended';
+  }
+  damaged(): GarmentId[] { return GARMENTS.filter((g) => this.garments[g].broken || this.garments[g].tear > 0); }
 
   /** Rebuilds the room. Refused while Tessa would still intersect it. */
   restoreRoom(): boolean {
-    if (this.crownHeight() > LANDMARKS.beam) return false;
+    const s = this.shape(); if ((s.gravity > .4 ? this.height(s) : this.crownHeight(s)) > LANDMARKS.beam * s.room) return false;
     this.damage = { beam: false, ceiling: false, roof: false }; this.breachHeight = 0;
     return true;
   }
@@ -123,7 +170,9 @@ export class Simulation {
       }
     }
     const due = this.pending.filter((p) => p.dueAt <= this.time);
-    if (due.length) { this.pending = this.pending.filter((p) => p.dueAt > this.time); for (const p of due) this.begin(p.potion, p.dose); }
+    if (due.length) { this.pending = this.pending.filter((p) => p.dueAt > this.time); for (const p of due) this.begin(p.potion, p.dose, p.via); }
+    if (this.notes.length) { for (const n of this.notes) if (n.at <= this.time) this.events.push(n.event); this.notes = this.notes.filter((n) => n.at > this.time); }
+    this.effects = this.effects.filter((e) => !(e.ending && this.time >= e.weight.at + e.weight.seconds));
 
     for (const e of this.effects) {
       if (e.bursts) {
@@ -131,88 +180,179 @@ export class Simulation {
         if (n > was) { this.burstsDone.set(e.uid, n); this.events.push({ type: 'burst', potion: e.potion, index: n }); }
       }
       const p = this.progress(e);
-      if (!e.observed && p >= .22) { e.observed = true; this.events.push({ type: 'observed', potion: e.potion, dose: e.dose, uid: e.uid }); }
+      if (!e.observed && p >= .22) { e.observed = true; if (!e.via) this.events.push({ type: 'observed', potion: e.potion, dose: e.dose, uid: e.uid }); }
       if (!this.settled.has(e.uid) && this.isSettled(e)) { this.settled.add(e.uid); this.events.push({ type: 'settled', potion: e.potion, dose: e.dose, uid: e.uid }); }
     }
-    for (const c of this.shape().capped) if (!this.capped.has(c)) { this.capped.add(c); this.events.push({ type: 'capped', channel: c }); }
-    this.contact();
+    const s = this.shape();
+    for (const c of s.capped) if (!this.capped.has(c)) { this.capped.add(c); this.events.push({ type: 'capped', channel: c }); }
+    this.strain(s); this.contact(s); this.combine(s);
   }
 
   private swallow(potion: string, dose: number) {
-    const spec = byId[potion].effect!;
+    const spec = byId[potion].effect;
     if (spec.kind === 'delayNext') { this.armedDelay += spec.seconds * dose; this.events.push({ type: 'swallow', potion, dose, delayed: 0 }); return; }
+    if (this.armedBoost > 1 && !(spec.kind === 'modifier' && spec.op === 'double')) { dose *= this.armedBoost; this.armedBoost = 1; this.note(1.2, '44', dose); }
     const delay = this.armedDelay; this.armedDelay = 0;
+    if (delay > 0 && potion === '47') { this.meet('bomb'); }
     this.events.push({ type: 'swallow', potion, dose, delayed: delay });
     if (delay > 0) this.pending.push({ uid: this.uid++, potion, dose, swallowedAt: this.time, dueAt: this.time + delay, delaySource: true });
     else this.begin(potion, dose);
   }
 
-  private begin(potion: string, dose: number) {
-    const spec = byId[potion].effect!, seed = Math.floor(this.random() * 2 ** 31);
-    const e: ActiveEffect = { uid: this.uid++, potion, dose, startedAt: this.time, seed, observed: false };
+  private note(after: number, potion: string, dose: number) { this.notes.push({ at: this.time + after, event: { type: 'observed', potion, dose, uid: 0 } }); }
+  private queue(potion: string, dose: number, after: number, via: string) { this.pending.push({ uid: this.uid++, potion, dose, swallowedAt: this.time, dueAt: this.time + after, delaySource: false, via }); }
+  private weigh(e: ActiveEffect, to: number, seconds: number) { e.weight = { from: this.weightOf(e), to, at: this.time, seconds }; delete e.runaway; this.settled.delete(e.uid); }
+  private weightOf(e: ActiveEffect) { const w = e.weight, v = w.from + (w.to - w.from) * ease((this.time - w.at) / w.seconds); return e.runaway ? v * Math.pow(2, Math.min(6, e.runaway.rate * (this.time - e.runaway.at))) : v; }
+
+  /** Modifiers act on other potions. Returns why it could not, or null once it has. */
+  private modify(op: ModifierOp, potion: string, dose: number): string | null {
+    const live = this.effects.filter((e) => !e.ending), part = Math.min(1, dose), latest = live[live.length - 1];
+    switch (op) {
+      case 'double': this.armedBoost *= 1 + dose; return null;                  // identified by what it does to the next potion
+      case 'balance': {
+        const s = this.shape(), odd = live.filter((e) => shapesHer(byId[e.potion].effect)); if (!odd.length) return 'Her proportions are already her own, so there was nothing to even out.';
+        const before = this.height(s); for (const e of odd) { this.weigh(e, e.weight.to * (1 - part), 2.6); e.ending = part >= 1; }
+        // Whatever height the proportions were lending her becomes overall size instead.
+        const t = this.time; this.time += 2.6; const after = this.height(); this.time = t;
+        this.push({ potion, dose: 1, picks: [{ channel: 'scale', full: before / after }] }); break;
+      }
+      case 'invert': {
+        const odd = live.filter((e) => reversible(byId[e.potion].effect)); if (!odd.length) return 'There is no change at work that has an opposite.';
+        for (const e of odd) this.weigh(e, this.weightOf(e) * (1 - 2 * part), 3); break;
+      }
+      case 'catalyze': if (!live.length) return 'There is nothing at work for it to strengthen.'; for (const e of live) this.weigh(e, this.weightOf(e) * (1 + .5 * dose), 2.2); break;
+      case 'runaway': {
+        const e = [...live].reverse().find((x) => { const k = byId[x.potion].effect.kind; return k !== 'costume' && k !== 'recolor'; }); if (!e) return 'There is no active change for it to run away with.';
+        const giant = e.potion === '01'; this.weigh(e, this.weightOf(e), .01); e.runaway = { at: this.time, rate: (.05 + .11 * dose) * (giant ? 2 : 1) }; if (giant) this.meet('growth'); break;
+      }
+      case 'remedy': if (!latest) return 'There is no effect to remove.'; this.weigh(latest, 0, 1.4); latest.ending = true; break;
+      case 'echo': if (!this.last) return 'There is no earlier potion for it to repeat.'; for (let i = 0; i < 3; i++) this.queue(this.last.potion, this.last.dose * part, .9 + i * 2.1, potion); break;
+      case 'wild': this.queue(this.any(), dose, .3, potion); break;
+      case 'chain': { const bomb = this.combos.has('bomb'); for (let i = 0; i < 3; i++) this.queue(this.any(), dose * (bomb ? 1 : .5), .4 + i * (bomb ? 1.1 : 2.6), potion); break; }
+      case 'panacea': {
+        if (!this.underInfluence() && !this.damaged().length) return 'There was nothing left to cure or mend.';
+        this.clear(); this.garments = freshOutfit(); this.events.push({ type: 'cured' }); break;
+      }
+    }
+    this.note(op === 'echo' ? 2.4 : op === 'chain' ? 3.2 : .9, potion, dose); return null;
+  }
+  private any() { return ELIGIBLE[Math.floor(this.random() * ELIGIBLE.length)]; }
+  private push(e: Pick<ActiveEffect, 'potion' | 'dose'> & Partial<ActiveEffect>) { const x: ActiveEffect = { uid: this.uid++, startedAt: this.time, seed: 0, observed: false, weight: { from: 1, to: 1, at: this.time, seconds: 1 }, ...e }; this.effects.push(x); return x; }
+
+  private begin(potion: string, dose: number, via?: string) {
+    const spec = byId[potion].effect, seed = Math.floor(this.random() * 2 ** 31);
+    if (spec.kind === 'modifier') {
+      const why = this.modify(spec.op, potion, dose);
+      this.events.push(why ? { type: 'noTarget', potion, reason: why } : { type: 'onset', potion, dose, uid: 0 }); return;
+    }
+    // Automatic doses are bounded: past the limit the oldest automatic effect of the same potion absorbs the new one.
+    if (via) { const own = this.effects.filter((x) => x.via); const same = own.find((x) => x.potion === potion); if (own.length >= MAX_AUTO && same) { this.weigh(same, this.weightOf(same) + dose / same.dose, 2); return; } }
+    else this.last = { potion, dose };
+    const e = this.push({ potion, dose, seed, via });
+    if (spec.kind === 'limb') { const r = rng(seed); e.picks = [{ channel: (['armL', 'armR', 'legL', 'legR'] as const)[Math.floor(r() * 4)], full: spec.full }]; }
+    if (spec.kind === 'jumble') {
+      const r = rng(seed), all: Multiplied[] = ['hands', 'feet', 'legs', 'arms', 'head', 'armL', 'armR', 'legL', 'legR']; e.picks = [];
+      while (e.picks.length < 5) e.picks.push({ channel: all.splice(Math.floor(r() * all.length), 1)[0], full: r() < .7 ? 1.25 + r() * .75 : .55 + r() * .2 });
+    }
     const timing = timingOf(spec);
     if (timing.type === 'bursts') {
       const r = rng(seed); let at = .25; const raw: { at: number; share: number }[] = [];
       for (let i = 0; i < timing.count; i++) { raw.push({ at, share: .5 + r() }); at += timing.burst + timing.pause[0] + r() * (timing.pause[1] - timing.pause[0]); }
       const sum = raw.reduce((a, b) => a + b.share, 0); e.bursts = raw.map((b) => ({ at: b.at, share: b.share / sum }));
     }
-    this.effects.push(e);
     this.events.push({ type: 'onset', potion, dose, uid: e.uid });
   }
 
   /** 0..1 for finite effects. Continuous effects report how recognizable they are. */
   progress(e: ActiveEffect): number {
-    const spec = byId[e.potion].effect!, t = this.time - e.startedAt, timing = timingOf(spec);
+    const spec = byId[e.potion].effect, t = this.time - e.startedAt, timing = timingOf(spec);
+    if (spec.kind === 'modifier') return ease(t / 2.6);
     if (timing.type === 'smooth') return ease(t / timing.seconds);
+    if (timing.type === 'rush') return Math.pow(Math.min(1, t / timing.seconds), 2.4);
     if (timing.type === 'bursts') return e.bursts!.reduce((a, b) => a + b.share * ease((t - b.at) / timing.burst), 0);
     return Math.min(1, t / 8);
   }
   private isSettled(e: ActiveEffect) {
-    const spec = byId[e.potion].effect!;
+    const spec = byId[e.potion].effect;
     return spec.kind === 'grow' ? this.shape().capped.includes(spec.channel) : this.progress(e) >= 1 - 1e-6;
   }
-  isChanging() { return this.effects.some((e) => !this.settled.has(e.uid) && byId[e.potion].effect!.kind !== 'grow'); }
+  isChanging() { return this.pending.some((p) => p.via) || this.effects.some((e) => { const k = byId[e.potion].effect.kind; return (!this.settled.has(e.uid) && k !== 'grow' && k !== 'swing') || this.time < e.weight.at + e.weight.seconds && e.weight.from !== e.weight.to; }); }
 
   // ------------------------------------------------------------ derived state
   shape(): Shape {
-    const s: Shape = { scale: 1, hands: 1, feet: 1, legs: 1, hair: 1, buoyancy: 0, glow: 0, cat: 0, hairColor: null, eyeColor: null, colorMix: 0, capped: [] };
+    const s = { hairColor: null, eyeColor: null, colorMix: 0, outfit: null, outfitMix: 0, capped: [] } as unknown as Shape;
+    // Multiplied channels add up as logarithms, so opposite doses cancel exactly and nothing can overflow.
+    const log = {} as Record<Multiplied, number>; for (const c of MULTIPLIED) log[c] = 0; for (const c of ADDED) s[c] = 0;
+    const times = (c: Multiplied, amount: number) => { log[c] += Math.max(-60, Math.min(60, amount)); };
     for (const e of this.effects) {
-      const spec = byId[e.potion].effect!, p = this.progress(e);
+      const spec = byId[e.potion].effect, w = this.weightOf(e), p = this.progress(e) * w;
       switch (spec.kind) {
-        case 'multiply': s[spec.channel] *= Math.pow(doseMultiplier(spec.full, e.dose), p); break;
+        case 'multiply': times(spec.channel, Math.log2(doseMultiplier(spec.full, e.dose)) * p); break;
         case 'add': s[spec.channel] += spec.full * e.dose * p; break;
-        case 'grow': s[spec.channel] *= Math.pow(2, Math.min(spec.rate * (.35 + e.dose) * (this.time - e.startedAt), 40)); break;
+        case 'grow': times(spec.channel, spec.rate * (.35 + e.dose) * (this.time - e.startedAt) * w); break;
+        case 'swing': times(spec.channel, Math.log2(doseMultiplier(spec.full, e.dose)) * w * Math.sin((this.time - e.startedAt) / spec.period * Math.PI * 2)); break;
+        case 'limb': case 'jumble': for (const k of e.picks!) times(k.channel, Math.log2(doseMultiplier(k.full, e.dose)) * p); break;
+        case 'modifier': for (const k of e.picks ?? []) times(k.channel, Math.log2(k.full) * p); break;
+        case 'costume': s.outfit = spec.outfit; s.outfitMix = Math.min(1, Math.max(0, p)); break;
         case 'recolor': {
-          const r = rng(e.seed), hue = (r() * .84 + .74) % 1;     // never lands on her natural blue
+          const r = rng(e.seed), hue = (r() * .84 + .74 + (w < 0 ? .5 : 0)) % 1;     // never lands on her natural blue
           const eye = (hue + .3 + r() * .4) % 1, vivid = Math.min(1, .45 + e.dose * .5);
-          s.hairColor = [hue, vivid, .52 + r() * .1]; s.eyeColor = [eye, vivid, .5]; s.colorMix = p; break;
+          s.hairColor = [hue, vivid, .52 + r() * .1]; s.eyeColor = [eye, vivid, .5]; s.colorMix = Math.min(1, Math.abs(p)); break;
         }
       }
     }
-    if (s.cat > 0) s.cat = Math.min(1, s.cat * 4);                 // ears and tail are all-or-nothing past a sip
+    for (const c of MULTIPLIED) s[c] = log[c] ? Math.pow(2, log[c]) : 1;
+    for (const c of ['cat', 'double'] as const) if (s[c] > 0) s[c] = Math.min(1, s[c] * 4);                 // all-or-nothing past a sip
+    if (s.wings > 0) s.wings = Math.min(1, .15 + s.wings * 1.2);
+    if (this.combos.has('balloon')) s.buoyancy += .9 * Math.min(1, s.inflate * 1.5);
+    if (this.combos.has('fairy')) s.glow += .45;
     for (const c of Object.keys(LIMITS) as Channel[]) {
       const [lo, hi] = LIMITS[c];
-      if (c !== 'cat' && (s[c] > hi || s[c] < lo)) s.capped.push(c);
+      if (!QUIET.includes(c) && (s[c] > hi || s[c] < lo) && !(lo === 0 && s[c] < 0)) s.capped.push(c);
       s[c] = Math.min(hi, Math.max(lo, s[c]));
     }
     return s;
   }
 
   /** Barefoot standing height in metres, excluding hat. */
-  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + LEG_SPAN * (s.legs - 1) + ANKLE * (s.feet - 1)); }
+  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + LEG_SPAN * (s.legs - 1) + ANKLE * (s.feet - 1) + HEAD_SPAN * (s.head - 1)); }
   /** Height of the soles above the floor caused by buoyancy, limited by whatever is overhead. */
   lift(s = this.shape()): number {
-    const free = Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6));
+    const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;
+    const free = Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6)) + fly * Math.max(.5, Math.min(s.scale, 2));
     if (this.damage.ceiling) return free;
-    return Math.max(0, Math.min(free, LANDMARKS.ceiling - this.height(s) - .32 * s.scale));
+    return Math.max(0, Math.min(free, LANDMARKS.ceiling * s.room - this.height(s) - .32 * s.scale));
   }
   crownHeight(s = this.shape()): number { return this.height(s) + this.lift(s); }
 
-  private contact() {
-    const top = this.crownHeight();
-    const hit = (part: 'beam' | 'ceiling' | 'roof', at: number) => { if (top > at && !this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); } };
+  /** With gravity reversed: height of the ceiling she stands on, soles up. */
+  footing(s = this.shape()): number { return Math.max(LANDMARKS.ceiling * s.room, this.height(s) + .34 * s.scale * s.head); }
+
+  private strain(s: Shape) {
+    for (const g of GARMENTS) {
+      const it = this.garments[g]; if (it.broken) continue;
+      const lim = STRAIN[g], r = strainOn(g, s); if (r < lim.split) continue;
+      if (!it.tear) this.events.push({ type: 'garment', id: g, stage: 'split' });
+      it.tear = Math.max(it.tear, Math.min(1, .15 + .85 * (r - lim.split) / (lim.broken - lim.split)));
+      if (r >= lim.broken) { it.broken = true; it.tear = 1; this.events.push({ type: 'garment', id: g, stage: 'broken' }); }
+    }
+  }
+  /** 0..1: how tight a piece is pulled right now. */
+  tautness(g: GarmentId, s: Shape) { const l = STRAIN[g]; return ease((strainOn(g, s) - l.taut) / (l.split - l.taut)); }
+
+  private meet(id: ComboId) { if (!this.combos.has(id)) { this.combos.add(id); this.events.push({ type: 'combo', id }); } }
+  private combine(s: Shape) {
+    const on = (id: string) => this.effects.some((e) => e.potion === id && !e.ending && this.weightOf(e) > 0 && this.progress(e) > .5);
+    if (on('19') && on('20')) this.meet('balloon'); else this.combos.delete('balloon');
+    if (on('34') && on('02') && s.scale <= .75) this.meet('fairy'); else this.combos.delete('fairy');
+    if (on('03') && on('39')) { this.meet('outgrown'); for (const part of ['beam', 'ceiling', 'roof'] as const) if (!this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); } }
+  }
+
+  private contact(s: Shape) {
+    const top = s.gravity > .4 ? this.height(s) + .34 * s.scale : this.crownHeight(s), k = s.room;
+    const hit = (part: 'beam' | 'ceiling' | 'roof', at: number) => { if (top > at * k && !this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); } };
     hit('beam', LANDMARKS.beam); hit('ceiling', LANDMARKS.ceiling); hit('roof', LANDMARKS.peak - .9);
-    if (this.damage.ceiling) this.breachHeight = Math.max(this.breachHeight, top);
+    if (this.damage.ceiling) this.breachHeight = Math.max(this.breachHeight, top / k);
   }
 
   drainEvents(): SimEvent[] { return this.events.splice(0); }

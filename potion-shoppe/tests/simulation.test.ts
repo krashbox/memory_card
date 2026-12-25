@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG, OPENING_ROSTER, byId } from '../src/sim/catalog';
+import { ADDED, CATALOG, MULTIPLIED, OPENING_ROSTER, WAVES } from '../src/sim/catalog';
+import { GARMENTS, STRAIN } from '../src/sim/garments';
 import { BASE_HEIGHT, DRINK_LENGTH, LIMITS, SWALLOW_AT, Simulation, doseMultiplier, formatHeight, type SimEvent } from '../src/sim/simulation';
 import { GREEN_SLOT, SAVE_KEY, SaveFile, newSave, parseSave } from '../src/sim/save';
 
@@ -7,17 +8,18 @@ const take = (s: Simulation, id: string, dose: number, wait = 20) => { expect(s.
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const baseline = (s: Simulation) => {
   const { capped, ...x } = s.shape(); expect(capped).toEqual([]);
-  expect(x).toEqual({ scale: 1, hands: 1, feet: 1, legs: 1, hair: 1, buoyancy: 0, glow: 0, cat: 0, hairColor: null, eyeColor: null, colorMix: 0 });
+  expect(x).toEqual({ ...Object.fromEntries(MULTIPLIED.map((c) => [c, 1])), ...Object.fromEntries(ADDED.map((c) => [c, 0])), hairColor: null, eyeColor: null, colorMix: 0, outfit: null, outfitMix: 0 });
 };
 const types = (e: SimEvent[]) => e.map((x) => x.type);
 
 describe('catalog', () => {
-  it('keeps all 50 stable IDs and only shelves working potions', () => {
-    expect(CATALOG.map((p) => p.id)).toEqual(Array.from({ length: 50 }, (_, i) => String(i + 1).padStart(2, '0')));
-    expect(OPENING_ROSTER).toHaveLength(12);
-    for (const id of OPENING_ROSTER) { expect(byId[id].effect).not.toBeNull(); for (const k of ['taste', 'duration', 'recommended', 'notes'] as const) expect(byId[id][k]).toBeTruthy(); }
+  it('keeps all 50 stable IDs, each complete and on exactly one shelf', () => {
+    const ids = Array.from({ length: 50 }, (_, i) => String(i + 1).padStart(2, '0'));
+    expect(CATALOG.map((p) => p.id)).toEqual(ids); expect(new Set(CATALOG.map((p) => p.name)).size).toBe(50);
+    for (const p of CATALOG) for (const k of ['summary', 'effect', 'taste', 'duration', 'recommended', 'notes'] as const) expect(p[k], `${p.id} ${k}`).toBeTruthy();
+    expect([...OPENING_ROSTER, ...WAVES.flatMap((w) => w.potions)].sort()).toEqual(ids); expect([OPENING_ROSTER.length, ...WAVES.map((w) => w.potions.length)]).toEqual([12, 13, 15, 10]);
   });
-  it('refuses potions that are not built', () => { expect(new Simulation().drink('03', 1)).toBe(false); });
+  it('every milestone is reachable from the shelves open before it', () => { let open = OPENING_ROSTER.length; for (const w of WAVES) { expect(open).toBeGreaterThanOrEqual(w.at); open += w.potions.length; } });
 });
 
 describe('dosage and stacking', () => {
@@ -52,8 +54,8 @@ describe('dosage and stacking', () => {
 });
 
 describe('neutralizer', () => {
-  it('restores baseline from every opening potion, twice', () => {
-    for (const id of OPENING_ROSTER) { const s = new Simulation(5); take(s, id, 1, 2); s.neutralize(); baseline(s); s.neutralize(); baseline(s); s.advance(60); baseline(s); }
+  it('restores baseline from every potion, twice', () => {
+    for (const id of CATALOG.map((p) => p.id)) { const s = new Simulation(5); take(s, id, 1, 2); s.neutralize(); baseline(s); s.neutralize(); baseline(s); s.advance(60); baseline(s); }
   });
   it('cancels a drink before the swallow, so nothing is consumed', () => {
     const s = new Simulation(); s.drink('01', 1); s.advance(SWALLOW_AT - .2); s.neutralize(); s.advance(30); baseline(s);
@@ -87,6 +89,63 @@ describe('room contact', () => {
   it('floating never pushes her through an intact ceiling', () => { const s = new Simulation(); for (let i = 0; i < 6; i++) take(s, '20', 1, 5); expect(s.damage.ceiling).toBe(false); expect(s.lift()).toBeGreaterThan(.3); });
 });
 
+describe('the other potions', () => {
+  const drinkOn = (seed: number, id: string, dose = 1) => { const s = new Simulation(seed); take(s, id, dose, 12); return s; };
+  it('each one visibly changes her or explains itself', () => {
+    const plain = JSON.stringify({ ...new Simulation().shape() });
+    for (const p of CATALOG) {
+      if (p.effect.kind === 'delayNext' || p.effect.kind === 'modifier') continue;
+      for (const d of [.1, 1]) { const s = drinkOn(3, p.id, d); expect(JSON.stringify(s.shape()), p.id).not.toBe(plain); expect(s.drainEvents().some((e) => e.type === 'observed' && e.potion === p.id), p.id).toBe(true); }
+    }
+  });
+  it('any pile of potions stays finite, positive and within limits', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const s = new Simulation(seed); for (let i = 0; i < 30; i++) take(s, CATALOG[(seed * 7 + i * 13) % 50].id, [.25, 1, 2][i % 3], 3);
+      const x = s.shape(); for (const c of [...MULTIPLIED, ...ADDED]) { expect(Number.isFinite(x[c]), c).toBe(true); expect(x[c]).toBeGreaterThanOrEqual(LIMITS[c][0]); expect(x[c]).toBeLessThanOrEqual(LIMITS[c][1]); }
+      expect(s.height()).toBeGreaterThan(0); s.neutralize(); baseline(s); s.advance(60); baseline(s);
+    }
+  });
+  it('Titan’s Blood is tenfold and Dewdrop exactly undoes it', () => { const s = drinkOn(1, '03'); expect(s.shape().scale).toBeCloseTo(10); take(s, '04', 1); expect(s.height()).toBeCloseTo(BASE_HEIGHT, 6); });
+  it('Pendulum swings both ways and comes back', () => { const s = new Simulation(); take(s, '08', 1, 0); let lo = 9, hi = 0; for (let i = 0; i < 900; i++) { s.advance(1 / 60); const v = s.shape().scale; lo = Math.min(lo, v); hi = Math.max(hi, v); } expect(hi).toBeCloseTo(1.9, 1); expect(lo).toBeCloseTo(1 / 1.9, 1); });
+  it('Lopsided Luck touches exactly one limb', () => { for (let i = 1; i < 9; i++) { const x = drinkOn(i, '15').shape(); expect((['armL', 'armR', 'legL', 'legR'] as const).filter((c) => x[c] !== 1)).toHaveLength(1); expect(x.scale).toBe(1); } });
+  it('Restoring Balance evens her out at the same height', () => {
+    const s = new Simulation(); take(s, '11', 1); take(s, '09', 1); take(s, '14', 1); const h = s.height(); take(s, '18', 1); const x = s.shape();
+    expect(s.height()).toBeCloseTo(h, 6); expect([x.legs, x.hands, x.muscle]).toEqual([1, 1, 0]); expect(x.scale).toBeGreaterThan(1.2);
+  });
+  it('Looking Glass turns effects into their opposites', () => { const s = new Simulation(); take(s, '01', 1); take(s, '20', 1); take(s, '41', 1); expect(s.shape().scale).toBeCloseTo(.5); expect(s.shape().buoyancy).toBeCloseTo(-1); });
+  it('Double Dose doubles exactly one potion', () => { const s = new Simulation(); take(s, '44', 1, 0); take(s, '01', .5); expect(s.shape().scale).toBeCloseTo(2); take(s, '01', .5); expect(s.shape().scale).toBeCloseTo(3); });
+  it('Echo Essence repeats the last potion three times, then stops', () => { const s = new Simulation(); take(s, '09', .1, 4); const h = s.shape().hands; take(s, '42', 1, 30); expect(s.shape().hands).toBeCloseTo(h ** 4, 6); expect(s.pending).toHaveLength(0); });
+  it('Selective Remedy removes only the latest effect', () => { const s = new Simulation(); take(s, '29', 1); take(s, '10', 1); take(s, '49', 1); expect(s.shape().feet).toBe(1); expect(s.shape().glow).toBeCloseTo(1); });
+  it('modifiers explain themselves when there is nothing to act on, and stay unidentified', () => {
+    for (const id of ['18', '41', '42', '45', '48', '49', '50']) { const s = drinkOn(1, id), e = s.drainEvents(); expect(e.find((x) => x.type === 'noTarget'), id).toMatchObject({ potion: id }); expect(types(e), id).not.toContain('observed'); baseline(s); }
+  });
+  it('random chains are bounded, reproducible and never pick modifiers', () => {
+    const run = () => { const s = new Simulation(11); for (let i = 0; i < 20; i++) take(s, i % 2 ? '47' : '43', 1, 10); return s; };
+    const a = run(), b = run(); expect(a.effects.filter((e) => e.via).length).toBeLessThanOrEqual(40); expect(a.effects.map((e) => e.potion)).toEqual(b.effects.map((e) => e.potion));
+    expect(a.effects.every((e) => !['modifier', 'delayNext'].includes(CATALOG.find((p) => p.id === e.potion)!.effect.kind))).toBe(true); expect(a.pending).toHaveLength(0);
+  });
+  it('potions set off by chance do not reveal their own names', () => { const s = new Simulation(4); take(s, '43', 1, 20); expect(s.drainEvents().flatMap((e) => (e.type === 'observed' ? [e.potion] : []))).toEqual(['43']); });
+  it('the Neutralizer stops a chain halfway', () => { const s = new Simulation(2); s.drink('47', 1); s.advance(3); s.neutralize(); s.advance(30); baseline(s); });
+  it('each secret combination triggers', () => {
+    const mix = (...d: [string, number][]) => { const s = new Simulation(3); for (const [id, wait] of d) take(s, id, 1, wait); return s.drainEvents().flatMap((e) => (e.type === 'combo' ? [e.id] : [])); };
+    expect(mix(['01', 5], ['48', 3])).toEqual(['growth']); expect(mix(['19', 6], ['20', 6])).toEqual(['balloon']); expect(mix(['02', 6], ['34', 6])).toEqual(['fairy']); expect(mix(['39', 6], ['03', 6])).toEqual(['outgrown']); expect(mix(['46', 0], ['47', 3])).toEqual(['bomb']);
+  });
+});
+
+describe('garments', () => {
+  it('nothing tears at normal size, and the capelet is the first to go', () => {
+    const s = new Simulation(); s.advance(5); expect(s.damaged()).toEqual([]); take(s, '05', 1, 60);
+    const broke = s.drainEvents().flatMap((e) => (e.type === 'garment' && e.stage === 'broken' ? [e.id] : [])); expect(broke[0]).toBe('capelet'); expect(broke.indexOf('belt')).toBeLessThan(broke.indexOf('turtleneck')); expect(broke.indexOf('bootL')).toBeLessThan(broke.indexOf('tights'));
+  });
+  it('every piece strains before it splits and splits before it breaks', () => { for (const g of GARMENTS) { expect(STRAIN[g].taut).toBeLessThan(STRAIN[g].split); expect(STRAIN[g].split).toBeLessThan(STRAIN[g].broken); } });
+  it('only the pieces under strain are hurt, each foot on its own', () => {
+    const s = new Simulation(); take(s, '10', 1); expect(s.garments.bootL.broken && s.garments.bootR.broken).toBe(true); expect(s.damaged()).toEqual(['bootL', 'bootR']);
+    expect(s.mend('bootL')).toBe('tooBig'); s.neutralize(); expect(s.mend('bootL')).toBe('mended'); expect(s.damaged()).toEqual(['bootR']); expect(s.mend('bootL')).toBe('whole');
+  });
+  it('the Neutralizer leaves clothing torn; Panacea mends it', () => { const s = new Simulation(); take(s, '01', 1); const d = s.damaged(); expect(d).toContain('capelet'); s.neutralize(); s.advance(60); expect(s.damaged()).toEqual(d); take(s, '50', 1); expect(s.damaged()).toEqual([]); });
+  it('shrinking never damages clothes', () => { const s = new Simulation(); take(s, '04', 2); expect(s.damaged()).toEqual([]); });
+});
+
 describe('saves', () => {
   it('assigns the green flask to Giant’s Draught and shuffles the rest', () => {
     const a = newSave(1), b = newSave(2); expect(a.assignments[GREEN_SLOT]).toBe('01'); expect(b.assignments[GREEN_SLOT]).toBe('01');
@@ -95,6 +154,17 @@ describe('saves', () => {
   it('persists discoveries and assignments, and separates drinking from identifying', () => {
     const st = memory(), f = new SaveFile(st, 9); f.recordSwallow('01'); expect(f.isKnown('01')).toBe(false); expect(f.discover('01', .25)).toBe(true); expect(f.discover('01', 1)).toBe(false);
     const g = new SaveFile(st); expect(g.isKnown('01')).toBe(true); expect(g.data.assignments).toEqual(f.data.assignments); expect(g.data.consumed['01']).toBe(1); expect(g.data.discoveries['01'].firstDose).toBe(.25);
+  });
+  it('opens new shelves at 10, 20 and 35 discoveries without moving a bottle', () => {
+    const f = new SaveFile(memory(), 4), first = [...f.data.assignments], sizes: number[] = [];
+    for (let i = 0; i < 50; i++) { f.discover(f.data.assignments[i], 1); f.unlock(); sizes.push(f.data.assignments.length); }
+    expect([sizes[8], sizes[9], sizes[18], sizes[19], sizes[33], sizes[34], sizes[49]]).toEqual([12, 25, 25, 40, 40, 50, 50]); expect(f.data.assignments.slice(0, 12)).toEqual(first); expect(new Set(f.data.assignments).size).toBe(50);
+    expect(f.doses.at(-1)!.amount).toBe(2); expect(f.nextUnlock).toBeNull();
+  });
+  it('upgrades a version 1 save, keeping its journal and opening the shelf it has earned', () => {
+    const st = memory(), old = newSave(8), order = [...old.assignments]; const discoveries = Object.fromEntries(order.slice(0, 11).map((id, i) => [id, { discoveredOrder: i + 1, firstDose: 1, interactions: [] }]));
+    st.setItem(SAVE_KEY, JSON.stringify({ version: 1, seed: 8, assignments: order, discoveries, consumed: { '01': 3 }, settings: { measure: true, calm: false } }));
+    const f = new SaveFile(st); expect(f.known).toBe(11); expect(f.data.assignments).toHaveLength(25); expect(f.data.assignments.slice(0, 12)).toEqual(order); expect(f.data.consumed['01']).toBe(3); expect(f.data.settings.measure).toBe(true); expect(f.data.combos).toEqual([]);
   });
   it('survives corrupt or unavailable storage', () => {
     expect(parseSave('{nope')).toBeNull(); expect(parseSave('{"version":99}')).toBeNull();
