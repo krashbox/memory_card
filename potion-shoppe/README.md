@@ -54,7 +54,7 @@ The journal, bottle assignments and settings are kept in the browser's local sto
 | `src/sim/garments.ts` | How far each garment stretches before it strains, splits and breaks |
 | `src/sim/save.ts` | Versioned local save, unlocks |
 | `src/character/` | Rig solver, animation, painted face, toon materials, torn cloth (`fabric.ts`), fallen pieces (`debris.ts`), body shapes (`body.ts`), moving hair and cloth (`soft.ts`), fur, whole-body effects (`figure.ts`), reactions and dialogue |
-| `src/world/` | Shop geometry, broken timber (`rubble.ts`, using cannon-es), cauldron, bottles, sound (`sound.ts`), painted textures, camera, and `quality.ts`, which lowers the resolution while a device cannot keep up |
+| `src/world/` | Shop geometry, roof (`roofing.ts`), broken timber (`rubble.ts`, using cannon-es), cauldron, bottles, sound (`sound.ts`), painted textures, camera, and `quality.ts`, which lowers the resolution while a device cannot keep up |
 | `src/ui/` | Interface; talks to the game only through actions |
 | `tools/build_tessa.py` | Generates `src/character/tessa.glb` |
 

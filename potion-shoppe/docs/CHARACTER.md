@@ -75,9 +75,16 @@ Muscle, weight, the hourglass figure and the balloon are not bones or morph targ
 | Capelet and skirts | A net of 24 by 8 points hung over spheres that follow her body | `soft.ts` |
 | Round, heavy or jelly body | A damped wobble added in the shader. The chest and hips of the ordinary and hourglass figures have none | `soft.ts`, `body.ts` |
 | Clothes on the floor | A soft cage of 27 points around each piece | `cage.ts`, `debris.ts` |
-| Fur | Fourteen thin shells over the skin, drawn only when needed and never over the face | `fur.ts` |
+| Fur | Curved tufts, each cut into five uneven strands in the shader, drawn only when needed and never over the face | `fur.ts` |
+| Hair over arms, cape and muscle | Points pushed outward past capsules that follow her arms (`uArmA`, `uArmB`, `uArmHair`) | `soft.ts`, `toon.ts` |
+
+The balloon is a sphere that her rest height is wrapped around (`el` in `body.ts`). Her middle gets the largest share, so the crop top and shorts are pushed apart by bare belly. `middle()` in `tools/build_tessa.py` gives that part of the skin extra points to stay round. Drawn muscle lines (`ARMS`, `ABS` in `tessa.ts`) are placed by rest position too.
+
+Arms are solved with two-bone IK. Between poses, `animator.ts` blends the bend of each elbow and not the distance to the hand, and the direction each elbow points follows with a short delay.
 
 ### Expressions
+
+Shadows on the face do not come from its surface. Vertex colors hold the light angle at which each point falls into shade, and the shader compares that with the direction of the light, so the shadow is always a clean drawn shape.
 
 The face is a texture painted from numbers, not morph targets. `FaceParams` in `face.ts` lists them (blinks, gaze, brows, mouth shape, blush, sweat) and `MOODS` in `reactions.ts` maps fifteen moods to them. To use morph targets, replace `FacePainter.draw(params)` with code that sets influences from the same numbers.
 

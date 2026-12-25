@@ -819,13 +819,14 @@ tail = rounded_tube(tp, tr, 12, closed=False).normals()
 if ((tail.v - np.repeat(tp, 12, 0)) * tail.n).sum() < 0: tail.t = tail.t[:, ::-1]; tail.normals()
 tail.w = np.zeros((len(tail.v), NBN)); k_ = np.repeat(np.linspace(0, 6, 40), 12) - .5
 for i_ in range(6): tail.w[:, BI['tail%d' % (i_ + 1)]] = np.maximum(0, 1 - np.abs(np.clip(k_, 0, 5) - i_))
-tint(tail, [1, 1, 1]); out['cat_tail'] = (tail, 'fur')
+tint(tail, [1, 1, 1]); tk_ = np.repeat(np.linspace(0, 1, 40), 12); tail.c = tail.c * (1 + np.array([1.35, 1.05, .28]) * smooth(.845, .872, tk_ + .010 * np.tile([1, -1], len(tk_) // 2))[:, None]); out['cat_tail'] = (tail, 'fur')
 ce = []; ci = []
 for S, sg in (('L', 1), ('R', -1)):
     def ear(sc, dz):
-        R = []; h = np.array([sg * .030, .118, 0]) * sc; ea = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-        for t_ in np.linspace(0, 1, 9):
-            w_ = .046 * sc * (1 - t_) ** .8 * (1 + .35 * t_) + .0006; R.append(np.array([sg * .080, CHIN + .150, Z0 + dz]) + h * t_ + np.stack([np.cos(ea) * w_, 0 * ea, np.sin(ea) * w_ * .38 - .010 * np.sin(np.pi * t_)], 1))
+        R = []; h = np.array([sg * .030, .118, 0]) * sc; ea = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+        for t_ in np.linspace(0, 1, 22):
+            w_ = .046 * sc * (1 - t_ ** 1.35) ** .85 * (.86 + .14 * smooth(0, .22, t_)) + .0006;      # full at the base, bowed sides, soft point
+            R.append(np.array([sg * .080, CHIN + .150, Z0 + dz]) + h * t_ + np.stack([np.cos(ea) * w_, 0 * ea, np.sin(ea) * w_ * .38 - .010 * np.sin(np.pi * t_)], 1))
         m_ = grid(np.array(R), closed=True).normals()
         if ((m_.v - m_.v.mean(0)) * m_.n).sum() < 0: m_.t = m_.t[:, ::-1]; m_.normals()
         return rigid(m_, ('catEar' + S, 1))

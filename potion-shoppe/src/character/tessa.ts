@@ -222,7 +222,7 @@ export class Tessa {
       }),
       indigo: () => ({ mat: T({ color: '#3f3568', uniforms: { uRound: this.body.uniforms.uBallA }, fragment: `{ float ly = ${mesh === 'bra' ? 'abs(vRest.y - 1.1285)' : 'min(abs(vRest.y - .9790), abs(vRest.y - .6860))'}, lw = max(fwidth(vRest.y), 1e-5); diffuseColor.rgb *= 1. - .34 * (1. - smoothstep(.7, 1.5, ly / lw));      // stitched hems
           ${mesh === 'bra' ? 'if (uRound.x > .02 && vRest.z > -.03) { vec2 cd = vec2(.134 - abs(vRest.x), 1.205 - vRest.y); float cr = length(cd), ca = atan(cd.y, cd.x) * 2.3 + (vRest.x < 0. ? .35 : .1), cs = abs(fract(ca) - .5), cn = fract(sin(floor(ca) * 7.3 + 2.) * 91.7); diffuseColor.rgb *= 1. - .22 * uRound.x * (1. - smoothstep(-.02, .02, cs - .17 * (1. - cr / (.05 + .05 * cn)))); }' : ''} }` }), ink: '#17122c' }),
-      fur: () => ({ mat: T({ color: '#ffffff', shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' }),
+      fur: () => ({ mat: T({ color: '#ffffff', vertexColors: true, shade: [.78, .80, .92], uniforms: { uHair: this.hairColor }, fragment: 'diffuseColor.rgb *= uHair;' }), ink: '#141a52' }),
       earinner: () => ({ mat: T({ color: '#f3a9a0' }) }),
       gold: () => ({ mat: T({ color: '#d9962a', post: 'vec3 gn = normalize(vToonN); outgoingLight += smoothstep(.80,.88, dot(gn, normalize(vec3(-.3,.6,.7))))*vec3(.35,.32,.18);' }), ink: '#5a3208', inkScale: .8 }),
     };

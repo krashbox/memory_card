@@ -73,15 +73,15 @@ export class FacePainter {
     for (const s of [-1, 1]) {
       g.save();
       g.translate(X(s * .040), Y(.0645)); g.scale(1, .5);
-      const r = g.createRadialGradient(0, 0, 0, 0, 0, 150 + 62 * clamp01(f.blush));
-      r.addColorStop(0, `rgba(240,88,82,${b * .8})`); r.addColorStop(.5, `rgba(240,95,85,${b * .5})`); r.addColorStop(1, 'rgba(240,100,90,0)');
+      const r = g.createRadialGradient(0, 0, 0, 0, 0, 146 + 40 * clamp01(f.blush));
+      r.addColorStop(0, `rgba(240,98,104,${b * .56})`); r.addColorStop(.5, `rgba(241,104,106,${b * .34})`); r.addColorStop(1, 'rgba(241,108,108,0)');
       g.fillStyle = r; g.fillRect(-260, -260, 520, 520);
       g.restore();
     }
     if (f.blush > .4) {
       const a = clamp01((f.blush - .4) / .5);
       const r = g.createRadialGradient(X(0), Y(.066), 0, X(0), Y(.066), 190);
-      r.addColorStop(0, `rgba(238,95,85,${.38 * a})`); r.addColorStop(1, 'rgba(238,95,85,0)');
+      r.addColorStop(0, `rgba(240,104,106,${.20 * a})`); r.addColorStop(1, 'rgba(240,104,106,0)');
       g.fillStyle = r; g.fillRect(X(-.05), Y(.105), X(.05) - X(-.05), 440);
       g.strokeStyle = `rgba(214,62,62,${.6 * a})`; g.lineWidth = 7; g.lineCap = 'round';
       for (const s of [-1, 1]) for (let i = -1; i <= 1; i++) {
@@ -146,7 +146,7 @@ export class FacePainter {
     const raise = f.browUp * 4.8 + f.wide * 2.6 + (s === 1 ? f.browCock * 5.4 : -f.browCock * 1.8);
     const b0: Pt = [-14.0 + f.browAngry * 2.5, 18.4 + raise + f.browSad * 8.6 - f.browAngry * 6.5], b1: Pt = [-3, 21.6 + raise + f.browSad * 4.4 - f.browAngry * 4.0], b2: Pt = [10, 24.6 + raise - f.browSad * 2.8 + f.browAngry * 1.2], b3: Pt = [23.5, 18.4 + raise - f.browSad * 7.0 + f.browAngry * 2.4], bc = [b0, b1, b2, b3];
     const full = (t: number) => Math.min(1, .30 + t * 5) * Math.pow(1 - t, .55);
-    path([...line(bc, (t) => 1.9 * full(t)), ...line(bc, (t) => -1.6 * full(t)).reverse()]); g.fillStyle = this.browColor; g.fill();
+    path([...line(bc, (t) => 2.5 * full(t)), ...line(bc, (t) => -2.0 * full(t)).reverse()]); g.fillStyle = this.browColor; g.fill();
     // the skin pinches between raised inner ends
     if (f.browSad > .45) { g.strokeStyle = `rgba(176,92,78,${.55 * clamp01((f.browSad - .45) / .5)})`; g.lineWidth = .9 * mm; g.lineCap = 'round'; g.beginPath(); g.moveTo(...P(-22.5, 21 + raise)); g.lineTo(...P(-21.2, 26 + raise)); g.stroke(); }
   }

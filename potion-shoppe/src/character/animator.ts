@@ -78,7 +78,8 @@ export class Animator {
     }
     by.hips.girth = 1 + .13 * m; by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
     this.tessa.body.uniforms.uBallA.value.set(ball.blend, ball.middle, ball.tall); this.tessa.body.uniforms.uBallB.value.set(ball.wide, 0); this.tessa.body.uniforms.uBuild.value.set(shape.muscle <= 1 ? 1.35 * m : 1.35 + .85 * (1 - Math.exp(1 - shape.muscle)), heft); this.tessa.body.uniforms.uFoot.value = Math.max(1, rise); this.tessa.body.uniforms.uGlass.value.set(glass[0], glass[1]); this.tessa.gloss.value = Math.min(1, plump * 1.5);
-    const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; this.tessa.setCat(shape.cat > .01);
+    const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; { const on = this.tessa.meshes.hat_cloth.visible ? 1 : 0, wide = on * (.030 + .040 * Math.max(0, cat - .8)); by.catEarL.shift.set(wide, on * .034, 0); by.catEarR.shift.set(-wide, on * (-.004 - .030 * Math.max(0, cat - 1)), 0); }      // with the hat on, the ears stand on the brim outside the band
+    this.tessa.setCat(shape.cat > .01);
 
     this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
 
@@ -171,7 +172,7 @@ export class Animator {
       if (k === 1) j.q.premultiply(new THREE.Quaternion().slerp(headRel, .75));        // long hair hangs rather than turning rigidly
     }
     for (let k = 1; k <= 6; k++) E(by['tail' + k], 0, Math.sin(t * 2.1 - k * .55) * .10 * still, Math.sin(t * 1.6 - k * .6) * .13 * still);
-    const twitch = Math.max(0, Math.sin(t * 2.7) - .93) * 5; by.catEarL.q.setFromAxisAngle(Z, twitch * .5); by.catEarR.q.setFromAxisAngle(Z, -Math.max(0, Math.sin(t * 1.9 + 2) - .94) * 3);
+    const twitch = Math.max(0, Math.sin(t * 2.7) - .93) * 5; const lean = this.tessa.meshes.hat_cloth.visible ? 1 : 0; by.catEarL.q.setFromAxisAngle(Z, twitch * .5 + lean * .06); by.catEarR.q.setFromAxisAngle(Z, lean * .27 - Math.max(0, Math.sin(t * 1.9 + 2) - .94) * 3);
     rig.solve();
     this.expression(dt, d);
   }

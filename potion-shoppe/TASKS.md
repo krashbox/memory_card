@@ -42,10 +42,24 @@ Milestones come from the project brief. Each one stays playable before the next 
 - Sound effects made in code, optional reading aloud, and a resolution that adjusts itself on slow devices
 - Brewing: two bottles and a method, 24 brews that behave like no ordinary potion, recipes, hunches, a cauldron in the shop
 
+**Second quality pass**
+- Face drawn like a cel-shaded game character: shadow shapes painted in advance and turned with the light, fuller brows, a softer blush
+- Hair with pointed tips that lies over the cape, over strong shoulders and over the balloon
+- Balloon: her belly parts the crop top from the shorts, and a skirt hangs from the widest part of her
+- Muscle: drawn shoulder caps, biceps, triceps and forearms to match the stomach
+- Fur in tufts of fine strands; cat ears that stand on the hat brim, and a pale tail tip
+- Feet with ankles, nails and cords; crisp drawn shadows under everything
+- Roof made of rafters, boards and slates that break into splinters; rubble shrinks out of the camera's way
+- Countryside redrawn: clouds, firs, bark, water, well, houses
+- Arms blend between poses by the bend of the elbow, so a straight arm no longer snaps
+- Bottle pictures outlined so the glass shows on pale cards
+
 ## Active
 
 
 ## Next
+
+**Known rough spots.** A small notch in the crop top under each arm on the balloon and on very strong arms; muscle, balloon and hands still cut into each other at the largest doses.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
