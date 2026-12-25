@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1530">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Potion Shoppe</title>
+</head>
+<body>
+  <canvas id="stage" aria-label="Tessa Belladonna standing in her potion shop" role="img"></canvas>
+  <div id="ui">
+    <h1 class="pill" id="name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 2.2a9.8 9.8 0 1 0 6.3 13.6A8 8 0 0 1 15.5 2.2Z"/></svg>Tessa Belladonna</h1>
+    <p id="measure" class="chip" hidden></p>
+    <div id="corner">
+      <button class="pill secondary" id="openJournal" aria-keyshortcuts="J"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.2 6C9 4.6 6 4.200 2.500 4.500v13.500c3.500-.3 6.500.1 8.700 1.500V6Zm1.600 0v13.500c2.200-1.400 5.200-1.800 8.700-1.500V4.500C18 4.200 15 4.600 12.800 6Z"/></svg>Journal</button>
+      <button class="pill round secondary" id="openMenu" aria-label="Shop menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16v2H4zm0 4.500h16v2H4zm0 4.500h16v2H4z"/></svg></button>
+    </div>
+    <p id="speech" role="status" aria-live="polite"></p>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <div id="dock">
+      <div id="inventory" role="group" aria-label="Bottles on the shelves"></div>
+      <div id="controls">
+        <section class="pill secondary" id="strip" aria-label="Selected potion">
+          <img id="icon" alt="">
+          <span id="potion" aria-live="polite">Unknown</span>
+          <span class="rule"></span>
+          <button class="arrow" id="less" aria-label="Smaller dose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4v16L5 12z"/></svg></button>
+          <span id="dose" aria-live="polite">A sip</span>
+          <button class="arrow" id="more" aria-label="Larger dose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l12-8z"/></svg></button>
+          <span class="rule"></span>
+          <button id="drink">Drink</button>
+        </section>
+        <button class="pill" id="neutralizer" aria-keyshortcuts="N"><img id="nicon" alt="">Neutralizer</button>
+      </div>
+    </div>
+  </div>
+  <dialog id="journal" aria-labelledby="jt"><header><h2 id="jt">Journal</h2><button class="close" aria-label="Close journal">Close</button></header><p id="jcount"></p><div id="jlist"></div></dialog>
+  <dialog id="menu" aria-labelledby="mt">
+    <header><h2 id="mt">Shop menu</h2><button class="close" aria-label="Close menu">Close</button></header>
+    <label><input type="checkbox" id="optMeasure"> Show Tessa’s height</label>
+    <label><input type="checkbox" id="optCalm"> Reduce motion</label>
+    <div class="row"><button id="shelfList">List the bottles</button><button id="rebuild">Restore the room</button><button id="resetScene">Reset the scene</button></div>
+    <p id="menuNote" role="status"></p>
+    <p class="keys">Arrow keys choose a bottle, <kbd>[</kbd> and <kbd>]</kbd> change the dose, <kbd>D</kbd> drinks, <kbd>N</kbd> takes the Neutralizer, <kbd>J</kbd> opens the journal.</p>
+    <div class="row"><button id="wipe">Start a new journal</button></div>
+  </dialog>
+  <p id="loading">Unlocking the shop…</p>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

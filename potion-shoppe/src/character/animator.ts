@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+import { NEUTRAL_FACE, type FaceParams } from './face';
+import { MOODS, type Mood, type PoseName } from './reactions';
+import type { Joint } from './rig';
+import { SOLE, type Tessa } from './tessa';
+import type { Shape } from '../sim/simulation';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const { damp, clamp, lerp } = THREE.MathUtils;
+const X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
+
+interface ArmGoal { p: THREE.Vector3; pole: THREE.Vector3; fingers: THREE.Vector3; palm: THREE.Vector3; curl: number; index: number }
+export interface Direction {
+  pose: PoseName; mood: Mood;
+  /** World-space point she looks at. */
+  look: THREE.Vector3;
+  talking: boolean;
+  /** 0..1 while the bottle is at her lips. */
+  tip: number;
+  /** How unsteady she is (0..1). */
+  wobble: number;
+  calm: boolean;
+  /** How far she must duck to fit under intact structure, in character units. */
+  duck: number;
+}
+
+export class Animator {
+  readonly bottle = { position: V(), quaternion: new THREE.Quaternion(), scale: 1 };
+  private poses = new Map<PoseName, number>([['rest', 1]]);
+  private face: FaceParams = { ...NEUTRAL_FACE };
+  private capeLift = { L: 0, R: 0 }; private yaw = 0; private duck = 0; private pitch = 0; private t = 0;
+  private blinkAt = 2; private blink = 0; private dir: Direction;
+  private hairLag = V(); private lastHead = V();
+  private hands: Record<'L' | 'R', { f0: THREE.Vector3; n0: THREE.Vector3; inv: THREE.Quaternion; curl: THREE.Vector3; fingers: Joint[][] }>;
+  private relaxed: Record<'L' | 'R', THREE.Vector3>;
+
+  constructor(private tessa: Tessa) {
+    const by = tessa.rig.by, mk = (S: 'L' | 'R') => {
+      const h = by['hand' + S].rest, f0 = by['middle1' + S].rest.clone().sub(h).normalize();
+      const across = by['index1' + S].rest.clone().sub(by['pinky1' + S].rest);
+      const n0 = V().crossVectors(f0, across).normalize(); if (S === 'R') n0.negate();       // points out of the palm
+      const curl = V().crossVectors(f0, n0).normalize();
+      return { f0, n0, inv: basis(f0, n0).invert(), curl, fingers: ['thumb', 'index', 'middle', 'ring', 'pinky'].map((f) => [1, 2, 3].map((k) => by[f + k + S])) };
+    };
+    this.hands = { L: mk('L'), R: mk('R') };
+    this.relaxed = { L: V(.13, -.98, .02).normalize(), R: V(-.13, -.98, .02).normalize() };
+    this.dir = { pose: 'rest', mood: 'neutral', look: V(0, 1.5, 4), talking: false, tip: 0, wobble: 0, calm: false, duck: 0 };
+  }
+
+  update(dt: number, shape: Shape, lift: number, d: Direction) {
+    this.t += dt; this.dir = d;
+    const { rig } = this.tessa, by = rig.by, t = this.t, still = d.calm ? .25 : 1;
+    const fast = d.pose === 'sip' || d.pose === 'hold' ? 9 : 5.5;
+    if (!this.poses.has(d.pose)) this.poses.set(d.pose, 0);
+    let sum = 0; for (const [k, w] of this.poses) { const n = damp(w, k === d.pose ? 1 : 0, fast, dt); if (n < .002 && k !== d.pose) this.poses.delete(k); else { this.poses.set(k, n); sum += n; } }
+    const W = (p: PoseName) => (this.poses.get(p) ?? 0) / sum;
+
+    // -------------------------------------------------- proportions
+    rig.resetPose(); rig.resetShape();
+    for (const S of ['L', 'R']) { by['hand' + S].grow = shape.hands; by['foot' + S].grow = shape.feet; by['thigh' + S].length = by['shin' + S].length = shape.legs; }
+    const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; this.tessa.setCat(shape.cat > .01);
+
+    this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
+
+    // -------------------------------------------------- stance: hips follow leg length and foot size, feet stay planted
+    const boots = this.tessa.worn.bootL, ankle0 = by.footL.rest.y, ankleY = ankle0 * shape.feet + (boots ? SOLE * shape.feet : 0);
+    const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, ball = .105 * shape.feet;
+    const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
+    const legRise = (by.thighL.rest.y - ankle0) * (shape.legs - 1), liftAnkle = ankleY * Math.cos(heel) + ball * Math.sin(heel);
+    rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise - .006 - duck * .42 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35);
+
+    // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
+    const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead.lengthSq() ? this.lastHead : V(0, 1.5, 0));
+    const wantYaw = clamp(Math.atan2(local.x, Math.max(local.z, .15)), -.95, .95), wantPitch = clamp(Math.atan2(local.y, Math.hypot(local.x, local.z)), -.72, .6);
+    this.yaw = damp(this.yaw, wantYaw, 5, dt); this.pitch = damp(this.pitch, wantPitch, 5, dt);
+    const sip = W('sip') * d.tip, shy = W('cheeks');
+    const E = (j: Joint, x: number, y: number, z: number) => j.q.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+    const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06, hipTilt);
+    E(by.spine, breathe + duck * 1.5 + .02 * W('inspectHands'), this.yaw * .05, -hipTilt * .6 + Math.sin(t * 4.7) * .02 * wob);
+    E(by.waist, 0, this.yaw * .05, -hipTilt * .5); E(by.chest, duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, 0, this.yaw * .03, 0);
+    const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
+    E(by.neck, -down * .40 - sip * .14 + shy * .06, this.yaw * .22, 0);
+    E(by.head, -down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
+    by.hat.q.setFromAxisAngle(X, Math.min(0, this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
+    by.clavicleL.q.setFromAxisAngle(Z, -.02 + shy * .10 + W('guard') * .08 + breathe * 3); by.clavicleR.q.setFromAxisAngle(Z, .02 - shy * .10 - W('guard') * .08 - breathe * 3);
+    rig.solve();
+
+    // -------------------------------------------------- legs
+    const stance = Math.max(.086, .046 * shape.feet + .012) + W('balance') * .02;
+    for (const S of ['L', 'R'] as const) {
+      const s = S === 'L' ? 1 : -1, dangle = air * (.02 + Math.sin(t * 1.9 + s) * .012);
+      const p = V(s * lerp(stance, .07, air), liftAnkle - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * ball);
+      rig.ik(by['thigh' + S], by['shin' + S], by['foot' + S], p, V(s * .14, 0, 1));
+      rig.orient(by['foot' + S], new THREE.Quaternion().setFromEuler(new THREE.Euler(heel + air * .62, s * lerp(.13, .04, air), 0, 'YXZ')));
+      if (!boots) for (let i = 1; i <= 5; i++) by['toe' + i + S].q.setFromAxisAngle(X, -heel * .9 + air * .3);
+    }
+
+    // -------------------------------------------------- bottle, then arms
+    this.placeBottle(W('sip') / Math.max(W('sip') + W('hold'), 1e-3), d.tip);
+    for (const S of ['L', 'R'] as const) {
+      const g: ArmGoal = { p: V(), pole: V(), fingers: V(), palm: V(), curl: 0, index: 0 };
+      for (const [name] of this.poses) { const w = W(name), a = this.goal(name, S, shape); g.p.addScaledVector(a.p, w); g.pole.addScaledVector(a.pole, w); g.fingers.addScaledVector(a.fingers, w); g.palm.addScaledVector(a.palm, w); g.curl += a.curl * w; g.index += a.index * w; }
+      // Wrists slide around the hips and skirt instead of cutting through them while poses blend.
+      const e = (g.p.x / .235) ** 2 + (g.p.z / .205) ** 2, hy = g.p.y - rig.hipShift.y; if (e < 1 && e > 1e-4 && hy > .55 && hy < 1.10) { const o = 1 / Math.sqrt(e); g.p.x *= o; g.p.z *= o; }
+      rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, g.pole);
+      const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
+      rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
+      H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {
+        const c = fi === 0 ? g.curl * .35 : (fi === 1 ? g.index : g.curl) * (1 + fi * .04) + Math.sin(t * 1.3 + fi) * .02;
+        j.q.setFromAxisAngle(H.curl, c * [.75, 1.05, .8][k]);
+      }));
+      // The capelet lifts with the upper arm but lags behind it.
+      const dir = V().copy(by['forearm' + S].P).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13); dir.normalize();   // cloth never folds across the chest
+      this.capeLift[S] = damp(this.capeLift[S], this.relaxed[S].angleTo(dir), 8, dt);
+      by['cape' + S].q.slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(this.relaxed[S], dir), .80);
+    }
+
+    // -------------------------------------------------- hair, hat, tail: secondary motion
+    rig.solve();
+    const head = by.head.P.clone(), vel = head.clone().sub(this.lastHead).divideScalar(Math.max(dt, 1e-3)); if (this.lastHead.lengthSq() === 0) vel.set(0, 0, 0); this.lastHead.copy(head);
+    this.hairLag.lerp(vel.clampLength(0, 1.2), 1 - Math.exp(-5 * dt));
+    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift);
+    for (const nm of ['hairB', 'hairL', 'hairR']) for (let k = 1; k <= 4; k++) {
+      const j = by[nm + k]; j.length = k < 3 ? 1 : growHair; j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07;   // only the free-hanging part lengthens
+      const w = (k - 1) * still, ph = nm === 'hairB' ? 0 : nm === 'hairL' ? 1.4 : 2.7;
+      const over = k === 2 && nm !== 'hairB' ? this.capeLift[nm === 'hairL' ? 'L' : 'R'] * .42 : 0;       // front locks ride over a lifted capelet
+      E(j, -over + clamp(-this.hairLag.z * .12, -.2, .2) + Math.sin(t * 1.1 + ph - k * .5) * .010 * w, 0, clamp(this.hairLag.x * .16, -.2, .2) + Math.sin(t * .9 + ph - k * .6) * .013 * w);
+      if (k === 1) j.q.premultiply(new THREE.Quaternion().slerp(headRel, .75));        // long hair hangs rather than turning rigidly
+    }
+    for (let k = 1; k <= 6; k++) E(by['tail' + k], 0, Math.sin(t * 2.1 - k * .55) * .10 * still, Math.sin(t * 1.6 - k * .6) * .13 * still);
+    const twitch = Math.max(0, Math.sin(t * 2.7) - .93) * 5; by.catEarL.q.setFromAxisAngle(Z, twitch * .5); by.catEarR.q.setFromAxisAngle(Z, -Math.max(0, Math.sin(t * 1.9 + 2) - .94) * 3);
+    rig.solve();
+    this.expression(dt, d);
+  }
+
+  /** Room overhead squashes the hat instead of letting it pass through a sound beam. `room` is in character units. */
+  fitHat(room: number) { const h = this.tessa.rig.by.hat; h.length = clamp((room - h.P.y - .02) / .235, .55, 1); }
+
+  private hairStretch(shape: Shape, lift: number) {
+    const top = 1.26 + this.tessa.rig.hipShift.y, floorAt = (top - .03 + lift) / .28;     // hair stops at the floor
+    return Math.min(shape.hair, Math.max(1, floorAt));
+  }
+
+  private placeBottle(sip: number, tip: number) {
+    const { rig } = this.tessa, head = rig.by.head, chest = rig.by.upperChest, h = .165; this.bottle.scale = .44;
+    const hold = rig.point(chest, V(-.045, -.10, .265)), lips = rig.point(head, V(0, -.0185, .090));
+    const qHold = new THREE.Quaternion().setFromAxisAngle(X, -.08), qSip = head.R.clone().multiply(new THREE.Quaternion().setFromAxisAngle(Y, -.80)).multiply(new THREE.Quaternion().setFromAxisAngle(X, -lerp(1.15, 1.72, tip)));
+    this.bottle.quaternion.slerpQuaternions(qHold, qSip, sip);
+    const mouth = hold.clone().add(V(0, h, 0)).lerp(lips, sip);
+    this.bottle.position.copy(mouth).sub(V(0, h, 0).applyQuaternion(this.bottle.quaternion));
+  }
+
+  private goal(name: PoseName, S: 'L' | 'R', shape: Shape): ArmGoal {
+    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = shape.hands, k = G - 1;
+    const chest = (x: number, y: number, z: number) => rig.point(by.upperChest, V(x, y, z)), head = (x: number, y: number, z: number) => rig.point(by.head, V(x, y, z));
+    const A = (p: THREE.Vector3, pole: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3, curl: number, index = curl): ArgT => ({ p, pole, fingers, palm, curl, index });
+    // Enlarged hands need more clearance; every goal backs the wrist off along the fingers by the extra hand length.
+    const reach = (g: ArgT, amount = .085) => { g.p.addScaledVector(g.fingers.clone().normalize(), -k * amount); return g; };
+    const rest = () => A(sh.clone().add(V(s * (.062 + k * .055), -.478, .035 + k * .02)), V(s * .35, 0, -1), V(s * .05, -1, .10), V(-s, 0, -.28), .34, .22);
+    switch (name) {
+      case 'think': return S === 'R' ? reach(A(head(-.052 - k * .02, -.105, .100), V(-.55, -1, .12), V(.42, .86, -.10), V(.35, .12, -.93), 1.05, .16), .10) : A(sh.clone().add(V(-.04 + k * .06, -.33, .19 + k * .04)), V(1, -.45, -.35), V(-1, .12, .12), V(0, .2, -1), .45);
+      case 'inspectHands': return reach(A(chest(s * (.125 + k * .075), -.085, .27 + k * .05), V(s * .8, -1, -.1), V(s * .10, 1, .22), V(-s * .18, .15, -1), .16 + .05 * Math.sin(this.t * 3)), .075);
+      case 'cheeks': return reach(A(head(s * (.084 + k * .03), -.108, .112), V(s * .75, -1, -.1), V(-s * .10, 1, .02), V(-s, .05, -.35), .22), .085);
+      case 'balance': return A(sh.clone().add(V(s * (.30 - k * .02), -.285 + Math.sin(this.t * 4.2 + s) * .035 * (.4 + this.dir.wobble), .10)), V(s * .2, -.6, -1), V(s, -.05, .30), V(0, -1, .15), .14);
+      case 'clasp': return A(rig.point(by.spine, V(s * (.052 + k * .075), .060, .215 + k * .06)), V(s, -.1, -.35), V(-s * .75, -.62, .22), V(-s * .15, .1, -1), .40);
+      case 'holdSkirt': return A(sh.clone().add(V(s * (.035 + k * .05), -.44, .13)), V(s, 0, -.5), V(-s * .15, -1, .05), V(-s * .5, 0, -1), .25);
+      case 'fist': return S === 'R' ? A(chest(-.10 - k * .06, -.12, .24), V(-.8, -1, -.1), V(.25, 1, .15), V(.55, .1, -1), 1.55) : rest();
+      case 'guard': return reach(A(chest(s * (.070 + k * .06), -.055, .215), V(s * .8, -1, 0), V(-s * .20, 1, .12), V(-s * .75, 0, -.6), 1.15), .06);
+      case 'hairLock': return S === 'R' ? reach(A(chest(-.115, -.045, .235), V(-.8, -1, 0), V(.10, .75, .35), V(.25, .1, -1), .85, .7), .08) : rest();
+      case 'hold': case 'sip': {
+        if (S === 'L') return name === 'sip' ? A(chest(.045, -.20, .19), V(1, -.5, -.3), V(-.8, .2, .3), V(0, .1, -1), .45) : A(sh.clone().add(V(.03, -.36, .17)), V(1, -.4, -.4), V(-.7, .1, .6), V(0, 1, 0), .3);
+        const q = this.bottle.quaternion, up = V(0, 1, 0).applyQuaternion(q), f = V(.42, 0, .90).applyQuaternion(q), n = V(.90, 0, -.42).applyQuaternion(q);
+        return A(this.bottle.position.clone().addScaledVector(up, .062).addScaledVector(f, -.078 * G).addScaledVector(n, -.036 * G), V(-.8, -1, .05), f, n, .98 / Math.sqrt(G));
+      }
+      default: return rest();
+    }
+  }
+
+  private expression(dt: number, d: Direction) {
+    const want: FaceParams = { ...NEUTRAL_FACE, ...MOODS[d.mood] }, f = this.face;
+    want.lookX = clamp((Math.atan2(d.look.x, 3) + this.yaw * .4) * .9, -1, 1) * .55 + clamp(this.yaw * .6, -.45, .45); want.lookY = clamp(this.pitch * 1.3, -.8, .7);
+    if (d.talking && d.mood !== 'drinking') { const m = Math.max(0, Math.sin(this.t * 13) * .6 + Math.sin(this.t * 8.1) * .4); want.open = Math.max(want.open * .5, .12 + m * .42); want.wobble *= .3; }
+    const r = 1 - Math.exp(-11 * dt); for (const k of Object.keys(f) as (keyof FaceParams)[]) f[k] += (want[k] - f[k]) * (k === 'blush' || k === 'sweat' ? r * .3 : k === 'open' && d.talking ? Math.min(1, r * 2) : r);
+    if (this.t > this.blinkAt) { this.blink = 1; this.blinkAt = this.t + 2.2 + Math.random() * 3.2; }
+    this.blink = Math.max(0, this.blink - dt * 6.5); const c = Math.sin(Math.min(1, this.blink) * Math.PI);
+    this.tessa.face.draw({ ...f, blinkL: Math.max(f.blinkL, c), blinkR: Math.max(f.blinkR, c) });
+  }
+}
+type ArgT = ArmGoal;
+
+/** Orientation whose +Y runs along the fingers and +Z leaves the palm. */
+function basis(f: THREE.Vector3, n: THREE.Vector3) {
+  const y = f.clone().normalize(), z = n.clone().addScaledVector(y, -n.dot(y)); if (z.lengthSq() < 1e-6) z.copy(Math.abs(y.y) < .9 ? Y : X).addScaledVector(y, 0); z.normalize();
+  const x = V().crossVectors(y, z).normalize(); z.crossVectors(x, y);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
