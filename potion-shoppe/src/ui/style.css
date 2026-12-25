@@ -115,3 +115,5 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 #poses { position: absolute; left: 0; bottom: calc(100% + 10px); display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: min(23rem, calc(100vw - 2 * var(--pad))); padding: 8px; background: #1c1630f2; border: 2px solid var(--gold); border-radius: 18px; box-shadow: 0 3px 12px #3a180866; z-index: 4; } #poses[hidden] { display: none; }
 #poses button { min-height: 46px; padding: 0 .3em; border-radius: 12px; border: 1.5px solid #ffffff30; font-weight: 600; font-size: 1rem; line-height: 1.05; } #poses [aria-pressed=true] { border-color: var(--gold); background: #ffffff1c; color: var(--gold2); }
 #openPoses[aria-expanded=true] { color: var(--gold2); }
+/* Bottle pictures are drawn with white glass, which needs a dark line around it on the pale cards. */
+.entry img, #mix img, #stock img { filter: drop-shadow(.8px 0 #43305f) drop-shadow(-.8px 0 #43305f) drop-shadow(0 .8px #43305f) drop-shadow(0 -.8px #43305f); }

@@ -149,7 +149,7 @@ export class Shop {
 
   private beams() {
     const c = new Carpenter(true), y = LANDMARKS.beam;
-    c.board(0, y + .16, WALL_Z + .16, HALF_W * 2, .32, .30, TONE.beam); c.board(0, 2.71, WALL_Z + .07, HALF_W * 2, .20, .14, TONE.beam); for (const x of [-2.52, 2.52]) c.board(x, 2.68, WALL_Z + .36, .22, .20, .46, TONE.beam, 'z'); this.back.group.add(c.build(this.wood, this.ink, this.shell));
+    c.board(0, y + .16, WALL_Z + .16, HALF_W * 2, .32, .30, TONE.beam); c.board(0, 2.71, WALL_Z + .07, HALF_W * 2, .20, .14, TONE.beam); this.back.group.add(c.build(this.wood, this.ink, this.shell));
     this.tops.forEach((t, i) => t.group.add(new Carpenter(true).board(i ? 3.13 : -3.13, y + .13, (FRONT_Z + WALL_Z) / 2 + .3, .34, .26, FRONT_Z - WALL_Z - .4, TONE.beam, 'z').build(this.wood, this.ink)));
     for (const s of [-1, 1] as const) {   // the tie beam above Tessa is jointed so it can give way
       const b = new Carpenter(true); b.board(-s * 1.55, 0, 0, 3.1, .22, .22, TONE.beam); this.flap(b.build(this.wood, this.ink), new THREE.Vector3(s * 3.1, y + .11, 0), s, 'beam');
