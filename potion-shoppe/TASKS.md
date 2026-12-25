@@ -63,7 +63,7 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Tried and dropped.** Skipping the countryside while it is out of sight: it is only 3 to 4% of the triangles.
 
-**Known rough spots.** Muscle, balloon and hands still cut into each other at the largest doses; the widest wings run off the sides of the screen around doses 9 to 12.
+**Known rough spots.** Muscle, balloon and hands still cut into each other at the largest doses; fuzz on a furry balloon stretches into large spots; wings past about 12 doses run off the screen.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
