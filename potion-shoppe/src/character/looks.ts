@@ -55,7 +55,7 @@ export const PATTERN_LIB = `
   }`;
 
 /** On a sleeve, a print runs around the arm and along it, so whole motifs sit on it instead of being pulled across. */
-export const SLEEVE_PRINT = `{ vec2 ar = arm(vRest); float turn_ = vToonUv.x / .7226, n_ = uPatN; vec3 p_ = vRest;
+export const SLEEVE_PRINT = `{ vec2 ar = arm(vRest); float turn_ = atan(vRest.x, vRest.z - .01) / 6.28318, n_ = uPatN; vec3 p_ = vRest;
   if (ar.y < .064 && ar.x > .04) { float sg = vRest.x < 0. ? -1. : 1.; vec3 q_ = vec3(vRest.x * sg - .135, vRest.y - 1.284, vRest.z - armZ(ar.x)); n_ = floor(uPatN * .42 + .5); turn_ = atan(q_.z, dot(q_.xy, vec2(.738, .674))) / 6.28318; p_.y = ar.x * .4063 * uPatN / n_; }
   diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, n_, p_, turn_); }`;
 

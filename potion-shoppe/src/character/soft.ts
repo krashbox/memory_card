@@ -53,14 +53,14 @@ const COLS = 24, ROWS = 8, LAP = [7, 16], OUT = V(0, .7, .7), v0 = V();
 export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC;
   // How far cloth at p must move outward to lie on top of her arms, falling away from them like a tent.
   float armLift(vec3 p) {
-    if (uArmC.w <= 0.) return 0.; vec3 n = normalize(p - uArmC.xyz), up = vec3(0.); float h = 0.;
+    if (uArmC.w <= 0.) return 0.; vec3 n = normalize(p - uArmC.xyz); float h = -uArmC.w;
     for (int i = 0; i < 4; i++) {
       vec3 a = uArmA[i].xyz, d = uArmB[i].xyz - a, w = p - a; float b = dot(n, d), dd = dot(d, d), f = dot(n, w), s = clamp((dot(d, w) - f * b) / max(dd - b * b, dd * .02), 0., 1.), t = s * b - f, rho = length(w + n * t - d * s), r = mix(uArmA[i].w, uArmB[i].w, s);
       h = max(h, (t + (rho < .7 * r ? sqrt(r * r - rho * rho) : .714 * r - (rho - .7 * r) * .95)) * (1. - smoothstep(.10, .19, t / uArmC.w)));
     }
     return h;
   }
-  vec3 armOver(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * armLift(p) : vec3(0.); }
+  vec3 armOver(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * max(armLift(p), 0.) : vec3(0.); }
 `;
 /** GLSL shared by the cloth, its outline and its shadow. */
 export const DROP_LIB = `
@@ -150,7 +150,7 @@ export class Soft {
     const by = tessa.rig.by, chain = (n: string, k: number) => Array.from({ length: k }, (_, i) => by[n + (i + 1)]);
     this.hair = ['hairB', 'hairL', 'hairR'].map((n) => new Strand(chain(n, 4), 2, [13, 5], .06)); this.tail = new Strand(chain('tail', 6), 2, [12, 6], .5);
     this.drapes = Object.entries(DRAPES).map(([n, d]) => new Drape(n, tessa.meshes[n], d.lining ? tessa.meshes[d.lining] : undefined));
-    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], d.uniforms); { const { uArmA, uArmB, uArmC } = this.drapes[0].uniforms; Object.assign(tessa.arms, { uArmA, uArmB, uArmC }); }
+    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], d.uniforms); { const { uArmA, uArmB, uArmC } = this.drapes[0].uniforms; Object.assign(tessa.arms, { uArmA, uArmB, uArmC, uArmHair: { value: 1 } }); }
   }
   /** Balls that stand in for her body, in her own frame: for hair and cloth to rest on, and for the room to bump into. */
   private body(scaleBall: number, middle: number) {
@@ -173,10 +173,11 @@ export class Soft {
   cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {
+    this.tessa.arms.uArmHair.value = this.tessa.meshes.capelet.visible ? 1 : 0;
     const { by } = this.tessa.rig, c = this.carry, u = this.drapes[0].uniforms, out = (p: THREE.Vector3) => p.multiplyScalar(c.size).applyQuaternion(c.q).add(c.at);
     const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0);
     (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
-      put(i * 2, A.P.clone().lerp(F.P, .30), F.P.clone(), .058, .056); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056, .046); });
+      put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058, .056); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056, .046); });
   }
   /** The same balls in the world, for debris to bump into. */
   world(): Ball[] { const c = this.carry; return this.balls.map((b) => ({ c: b.c.clone().multiplyScalar(c.size).applyQuaternion(c.q).add(c.at), r: b.r * c.size })); }

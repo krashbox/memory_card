@@ -150,7 +150,7 @@ export class Tessa {
     const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
     const pat = (this.pattern[mesh] = { kind: { value: 0 }, color: { value: new THREE.Color() }, count: { value: 1 } }), patUniforms: Record<string, THREE.IUniform> = fabric ? { uPat: pat.kind, uPatA: pat.color, uPatN: pat.count, uTrimW: this.trim.width, uTrimC: this.trim.color } : {};
     const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) ' + (mesh === 'turtleneck' ? SLEEVE_PRINT : mesh === 'hat_cloth' ? hatStars(source) : 'diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, around(vRest));') : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
-    const T = (o: ToonOptions) => toonMaterial({ ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : o.displace, uniforms: { ...o.uniforms, ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
+    const T = (o: ToonOptions) => toonMaterial({ ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : mesh === 'bra' ? 'transformed -= normal * uTuck * 1.6 * smoothstep(1.25, 1.31, position.y);' : o.displace, uniforms: { ...o.uniforms, ...(mesh === 'bra' ? { uTuck: this.tuck.torso } : {}), ...shineUniforms, ...clothUniforms, ...patUniforms, ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';
@@ -188,8 +188,9 @@ export class Tessa {
             float line = (1. - smoothstep(.02 + .035 * taper, .02 + .035 * taper + hw, s1)) * taper + (1. - smoothstep(.015, .015 + hw, s2)) * smoothstep(.35, .6, vToonUv.y) * (1. - smoothstep(.7, .95, vToonUv.y));
             diffuseColor.rgb *= 1. - .42 * clamp(line, 0., 1.) * (1. - smoothstep(.10, .5, hw));`,
           post: `vec3 vn = normalize(vToonN);
-            float strand = sin(hx * 5. + hr * 20.) * .060 + sin(hx * 11. + hr * 9.) * .025;
-            float ring = 1. - smoothstep(.035, .055, abs(vn.y * .62 + vn.z * .30 + strand - .56 - hr * .05));
+            // One band of light around the head, cut by each lock into a spearhead with a sharp notch.
+            float crown = smoothstep(1.500, 1.520, vRest.y), at_ = mix(vn.y * .62 + vn.z * .30 - .55 - hr * .035, (vRest.y - 1.578 - hr * .012 - .030 * normalize(vToonV).y) * 3.2, crown), wide = .062 * (1. - pow(abs(hx * .9 + .15 - hr * .3), 1.4)) - .030 * max(0., 1. - abs(hx - .30 + hr * .5) * 7.);
+            float ring = smoothstep(0., .010 + fwidth(at_), wide - abs(at_));
             ring *= 1. - smoothstep(.30, .38, vToonUv.y) * (1. - smoothstep(.56, .66, vToonUv.y));
             outgoingLight += ring * mix(uHair, vec3(.45, .60, 1.), .5) * .26 * litK;`,
         }), ink: '#0f1440',

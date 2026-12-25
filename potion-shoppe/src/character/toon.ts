@@ -59,7 +59,7 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
   if (cage) vs = vs.replace('#include <common>', `#include <common>\nuniform vec3 uCageSize;\n${CAGE_LIB}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${normals ? 'transformed = cageP;' : '{ vec3 cn = vec3(0., 1., 0.); cage(transformed, cn); }'}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 cageP; cage(cageP, objectNormal);');
   return vs;
 }
-const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB).replace('#include <skinning_vertex>', '#include <skinning_vertex>\n{ vec3 ov = armOver(transformed); float ol = length(ov); if (ol > 0.) transformed += ov / ol * (ol + .020 * uArmC.w * smoothstep(0., .02 * uArmC.w, ol)) * smoothstep(1.435, 1.36, position.y); }');
+const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) transformed += normalize(transformed - uArmC.xyz) * clamp(.013 * uArmC.w + .72 * armLift(transformed), 0., .08 * uArmC.w) * smoothstep(1.435, 1.36, position.y);');
 const NEARER = '\n{ float nk = uNearer * smoothstep(1.435, 1.385, position.y); vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
@@ -144,7 +144,7 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer' | 'arms'> = {}, back = 1): THREE.Material {
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer' | 'arms'> = {}, back = 1): THREE.Material {      // the line thins out toward the tip of a lock
   const key = new THREE.Color(color).getHexString() + scale;
   const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
@@ -172,7 +172,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         vec3 vn = normalize( mat3( modelViewMatrix ) * objectNormal );
         vec2 cn = ( projectionMatrix * vec4( vn, 0. ) ).xy;
         cn = cn / max( length( cn ), 1e-5 );
-        gl_Position.xy += cn * uOutlinePx * uScale * 2. / uResolution * gl_Position.w;`);
+        gl_Position.xy += cn * uOutlinePx * uScale${soft.nearer ? ' * (1. - smoothstep(.72, .985, uv.y))' : ''} * 2. / uResolution * gl_Position.w;`);
   };
   const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER); } };
   m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + !!soft.nearer + !!soft.arms + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
