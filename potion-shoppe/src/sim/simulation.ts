@@ -3,7 +3,7 @@ import { LOW, SETTLE, SLUMP, STANCES, canSit, hipsIn, isLow, upright, type Low, 
 import { isTimes, restOf, type Tuning } from './sandbox';
 import { ADDED, CATALOG, MULTIPLIED, PROPORTIONS, byId, type Channel, type ComboId, type EffectSpec, type ModifierOp, type Added, type Multiplied, type Timing } from './catalog';
 import { GARMENTS, STRAIN, TOES, freshOutfit, freshPiece, isHurt, strainOn, toeStrain, type GarmentId, type GarmentState } from './garments';
-import { ballOf } from './ball';
+import { ballOf, footRise } from './ball';
 import { OUTFITS, outfitById, type OutfitId } from './outfits';
 
 /**
@@ -140,10 +140,10 @@ export class Simulation {
   /** Asks for a position. Returns why she cannot take it, if she cannot. */
   pose(p: Stance): string | null { const why = isLow(p) ? canSit(this.shape()) : null; if (why) return why; this.stance = p; if (this.ducking || p === 'stand') this.stubborn = true; this.ducking = false; this.riseAt = Infinity; return null; }
   /** How far her head is below its standing height, in her own size. */
-  sunk(s = this.shape()): number { const least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * s.feet * least; let d = 0; for (const p of LOW) if (this.posture[p] > 0) d += ease(this.posture[p]) * (legs - hipsIn(p, s, legs) + SLUMP[p]); return Math.max(0, d); }
+  sunk(s = this.shape()): number { const least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * footRise(s.feet) * least; let d = 0; for (const p of LOW) if (this.posture[p] > 0) d += ease(this.posture[p]) * (legs - hipsIn(p, s, legs) + SLUMP[p]); return Math.max(0, d); }
   private settle(h: number, s: Shape) {
     const tall = this.height(s); if (this.wasTall < 0) this.wasTall = tall; const whole = this.damage, k = s.room, over = (!whole.beam ? LANDMARKS.beam : LANDMARKS.ceiling) * k, soon = tall + Math.max(0, (tall - this.wasTall) / h) * SETTLE * 1.1; this.wasTall = tall;
-    const able = !canSit(s), least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * s.feet * least, seated = tall - s.scale * (legs - hipsIn('sit', s, legs));
+    const able = !canSit(s), least = Math.min(s.legL, s.legR), legs = LEG_SPAN * s.legs * least + ANKLE * footRise(s.feet) * least, seated = tall - s.scale * (legs - hipsIn('sit', s, legs));
     if (tall < over * .86) { this.stubborn = false; }
     if (!this.ducking && !this.stubborn && !isLow(this.stance) && able && !whole.beam && soon > over * .93 && seated < over * .97) { this.ducking = true; this.riseAt = Infinity; this.events.push({ type: 'posture', change: 'sat' }); }
     if (this.ducking) {
@@ -433,7 +433,7 @@ export class Simulation {
   }
 
   /** Barefoot standing height in metres, excluding hat. */
-  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + ballOf(s.inflate).raise + LEG_SPAN * (s.legs * Math.min(s.legL, s.legR) - 1) + ANKLE * (s.feet * Math.min(s.legL, s.legR) - 1) + HEAD_SPAN * (s.head - 1)); }
+  height(s = this.shape()): number { return s.scale * (BASE_HEIGHT + ballOf(s.inflate).raise + LEG_SPAN * (s.legs * Math.min(s.legL, s.legR) - 1) + ANKLE * (footRise(s.feet) * Math.min(s.legL, s.legR) - 1) + HEAD_SPAN * (s.head - 1)); }
   /** Height of the soles above the floor caused by buoyancy, limited by whatever is overhead. */
   lift(s = this.shape()): number {
     const free = this.freeLift(s); if (this.damage.ceiling) return free;

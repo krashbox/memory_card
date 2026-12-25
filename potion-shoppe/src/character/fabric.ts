@@ -19,8 +19,11 @@ export const FABRICS: Record<string, Fabric> = {
     when: 'uShort > .5', fray: .010,
     hole: `${side} vec2 a = arm(p); float h = gap(m, vec3(.142, 1.30, .055), vec3(.030, .055, .040) * k * s);
       h = max(h, gap(m, vec3(.108, 1.145, .070), vec3(.045, .068, .034) * k * (1.75 - s)));
-      h = max(h, gap(p, vec3(-.045, 1.20, -.055), vec3(.030, .075, .05) * k));
-      if (a.y < .075) { h = max(h, slit((a.x - 1. + .55 * k * s) / (.55 * k * s + .001), p.z - armZ(a.x), .020 * k)); h = max(h, .03 * k * s - length(vec2((a.x - .50) * .36, (p.z - armZ(a.x) + .02) * 1.2)) + jag(p) * .6 - .008);
+      h = max(h, gap(p, vec3(-.045, 1.20, -.055), vec3(.030, .075, .05) * k)); h = max(h, gap(p, vec3(.040, 1.225, .10), vec3(.020, .052, .06) * max(0., k - .2) * 1.25));
+      if (a.y > .075) h = max(h, slit((.985 + .13 * k * s - p.y) / (.13 * k * s + .001), m.x - .094, .017 * k));      // the side seams come undone from the hem
+      if (a.y < .075) { // The sleeve gives over the biceps first, then the elbow; both open toward the front.
+        h = max(h, gap(m, vec3(.226, 1.186, .072), vec3(.036, .058, .046) * k * (1.6 - .6 * s))); h = max(h, gap(m, vec3(.300, 1.100, .092), vec3(.024, .040, .040) * max(0., k - .25) * 1.33 * s));
+        h = max(h, slit((a.x - 1. + .55 * k * s) / (.55 * k * s + .001), p.z - armZ(a.x), .020 * k)); h = max(h, .03 * k * s - length(vec2((a.x - .50) * .36, (p.z - armZ(a.x) + .02) * 1.2)) + jag(p) * .6 - .008);
         if (uShort > .5) h = max(h, (a.x - .34) * .4); }`,
     displace: 'vec2 ta = arm(position); if (ta.y < .085) transformed -= vec3(sign(position.x) * .113, -.125, .141) * uTaut * .34 * smoothstep(.62, 1., ta.x);',
     crease: [.112, 1.20, .05],
@@ -55,7 +58,7 @@ export const FABRICS: Record<string, Fabric> = {
       h = max(h, gap(m, vec3(.150, .22, -.045), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
       h = max(h, p.y - .790);      // the shorts take over from here
       // Toes first: the tip wears through, then the knit rolls back over the foot.
-      float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .11) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, .030, tv - 1.); h = max(h, p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007); }`,
+      float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .13) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, -.090, tv - 1.), back = p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007; h = max(h, min(back, .116 - p.y + (tri(atan(q.x, q.y) * 5.) - .5) * .016 + (tri(atan(q.x, q.y) * 13.) - .5) * .008)); }`,
     crease: [.09, .47, .03],
   },
   boot: {

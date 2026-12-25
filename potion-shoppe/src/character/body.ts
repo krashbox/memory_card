@@ -9,7 +9,8 @@ import { DROP_LIB, DROP_MOVE } from './soft';
  * keeps layers in order because it only ever moves points outward along the same lines, so cloth stays outside skin.
  *
  * aBody.x  how much a point belongs to the torso (1), limbs and head (0), or hangs over the body like hair (2)
- * aBody.z  the same as x, except that the shorts ride the ball in one piece
+ * aBody.z  how far a point goes along with the ball: 1 from shoulders to hips, fading down each limb. Below 0 it is a
+ *          foot instead, by as much as the foot bone moves it
  * aBody.y  how far out the layer sits: 1 for skin, a little more for each layer above it
  */
 interface Muscle { at: [number, number, number]; size: [number, number, number]; out: number }
@@ -24,25 +25,35 @@ const MUSCLES: Muscle[] = [
   { at: [.070, 1.334, -.012], size: [.056, .040, .046], out: .020 },  // neck to shoulder
   { at: [.130, 1.170, -.020], size: [.044, .090, .070], out: .026 },  // back, seen from the front as a taper
   { at: [.066, 1.250, .070], size: [.064, .034, .050], out: .007 },   // collarbone
+  { at: [.112, 1.050, .030], size: [.050, .080, .080], out: .013 },   // sides of the waist
+  { at: [.140, .900, .000], size: [.060, .085, .085], out: .012 },    // hips
   { at: [.098, .700, .086], size: [.050, .115, .050], out: .022 },    // front of the thigh
-  { at: [.152, .650, .034], size: [.044, .105, .062], out: .019 },    // outside of the thigh
+  { at: [.150, .625, .034], size: [.042, .105, .062], out: .013 },    // outside of the thigh
   { at: [.092, .560, .070], size: [.034, .045, .040], out: .010 },    // above the knee
   { at: [.100, .650, -.062], size: [.054, .115, .044], out: .015 },   // back of the thigh
   { at: [.134, .372, -.022], size: [.050, .074, .048], out: .024 },   // calf
 ];
 /** Points on the ball follow her hips alone, so swinging arms and legs cannot pull it out of shape. */
-export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * min(aBody.z, 1.) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; } }\n#endif';
+export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; } }\n#endif';
+/** Rest position of the ankle, seen from above. */
+const ANKLE_X = .154, ANKLE_Z = .024;
 const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
   attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig;
+  uniform vec3 uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
+    if (aBody.z < 0. && uFoot.x > 1.001) {      // big feet reach outward and forward from the ankle, which stays the width of a leg
+      float t = smoothstep(.062, .128, p.y), u = smoothstep(.12, .30, p.y), side = p.x < 0. ? -1. : 1., have = mix(1., uFoot.y, -aBody.z), want = mix(mix(uFoot.x, uFoot.z, t), 1., u); vec2 c = vec2(side * mix(${ANKLE_X}, .138, u), mix(${ANKLE_Z}, .030, u));
+      p.xz = c + ((p.xz - c) * want + vec2(side * .040, .030) * (uFoot.x - 1.) * (1. - t)) / have;
+    }
     if (uBuild.x > 0. && aBody.x < 1.5) {
-      vec3 q = vec3(abs(p.x), p.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
-      ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)}, ${m.out.toFixed(4)});`).join('\n      ')}
-      o *= uBuild.x; g *= uBuild.x * m; p += n * (o * (1. + min(aBody.y - 1., .3) * .9) + .26 * max(0., uBuild.x - 1.) * min(aBody.y - 1., .5) * clamp(o / .012, 0., 1.)); n = normalize(n - (g - n * dot(g, n)));
+      // Read where the skin under this layer is, so that cloth and skin swell by the same amount.
+      float wide = 1. + .14 * max(0., uBuild.x - 1.); vec3 sk = p - n * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
+      ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
+      o *= uBuild.x; g *= uBuild.x * m; p += n * (o + min(aBody.y - 1., .5) * .22 * o); n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
@@ -57,22 +68,25 @@ export const BODY_LIB = `
       vec3 d = vec3(abs(p.x) - .062, p.y - 1.212, p.z - .085) / vec3(.066, .062, .085); float e = torso * uGlass.x * exp(-dot(d, d)); p.z += .042 * e * over; p.x += sign(p.x) * .010 * e * smoothstep(0., .04, abs(p.x));
       n = normalize(n + torso * uGlass.x * exp(-dot(d, d)) * vec3(sign(p.x) * d.x * .55 * smoothstep(0., .04, abs(p.x)), d.y * .75, .15));
     }
-    float w = uBallA.x * min(aBody.z, 1.); if (w <= 0.) return;
+    float w = uBallA.x * clamp(aBody.z, 0., 1.); if (w <= 0.) return;
+    // The crop top and shorts stretch until they meet, so the ball is one smooth colour.
+    if (aBody.y > 1.20 && aBody.y < 1.22) p.y -= uBallA.x * .088 * (1. - smoothstep(1.118, 1.24, p.y)); if (aBody.y > 1.165 && aBody.y < 1.18) p.y += uBallA.x * .045 * smoothstep(.93, .998, p.y);
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
     if (aBody.x > 1.5) {      // hair lies over the ball
       vec3 d = (p - middle) / size; float r = length(d), far = max(r, 1.045 + .05 * clamp(r, 0., 1.)); if (p.y < ${(1.40).toFixed(2)}) { p = mix(p, middle + d / max(r, 1e-4) * far * size, w); if (r < 1.1) n = normalize(mix(n, d / size, w * .5)); } return;
     }
-    vec3 u = (p - vec3(0., 1.075, 0.)) / vec3(.160, .310, .125); float r = max(length(u), 1e-4); vec3 d = u / r;
-    p = mix(p, middle + d * size * pow(r, .12) * (1. + .16 * min(aBody.y - 1., .5)), w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
+    // Her height becomes the angle up or down the ball, so she is spread evenly over it and closed underneath.
+    float dy = p.y - 1.075, el = dy > 0. ? 1.36 * pow(min(dy / .290, 1.1), 1.6) : -1.55 * min(-dy / .300, 1.); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
+    p = mix(p, middle + d * size * (1. + .07 * min(aBody.y - 1., .5)), w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
-const OVER_LAYER: Record<string, number> = { bra: 1.16, shorts: 1.16, tights: 1.16, turtleneck: 1.30, trousers: 1.30, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
+const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1.16, turtleneck: 1.30, trousers: 1.30, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
 /** Meshes that sit on the head or stand apart from the body, which never change shape this way. */
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, uJig: { value: new THREE.Vector4() } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Feet: size, what the bone already gives, and the size of the ankle */ uFoot: { value: new THREE.Vector3(1, 1, 1) }, uJig: { value: new THREE.Vector4() } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   /** The same for the mesh of one hanging garment. */
@@ -86,10 +100,15 @@ export class BodyShape {
   /** Works out which points belong to the torso from their bone weights. */
   prepare(mesh: string, g: THREE.BufferGeometry, bones: string[]) {
     const p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, out = new Float32Array(p.count * 3), whole = /^(skirt|belt|clasp|capelet)/.test(mesh), base = mesh === 'shorts', layer = OVER_LAYER[mesh] ?? 1;
-    const torso = new Set(TORSO.map((n) => bones.indexOf(n)));
+    const torso = new Set(TORSO.map((n) => bones.indexOf(n))), foot = new Set(bones.map((n, i) => (/^(foot|toe)/.test(n) ? i : -1)).filter((i) => i >= 0)), sm = THREE.MathUtils.smoothstep;
     for (let i = 0; i < p.count; i++) {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
-      out.set([w, layer, base ? 1 : w], i * 3);
+      const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
+      if (!whole && mesh !== 'hair') {
+        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = x > .135 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .84, .93)) * (1 - sm(y, 1.335, 1.395));
+        let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .30) ball = -Math.max(f, 1e-3);
+      }
+      out.set([w, layer, ball], i * 3);
     }
     g.setAttribute('aBody', new THREE.BufferAttribute(out, 3));
   }
