@@ -1,0 +1,47 @@
+# Potion Shoppe (prototype)
+
+A single-player 3D browser game. Tessa Belladonna, a 26-year-old alchemist, tests unlabeled potions on herself and writes down what happens. TypeScript, Three.js and Vite. Everything runs locally: no accounts, services or network calls after loading.
+
+**This is a prototype.** Tessa and the shop are placeholder 3D models, not final art. See [docs/CHARACTER.md](docs/CHARACTER.md) for what they are made from and how to replace them.
+
+## Run it
+
+Needs Node 22 or newer.
+
+```sh
+cd potion-shoppe
+npm install
+npm run dev        # open the printed address; the "Network" address works from a phone on the same Wi-Fi
+```
+
+| Command | What it does |
+|---|---|
+| `npm run build` | Type-check and build a static site into `dist/` |
+| `npm run preview` | Serve that build |
+| `npx vite build --mode single` | One self-contained HTML file in `dist-single/` |
+| `npm test` | Simulation and save tests |
+| `npm run check:browser` | Acceptance checks in headless Chromium against `dist/`. Needs Playwright; add `-- --captures` to refresh `docs/captures` |
+
+## Play
+
+Choose a bottle on the shelves (or from the tray on narrow screens), choose a dose, press **Drink**. A bottle gets its name once the result is visible. Effects stack until you use the **Neutralizer**, which is always at the bottom right.
+
+Keyboard: arrows choose a bottle, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal. The menu has a height readout, reduced motion, a bottle list, room restoration and a scene reset.
+
+The journal, bottle assignments and settings are kept in the browser's local storage. Active effects are deliberately not saved; reloading finds Tessa at her normal size.
+
+## How it fits together
+
+| Path | Role |
+|---|---|
+| `src/sim/catalog.ts` | All 50 potions by stable ID, doses, and the opening roster. `effect: null` means not built, and such potions are never placed on a shelf |
+| `src/sim/simulation.ts` | Pure, deterministic game state in fixed 1/60 s steps. Tessa's shape is derived from effect records each time, so clearing the records is the cure |
+| `src/sim/save.ts` | Versioned local save |
+| `src/character/` | Rig solver, animation, painted face, toon materials, reactions and dialogue |
+| `src/world/` | Shop geometry, bottles, painted textures, camera |
+| `src/ui/` | Interface; talks to the game only through actions |
+| `tools/build_tessa.py` | Generates `src/character/tessa.glb` |
+
+For debugging, add `?debug` to the address to get `window.__shoppe`; `&manual=1` stops the clock so `__shoppe.step(seconds)` can drive it.
+
+`turntable.html` (dev server only) shows the character alone, for inspecting layers and expressions.

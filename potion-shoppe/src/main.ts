@@ -5,7 +5,7 @@ import { SOLE, Tessa } from './character/tessa';
 import { toonGlobals } from './character/toon';
 import { byId, DOSES } from './sim/catalog';
 import { SaveFile, type Store } from './sim/save';
-import { DRINK_LENGTH, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Shape } from './sim/simulation';
+import { BASE_HEIGHT, DRINK_LENGTH, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Shape } from './sim/simulation';
 import { Interface } from './ui/ui';
 import { Bottle } from './world/bottles';
 import { radial } from './world/paint';
@@ -172,11 +172,13 @@ async function start() {
 
     const w = innerWidth, h = innerHeight; if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(toonGlobals.uResolution.value); shop.ink.resolution.copy(toonGlobals.uResolution.value); }
     const dockTop = document.getElementById('controls')!.getBoundingClientRect().top, inv = document.getElementById('inventory')!, portrait = h >= w;
-    const floorLine = portrait ? inv.getBoundingClientRect().top : dockTop;
+    inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
+    const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = tray ? inv.getBoundingClientRect().top : dockTop;
     stage.update(calm() ? dt * .6 : dt, w / h, hatTop + bob, Math.max(.33 * S, (.20 + .24 * shape.hands) * S * (shape.hands > 1.6 ? 1 : .8)), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072);
     const px = S / stage.visibleHeight * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; shop.ink.linewidth = clamp(h * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 1.6);
     const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.set(0, .9 * S, .6 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
 
+    ui.speechAt(.5 - V(0, 1.46 * S * (sim.height(shape) / (S * BASE_HEIGHT)) + lift, 0).project(stage.camera).y / 2 - .03);
     ui.setBusy(!!d, changing || !!recover); ui.measure(save.data.settings.measure ? formatHeight(sim.height(shape)) + (lift > .02 ? `, floating ${formatHeight(lift)} up` : '') : null);
     if (draw) renderer.render(scene, stage.camera);
   }

@@ -8,7 +8,7 @@ import { BOTTLE_DESIGNS, Bottle } from './bottles';
 import { floorboards, plaster, radial, shingles, windowLight, woodGrain } from './paint';
 
 export const WALL_Z = -3.57;
-const HALF_W = 5.45, FRONT_Z = 2.35, RACK_X = 3.23, DOOR_X = -2.07, OPEN_X = 2.6;
+const HALF_W = 5.45, FRONT_Z = 2.35, APRON_Z = 7, RACK_X = 3.23, DOOR_X = -2.07, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
 /** Shelf bottles are a little oversized so their silhouettes read from across the room. */
 export const SHELF_SCALE = 1.12;
 const TONE = { rack: '#8c4a2b', rackDark: '#5c2b18', door: '#95512f', beam: '#6f3a22', trim: '#85462a', frame: '#7d4027' };
@@ -61,8 +61,8 @@ export class Shop {
 
   private surfaces() {
     const H = LANDMARKS.ceiling, wall = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z), new THREE.MeshBasicMaterial({ map: plaster() }));
-    const ft = floorboards(); ft.repeat.set(HALF_W * 2 / 5.4, (FRONT_Z - WALL_Z) / 2.7);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, 0, (FRONT_Z + WALL_Z) / 2), new THREE.MeshBasicMaterial({ map: ft }));
+    const ft = floorboards(); ft.repeat.set(HALF_W * 2 / 5.4, (APRON_Z - WALL_Z) / 2.7);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, 0, (APRON_Z + WALL_Z) / 2), new THREE.MeshBasicMaterial({ map: ft }));
     this.group.add(wall, floor);
     const decal = (g: THREE.BufferGeometry, map: THREE.Texture, opacity: number, order: number, color = '#ffffff') => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order })); m.renderOrder = order * .1; this.group.add(m); return m; };
     decal(new THREE.PlaneGeometry(4.3, 3.0).translate(1.55, 1.28, WALL_Z + .002), windowLight(.62, 3, 3, '#fff0b8'), .62, 1);
@@ -72,7 +72,7 @@ export class Shop {
     decal(new THREE.PlaneGeometry(HALF_W * 2, .7).rotateX(-Math.PI / 2).translate(0, .003, WALL_Z + .35), edge, .75, 2);
     decal(new THREE.PlaneGeometry(HALF_W * 2, .55).translate(0, LANDMARKS.beam - .275, WALL_Z + .004), edge, .55, 2);
     for (const s of [-1, 1]) decal(new THREE.PlaneGeometry(1.7, .55).rotateX(-Math.PI / 2).translate(s * RACK_X, .004, WALL_Z + .74), edge, .8, 3);
-    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (FRONT_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.group.add(receiver);
+    const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 })); receiver.receiveShadow = true; receiver.renderOrder = .5; this.group.add(receiver);
     const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 })); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.group.add(wallShade);
     const c = new Carpenter();
     const L = DOOR_X - .665, R = DOOR_X + .665; // baseboard, interrupted by the door
@@ -80,7 +80,7 @@ export class Shop {
     // cut-away side walls and foundation, seen only when the camera eases far back
     const plain = new Carpenter();
     for (const s of [-1, 1]) plain.board(s * (HALF_W + .09), H / 2, (FRONT_Z + WALL_Z) / 2, .18, H, FRONT_Z - WALL_Z, '#dcae7f');
-    plain.board(0, -.12, (FRONT_Z + WALL_Z) / 2, HALF_W * 2 + .5, .22, FRONT_Z - WALL_Z + .3, '#8a7c78');
+    plain.board(0, -.12, (APRON_Z + WALL_Z) / 2, HALF_W * 2 + .5, .22, APRON_Z - WALL_Z + .3, '#8a7c78');
     this.group.add(plain.build(new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), this.ink));
     this.group.add(c.build(this.wood, this.ink));
   }
@@ -185,7 +185,7 @@ export class Shop {
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(.14, .2, h * .45, 7).translate(0, h * .22, 0), trunk); t.add(tr);
       for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(h * .24, 2), leaf[(i + k) % 3]); b.position.set((k - 1) * h * .14, h * (.58 + (k === 1 ? .18 : 0)), k * .1); t.add(b); } this.group.add(t);
     }
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, FRONT_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.group.add(path);
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 40).rotateX(-Math.PI / 2).translate(0, -.23, APRON_Z + 20), new THREE.MeshBasicMaterial({ color: '#d9bd8e' })); this.group.add(path);
   }
 
   /** Opens broken structure just far enough to clear `reach` metres; debris keeps the widest opening. */

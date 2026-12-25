@@ -78,6 +78,8 @@ export class Interface {
   setBusy(drinking: boolean, changing: boolean) { document.body.classList.toggle('busy', drinking || changing); const d = $<HTMLButtonElement>('drink'); if (d.disabled !== drinking) d.disabled = drinking; }
   measure(text: string | null) { const m = $('measure'); m.hidden = text === null; if (text !== null && m.textContent !== text) m.textContent = text; }
   say(line: string) { const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), 1900 + line.length * 52); }
+  /** Keeps the bubble level with her head on wide screens. `y` is a fraction of the screen height. */
+  speechAt(y: number) { $('speech').style.setProperty('--head', `${Math.round(Math.min(.62, Math.max(.16, y)) * 200) / 2}%`); }
   hush() { $('speech').classList.remove('on'); }
   notice(text: string, ms = 3600) { const s = $('notice'); s.textContent = text; s.classList.add('on'); clearTimeout(this.noticeTimer); this.noticeTimer = window.setTimeout(() => s.classList.remove('on'), ms); }
 
