@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Ball } from '../character/soft';
 import { Rubble, type Part } from './rubble';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { bench, nook } from './bench';
+import { bench, garden, nook } from './bench';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import type { Body } from 'cannon-es';
@@ -148,7 +148,9 @@ export class Shop {
     // The left wall is turned a quarter: along it runs from the shop front to the back of the room, and out from it is towards her.
     const seat = nook(this.wood, this.ink, -.5, 1.02, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
     wall(depth, '#f7ead9', [], this.sides[0].group, new THREE.Vector3(-HALF_W, 0, zc), Math.PI / 2, seat.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(a.z - HALF_W, a.y, zc - b.x), b: new THREE.Vector3(b.z - HALF_W, b.y, zc - a.x) }))).add(seat.group);
-    wall(depth, '#e9d3bd', [{ x: -.1, w: 1.9 }], this.sides[1].group, new THREE.Vector3(HALF_W, 0, zc), -Math.PI / 2);
+    // The right wall is turned the other way: along it runs from the back of the room to the shop front.
+    const plants = garden(this.wood, this.ink, -.1, -1.42, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
+    wall(depth, '#e9d3bd', [{ x: -.1, w: 1.9 }], this.sides[1].group, new THREE.Vector3(HALF_W, 0, zc), -Math.PI / 2, plants.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(HALF_W - b.z, a.y, zc + a.x), b: new THREE.Vector3(HALF_W - a.z, b.y, zc + b.x) }))).add(plants.group);
     const kit = bench(this.wood, this.ink, 2.75, HALF_W, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
     wall(HALF_W * 2, '#efdac4', [{ x: -2.75, w: 1.7 }, { x: 2.75, w: 1.7 }], this.front.group, new THREE.Vector3(0, 0, FRONT_Z), Math.PI, kit.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(-b.x, a.y, FRONT_Z - b.z), b: new THREE.Vector3(-a.x, b.y, FRONT_Z - a.z) }))).add(kit.group);
     kit.corners.forEach((g, i) => { g.position.z = FRONT_Z; g.rotation.y = Math.PI; this.corners[i].group.add(g); });

@@ -129,7 +129,11 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
         ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(49., 83., 38.)) + sin(dot(vRest, vec3(90., -60., 70.))) * .22, fr = fract(sin(floor(fy) * 12.9) * 43.7), reach_ = ${((o.fabric.fray ?? 0) * 1.25).toFixed(4)} * min(1., uTear * 30.) * step(.52, fr) * fr, loose = th > 0. && th < reach_ && abs(fract(fy) - .5) < .075 * (1.15 - th / max(reach_, 1e-5)) ? reach_ : 0.; float ew_ = clamp(fwidth(th), 1e-5, 1.6 * length(fwidth(vRest))), cover = clamp(.5 - (th - loose) / ew_, 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= .62; else { diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.20 + .035, smoothstep(-.0056 - ew_ * .7, -.0056 + ew_ * .7, th)); diffuseColor.rgb *= mix(1., .26, smoothstep(-.0026 - ew_ * 1.6, -.0026 - ew_ * .4, th)); } }` : ''}
-        ${o.fabric?.crease ? `if (uTaut > 0.) { vec2 cq = vec2(abs(vRest.x) - ${o.fabric.crease[0].toFixed(3)}, vRest.y - ${o.fabric.crease[1].toFixed(3)}); float cl = sin(cq.y * 210. + cq.x * 120. + sin(vRest.x * 60. + vRest.z * 50.) * 1.3); diffuseColor.rgb *= 1. - .42 * uTaut * smoothstep(.62, .80, cl) * exp(-dot(cq, cq) / ${(o.fabric.crease[2] ** 2 * 1.6).toFixed(5)}); }` : ''}`)
+        ${o.fabric?.crease ? `if (uTaut > 0.) {      // A few pull lines of different lengths fan out from where the cloth is held, unlike on her two sides: evenly spaced ones would look like ribs.
+          vec2 cq = vec2(${o.fabric.crease[0].toFixed(3)} - abs(vRest.x), vRest.y - ${o.fabric.crease[1].toFixed(3)}) / ${o.fabric.crease[2].toFixed(3)}; float cr = length(cq), ca = atan(cq.y, cq.x), cs = vRest.x < 0. ? 0. : 1., cz = vRest.z < 0. ? .37 : 0., cl = 0.;
+          for (int i = 0; i < 6; i++) { float f = float(i), h1 = fract(sin(f * 12.99 + cs * 4.1 + cz * 9.7) * 437.58), h2 = fract(sin(f * 78.23 + cs * 7.7 + cz * 3.3) * 143.76), at = -1.25 + f * .46 + (h1 - .5) * .36, len = 1.0 + 2.1 * h2 * h2 + .5 * h1, t = clamp((cr - .22 - .25 * h1) / len, 0., 1.), off = ca - at - (h2 - .5) * .22 * cr;
+            float across = abs(cr * sin(off)) + step(1.4, abs(off)) * 9., wide = .070 * uTaut * (.55 + .6 * h2) * pow(max(sin(3.1416 * pow(t, .62)), 0.), .8), aw = max(fwidth(cr * sin(off)), 1e-4); cl = max(cl, step(.001, wide) * smoothstep(aw, -aw, across - wide)); }
+          diffuseColor.rgb *= 1. - .36 * min(1., uTaut * 1.6) * cl; }` : ''}`)
       .replace('#include <opaque_fragment>', `${o.shade ? `float litK = clamp( reflectedLight.directDiffuse.g / max( diffuseColor.g * .30, 1e-3 ), 0., 1. ); outgoingLight *= mix( vec3(${o.shade.map((v) => v.toFixed(3)).join()}), vec3(1.), litK );` : ''}${o.post ?? ''}\n#include <opaque_fragment>`);
   };
   // Materials with different injected code must not share a program.
@@ -175,6 +179,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         #include <skinnormal_vertex>`)
       .replace('#include <begin_vertex>', body ? '#include <begin_vertex>\ntransformed = shapedP;' : '#include <begin_vertex>')
       .replace('#include <project_vertex>', `#include <project_vertex>
+        ${body ? '// Where a limb leaves the balloon the skin folds. Ink there is pushed back along the line of sight, so it cannot show through the fold.\n        { float bw = clamp(aBody.z, 0., 1.), fold = uBallA.x * step(aBody.x, 1.5) * (1. - abs(2. * bw - 1.)); if (fold > 0.) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1. + .06 * min(1., fold * 3.)), 1.); }' : ''}
         vec3 vn = normalize( mat3( modelViewMatrix ) * objectNormal );
         vec2 cn = ( projectionMatrix * vec4( vn, 0. ) ).xy;
         cn = cn / max( length( cn ), 1e-5 );

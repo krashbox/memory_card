@@ -319,6 +319,7 @@ tn.relax(40, .5, front); tn.relax(3, .4); tn.normals()
 ax__ = np.abs(tn.v[:, 0]); tn.relax(30, .5, smooth(1.335, 1.352, tn.v[:, 1]) * smooth(1.384, 1.380, tn.v[:, 1])); tn.relax(14, .5, smooth(.085, .105, ax__) * smooth(.175, .155, ax__) * smooth(1.13, 1.17, tn.v[:, 1]) * smooth(1.30, 1.27, tn.v[:, 1]))
 tn.normals(); cuff = smooth(-.05, -.035, past_wrist(tn.v, tn.w))
 tn = offset(tn, .0075 + .0005 * cuff); tn.normals()
+by_ = tn.v[:, 1]; bl_ = smooth(1.050, 1.064, by_) * (1 - smooth(1.066, 1.105, by_)) * (arm_w(tn.w) < .3); tn.v += np.stack([np.sin(np.arctan2(tn.v[:, 0], tn.v[:, 2] - .04)), 0 * by_, np.cos(np.arctan2(tn.v[:, 0], tn.v[:, 2] - .04))], 1) * (.0070 * bl_)[:, None]; tn.normals()      # a tucked-in top puffs out a little over the belt
 # keep the knit outside the undergarment everywhere, without letting it cling
 un_ = merge([bra.copy(), sh_.copy()]); bt = cKDTree(un_.v); tt_ = np.where((np.abs(tn.v[:, 0]) < .17) & (arm_w(tn.w) < .5))[0]
 for _ in range(3):
@@ -392,16 +393,19 @@ def hull_radius(y, cz=.0, band=.014):
             s = (h[:, 0] * e[:, 1] - h[:, 1] * e[:, 0]) / den; k = (h[:, 0] * d[1] - h[:, 1] * d[0]) / den
         ok = (s > 0) & (k >= -1e-6) & (k <= 1 + 1e-6); r[i] = s[ok].max()
     return r
-HY = np.linspace(1.05, .55, 34); cur = np.zeros(len(TH)); HR = []
+HY = np.linspace(1.11, .55, 57)      # begins above the belt, so that smoothing does not widen the waistband with her hips
+snug = lambda y: smooth(.995, 1.035, y)      # 1 at the waistband, where every layer lies close
+cur = np.zeros(len(TH)); HR = []
 for y in HY:
-    if y > .74: cur = np.maximum(cur * (1.0 if y < .98 else .0), hull_radius(y))
+    if y > .74: cur = np.maximum(cur * (1.0 if y < .98 else .0), hull_radius(y, band=.014 if y < 1.0 else .011))
     HR.append(cur + .010 * smooth(.92, .56, y))
-HR = gaussian_filter(np.array(HR), (1.6, 1.2), mode=('nearest', 'wrap'))
+HR = gaussian_filter(np.array(HR), (2.0, 1.2), mode=('nearest', 'wrap'))
 def hipR(th, y):
     th = (np.asarray(th) + np.pi) % (2 * np.pi) - np.pi
     th = th - 1e-4; fi = np.interp(-np.asarray(y), -HY, np.arange(len(HY))); fj = (th + np.pi) / (2 * np.pi) * len(TH) % len(TH)
     i0 = np.clip(fi.astype(int), 0, len(HY) - 2); a = fi - i0; j0 = fj.astype(int) % len(TH); j1 = (j0 + 1) % len(TH); b = fj - np.floor(fj)
     return (HR[i0, j0] * (1 - b) + HR[i0, j1] * b) * (1 - a) + (HR[i0 + 1, j0] * (1 - b) + HR[i0 + 1, j1] * b) * a
+beltR = lambda th, y: hipR(th, np.full_like(th, y)) - .0065 - .0040 * smooth(1.036, 1.058, y)      # the belt narrows upwards with her waist
 def polar(th, r, y): return np.stack([np.sin(th) * r, y, np.cos(th) * r], -1)
 
 def skirt_weights(m):
@@ -414,7 +418,7 @@ P = []; U = []
 for t in ts:
     y = 1.045 + (.632 - 1.045) * t + np.zeros_like(th)
     ph_ = np.sin(th * 7 + 1.5 + .7 * np.sin(th * 2)); fold = .0065 * t * ph_
-    P.append(polar(th, hipR(th, y) + .014 + fold, y)); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * smooth(.25, .95, t) * .88, np.full_like(th, t)], 1))
+    P.append(polar(th, hipR(th, y) + .014 - .0035 * snug(y) + fold, y)); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * smooth(.25, .95, t) * .88, np.full_like(th, t)], 1))
 main = grid(np.array(P), closed=True); main.uv = np.concatenate(U)
 # wrap flap: overlaps from her right side, its free edge sweeping down to a low front corner
 P = []; U = []; us = np.linspace(0, 1, 90)
@@ -426,7 +430,7 @@ for t in np.linspace(0, 1, 44):
     fan = np.sin(kt * 13.5 + .9) ; env = smooth(.012, .06, kr) * (1 - smooth(.20, .40, kr)) * smooth(-.35, .10, kt) * (1 - smooth(1.25, 1.55, kt))
     drape = fan * env * .0055 + np.exp(-((us - 1 + .25 * t) / .10) ** 2) * .004 * (1 - t)
     lift = .0075 * smooth(0, .12, us)
-    P.append(polar(a, hipR(a, y) + .0170 + lift + drape, y)); U.append(np.stack([np.full_like(a, -1.), np.full_like(a, t)], 1))
+    P.append(polar(a, hipR(a, y) + .0170 - .0040 * snug(y) + (lift + drape) * (1 - .55 * snug(y)), y)); U.append(np.stack([np.full_like(a, -1.), np.full_like(a, t)], 1))
 flap = grid(np.array(P)); flap.uv = np.concatenate(U)      # uv.x of -1 marks the flap, whose folds the shader draws
 rim = np.array(P)[:, -1]; inner = rim.copy(); inner[:, [0, 2]] *= (1 - .009 / np.hypot(rim[:, 0], rim[:, 2]))[:, None]
 lip = grid(np.stack([rim, inner], 1)); lip.uv = np.zeros((len(lip.v), 2)); lip.uv[:, 1] = np.repeat(np.linspace(0, 1, len(rim)), 2); lip.uv[:, 0] = -1
@@ -434,7 +438,7 @@ loops = []
 for la in (-.50, .62, -1.25, 1.30, -2.25, 2.25):                 # belt loops, sewn to the waistband
     P = []
     for y, o in ((1.018, .022), (1.0185, .0345), (1.030, .0365), (1.056, .0365), (1.0650, .0345), (1.0652, .0285)):
-        w_ = np.array([-.0075, -.0075, -.0045, .0045, .0075, .0075]) / .13; P.append(polar(la + w_, hipR(la + w_, np.full(6, 1.043)) + o - np.array([.008, .001, 0, 0, .001, .008]), np.full(6, y)))
+        w_ = np.array([-.0075, -.0075, -.0045, .0045, .0075, .0075]) / .13; P.append(polar(la + w_, beltR(la + w_, max(y, 1.034)) + o - np.array([.008, .001, 0, 0, .001, .008]), np.full(6, y)))
     l_ = grid(np.array(P)[::-1]); l_.uv = np.zeros((len(l_.v), 2)); l_.normals()
     if (l_.n * (l_.v - [0, 1.04, 0]) * [1, 0, 1]).sum() < 0: l_.t = l_.t[:, ::-1]
     loops.append(l_)
@@ -449,7 +453,7 @@ P = []; U = []
 for t in np.linspace(0, 1, 44):
     y = 1.046 + (.300 - 1.046) * t; hang = smooth(.80, .30, y); yy_ = np.full_like(th, max(y, .632))
     ph_ = np.sin(th * 9 + .6 + .8 * np.sin(th * 2)); fold = (.004 * smooth(1.0, .8, y) + .016 * hang) * ph_
-    P.append(polar(th, hipR(th, yy_) + .015 + max(.90 - y, 0) * .125 + max(.632 - y, 0) * .06 + .008 * hang + fold, np.full_like(th, y))); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * (.40 + .55 * hang) * smooth(.12, .4, t), np.full_like(th, t)], 1))
+    P.append(polar(th, hipR(th, yy_) + .015 - .0035 * snug(y) + max(.90 - y, 0) * .125 + max(.632 - y, 0) * .06 + .008 * hang + fold, np.full_like(th, y))); U.append(np.stack([peak(np.clip(-ph_, 0, 1)) * (.40 + .55 * hang) * smooth(.12, .4, t), np.full_like(th, t)], 1))
 def long_weights(m):
     y = m.v[:, 1]; k = skirt_weights(m).w; s = smooth(-.13, .13, m.v[:, 0]); low = smooth(.62, .34, y); m.w = k * (1 - low)[:, None]
     m.w[:, BI['shinL']] += low * .92 * s; m.w[:, BI['shinR']] += low * .92 * (1 - s); m.w[:, BI['hips']] += low * .08; return m
@@ -471,7 +475,7 @@ out['trousers'] = (tr, 'cloth')
 # belt + buckle
 P = []
 for y, o in ((1.026, .014), (1.026, .0285), (1.0285, .0300), (1.0575, .0300), (1.060, .0285), (1.060, .010)):
-    P.append(polar(th, hipR(th, np.full_like(th, 1.043)) + o, np.full_like(th, y)))
+    P.append(polar(th, beltR(th, y) + o, np.full_like(th, y)))
 out['belt'] = (rigid(grid(np.array(P)[::-1], closed=True), ('hips', .4), ('spine', .6)).normals(), 'leather')
 def rounded_tube(path, r, nseg=8, closed=True):
     path = np.array(path, float); n = len(path); P = []
@@ -482,7 +486,7 @@ def rounded_tube(path, r, nseg=8, closed=True):
         P.append(path[i] + ri * (np.cos(a)[:, None] * s + np.sin(a)[:, None] * u))
     if closed: P.append(P[0])
     return grid(np.array(P), closed=True, flip=False)
-zf = hipR(np.zeros(1), np.array([1.043]))[0] + .0345
+zf = beltR(np.zeros(1), 1.036)[0] + .0345
 bx, by = .026, .021
 buckle = rounded_tube([[x, 1.043 + y, zf] for x, y in ((-bx, -by + .004), (-bx, by - .004), (-bx + .004, by), (bx - .004, by), (bx, by - .004), (bx, -by + .004), (bx - .004, -by), (-bx + .004, -by))], .0036)
 prong = rounded_tube([[-bx, 1.043, zf + .002], [0, 1.043, zf + .004], [bx, 1.043, zf + .003]], .0022, closed=False)

@@ -35,7 +35,7 @@ const SEAMS = 'if (uGloss > 0.) { float sm = min(abs(vRest.x), abs(abs(vRest.x) 
 /** Lines between the stomach muscles. */
 /** Stomach muscles as drawn shade: three pairs of rounded blocks, each dark along its lower edge, a tapering centre line and a soft flank. */
 /** Drawn definition on strong arms: under the shoulder cap, between biceps and triceps, above the elbow crease, and down the forearm. */
-const ARMS = `if (uAbs.x > 0. && abs(vRest.x) > .13) { vec3 q = vec3(abs(vRest.x), vRest.yz), e = vec3(.738, .674, 0.), a = q - vec3(.135, 1.284, .021), b = q - vec3(.296, 1.109, .025); float k = min(uAbs.x, 1.), s = 0., u = dot(a, vec3(.677, -.736, .017)), v = dot(b, vec3(.514, -.568, .641)), w;
+const ARMS = `if (uAbs.x > 0. && abs(vRest.x) > .13) { vec3 q = vec3(abs(vRest.x), vRest.yz), e = vec3(.738, .674, 0.), a = q - vec3(.135, 1.284, .021), b = q - vec3(.296, 1.109, .025); float k = min(uAbs.x, 1.) * (1. - uRound.x), s = 0., u = dot(a, vec3(.677, -.736, .017)), v = dot(b, vec3(.514, -.568, .641)), w;
   if (v < .012) { float f = atan(a.z - .017 * u, dot(a, e)), ew = max(fwidth(u), 1e-5);
     float cap = clamp(1. - pow((f - .15) / 1.75, 2.), 0., 1.), d = u - .040 - .088 * pow(cap, 2.2); w = .0085 * cap; s = max(s, smoothstep(-ew, ew, d) * smoothstep(-ew, ew, w - d) * step(.001, cap));
     float t = clamp((u - .118) / .098, 0., 1.), g = (f - .02 - .22 * sin(t * 3.1)) * .045; w = .0044 * sin(t * 3.1416); s = max(s, smoothstep(-ew, ew, w - abs(g)) * step(.001, t) * step(t, .999));

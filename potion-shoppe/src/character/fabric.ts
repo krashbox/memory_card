@@ -27,7 +27,7 @@ export const FABRICS: Record<string, Fabric> = {
         h = max(h, slit((a.x - 1. + .55 * k * s) / (.55 * k * s + .001), p.z - armZ(a.x), .020 * k)); h = max(h, .03 * k * s - length(vec2((a.x - .50) * .36, (p.z - armZ(a.x) + .02) * 1.2)) + jag(p) * .6 - .008);
         if (uShort > .5) h = max(h, (a.x - .34) * .4); }`,
     displace: 'vec2 ta = arm(position); if (ta.y < .085) transformed -= vec3(sign(position.x) * .113, -.125, .141) * uTaut * .34 * smoothstep(.62, 1., ta.x);',
-    crease: [.112, 1.20, .05],
+    crease: [.128, 1.232, .05],
   },
   skirt_long: {
     fray: .013,

@@ -69,7 +69,8 @@ export const BODY_LIB = `
       // Read where the skin under this layer is, so that cloth and skin swell by the same amount.
       float wide = 1. + .14 * max(0., uBuild.x - 1.); vec3 sk = p - n * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
-      float dim = 1. - uBallA.x * clamp(aBody.z, 0., 1.); o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .42 * o); n = normalize(n - (g - n * dot(g, n)));
+      float dim = 1. - uBallA.x * max(clamp(aBody.z, 0., 1.), .74);      // air rounds the muscles out, on her limbs as well
+      o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .42 * o); n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
@@ -77,7 +78,7 @@ export const BODY_LIB = `
     if (uBuild.y != 0. && !(strand && p.y > 1.38)) {      // weight settles round the middle first
       float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.24 + .14 * exp(-pow((p.y - .930) / .140, 2.)) + .30 * exp(-pow((p.y - 1.055) / .070, 2.))) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
       float low2 = k > 0. && abs(p.x) < .24 ? smoothstep(.52, .94, p.y) * (1. - smoothstep(1.00, 1.05, p.y)) : 0., on = max(torso, mix(.62, .95, side) * low2), belly = exp(-pow((p.y - 1.010) / (p.y > 1.010 ? .120 : .150), 2.)); p.x *= mix(1., f, max(torso, .58 * low2)); p.z *= mix(1., f, on);      // the waist fills in and the hips carry the width, down into the thighs
-      if (k > 0. && aBody.y > 1.43 && aBody.y < 1.45) { vec2 az = normalize(p.xz + 1e-5); p.xz -= az * mix(.004, .0135, side) * min(k * 1.5, 1.) * smoothstep(.93, 1.02, p.y); }      // her waist fills the room the belt left in the skirt
+      if (k > 0. && aBody.y > 1.43 && aBody.y < 1.45) { vec2 az = normalize(p.xz + 1e-5); p.xz -= az * mix(.001, .0050, side) * min(k * 1.5, 1.) * smoothstep(.93, 1.02, p.y); }      // her waist fills the room the belt left in the skirt
       if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += on * k * .050 * belly * side; n = normalize(n + vec3(0., (p.y - 1.000) * (p.y > 1. ? 5. : 3.) * min(k, 2.) * belly * side * on, 0.)); }
     }
     if (uGlass.x + uGlass.y > 0. && !strand) {      // a full figure: chest, waist and hips
