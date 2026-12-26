@@ -239,10 +239,11 @@ async function start() {
     }
     dir.voice = voice.update(dt, shape.scale, shape.tempo); if (beat && beat.until < clock) beat = null;
     wobble = Math.max(0, wobble - dt * .22); const changing = sim.isChanging(); let look: LookAt = 'player';
-    dir.pose = 'rest'; dir.mood = 'neutral'; dir.tip = 0; dir.wobble = changing ? wobble : wobble * .5; dir.calm = calm(); dir.talking = dir.voice !== null || clock < talkUntil;
+    dir.pose = 'rest'; dir.mood = 'neutral'; dir.tip = dir.dread = dir.wince = 0; dir.wobble = changing ? wobble : wobble * .5; dir.calm = calm(); dir.talking = dir.voice !== null || clock < talkUntil;
     const d = sim.drinking, t = d ? sim.time - d.startedAt : 0;
     if (d) {
       const sip = t > .95 && t < 2.05; dir.pose = sip ? 'sip' : t < 2.35 ? 'hold' : 'rest'; dir.tip = smoothstep(t, 1.25, 1.6) * (1 - smoothstep(t, 1.95, 2.1)); dir.mood = t > 1.2 && t < 2.15 ? 'drinking' : t < .55 ? 'apprehensive' : 'nervous'; look = t < .5 ? 'bottle' : t < 1.2 ? 'hands' : 'self'; dir.talking = false;
+      dir.dread = smoothstep(t, .35, .75) * (1 - smoothstep(t, .95, 1.2)); dir.wince = smoothstep(t, 2.0, 2.2) * (1 - smoothstep(t, 2.35, 2.7));
     } else if (beat) { dir.pose = beat.pose ?? 'rest'; dir.mood = beat.mood; look = beat.look ?? 'player'; }
     else if (sim.pending.length) { dir.mood = 'nervous'; dir.pose = 'guard'; look = Math.sin(clock * .9) > 0 ? 'self' : 'side'; }
     else {
@@ -330,7 +331,7 @@ async function start() {
     }
     const t = twin, S = t.shape.scale;
     if (clock > t.next) { t.next = clock + 2 + Math.random() * 2.6; const o = pick<[PoseName, Mood, LookAt]>([['think', 'suspicious', 'side'], ['clasp', 'nervous', 'player'], ['rest', 'curious', 'side'], ['cheeks', 'embarrassed', 'floor'], ['hairLock', 'apprehensive', 'side'], ['inspectHands', 'curious', 'hands'], ['guard', 'surprised', 'side']]); t.dir.pose = o[0]; t.dir.mood = o[1]; twinLook = o[2]; }
-    const x = -(.44 * S + .44 * Math.max(shape.scale, .3) + .10), eye = 1.5 * S; t.dir.calm = calm(); t.dir.wobble = 0; t.dir.tip = 0; t.dir.talking = false; t.dir.duck = 0;
+    const x = -(.44 * S + .44 * Math.max(shape.scale, .3) + .10), eye = 1.5 * S; t.dir.calm = calm(); t.dir.wobble = 0; t.dir.tip = t.dir.dread = t.dir.wince = 0; t.dir.talking = false; t.dir.duck = 0;
     switch (twinLook) { case 'side': t.dir.look.copy(her.head).add(V(0, 0, .3)); break; case 'hands': t.dir.look.set(x, eye - .3 * S, .62 * S); break; case 'floor': t.dir.look.set(x, 0, S); break; default: t.dir.look.copy(stage.camera.position); }
     const grow = calm() ? 1 : smoothstep(clock - t.born, 0, .7); t.figure.update(dt, { ...t.shape, scale: S * Math.max(grow, .02) }, t.wardrobe, t.dir, { x: x * grow, lift: 0, turn: 0, footing: 0, headroom: 1e3 });
   }

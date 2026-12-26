@@ -77,6 +77,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Getting up and down, a lighter voice, a smaller download.** She now bends down over her feet before she gets onto the floor, moves one leg after the other, and her upper body gives as her weight lands; she gets up the same way. After the first voices sounded too old and deep, she was recorded again with a blend of two Kokoro voices (`af_heart`, `jf_alpha`), about a fifth higher and with a shorter resonance. The model file is 1.6 MB instead of 11 MB. The first picture waits for all its drawing programs together, where the browser allows it.
 
+**Standing, sipping, sitting closer.** Standing, she rests on one leg and changes over every few seconds: the hip rises, the other knee softens and the shoulders tip back. She shrinks from the bottle before a sip and shudders after it. When she is down on the floor the camera comes as close as the outer bottles allow.
+
 **Known rough spots.** On huge balloons the back of the crop top's neckline stands slightly away from her neck.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
