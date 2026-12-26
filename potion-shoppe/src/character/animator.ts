@@ -18,6 +18,8 @@ export interface Direction {
   /** World-space point she looks at. */
   look: THREE.Vector3;
   talking: boolean;
+  /** How loud her recorded voice is just now, 0..1, or null when only the bubble speaks. */
+  voice?: number | null;
   /** 0..1 while the bottle is at her lips. */
   tip: number;
   /** How unsteady she is (0..1). */
@@ -306,7 +308,7 @@ export class Animator {
     // Small shifts of brow and mouth, in steps so that a still face costs nothing to draw.
     if (!d.calm && uneasy > .05) { const n = Math.floor(t * 5), q = Math.sin(n * 2.4) * Math.sin(n * .73); want.browSad += q * .14 * uneasy; want.wobble *= 1 + q * .45; want.skew += Math.sin(Math.floor(t * .9) * 1.9) * .35 * uneasy; if (Math.sin(Math.floor(t * .7) * 4.1) > .35 && want.open < .2) want.press = Math.max(want.press, .75 * uneasy); }
     if (d.talking && d.mood !== 'drinking') {      // hesitant: words come in little runs with gaps between them
-      const run = Math.sin(t * 2.3) > -.55 ? 1 : .15, m = Math.max(0, Math.sin(t * 13) * .6 + Math.sin(t * 8.1) * .4) * run; want.open = Math.max(want.open * .45, .08 + m * .46); want.wobble *= .35; want.press = 0; want.pucker = Math.max(want.pucker * .6, .35 * Math.max(0, Math.sin(t * 5.2)) * run); }
+      const v = d.voice ?? null, run = v !== null ? Math.min(1, v * 3) : Math.sin(t * 2.3) > -.55 ? 1 : .15, m = v !== null ? Math.pow(v, .8) * (.86 + .14 * Math.sin(t * 17)) : Math.max(0, Math.sin(t * 13) * .6 + Math.sin(t * 8.1) * .4) * run; want.open = Math.max(want.open * .45, (v !== null ? .02 : .08) + m * .5); want.wobble *= .35; want.press = 0; want.pucker = Math.max(want.pucker * .6, .35 * Math.max(0, Math.sin(t * 5.2)) * run); }
     const ease = (v: number) => 1 - Math.exp(-v * dt), rate = (k: keyof FaceParams) => (k === 'blush' || k === 'gloss' ? 2.6 : k === 'sweat' ? 3.4 : k === 'lookX' || k === 'lookY' ? 19 : k === 'open' && d.talking ? 24 : k.startsWith('brow') ? 7.5 : 10);
     for (const k of Object.keys(f) as (keyof FaceParams)[]) f[k] += (want[k] - f[k]) * ease(rate(k));
     // Uneasy blinks come close together, often in pairs.

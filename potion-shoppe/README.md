@@ -38,7 +38,9 @@ Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discove
 
 **Sandbox** opens at 50 discoveries. It has a dial for everything a potion can change, a random mix, and saved looks to turn back into. *Skip ahead* in the menu opens it at once, along with every shelf and dose, and leaves the potions unidentified. Clothes and the shop still break, and the Neutralizer clears the dials too.
 
-Sound effects are made in code and start after the first tap or key press; `M` or the menu turns them off. The menu can also have her lines read aloud by a voice built into the device, if there is one that works offline.
+Sound effects are made in code and start after the first tap or key press; `M` or the menu turns them off. Three little stings (a secret combination, a new shelf, a new brew) were designed with [jsfxr](https://github.com/chr15m/jsfxr).
+
+**Her voice.** Every line Tessa can say was recorded in advance with [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0, voice `af_heart`), so nothing is generated or sent anywhere while you play. Her mouth follows the recording, and her voice gets lower and slower as she grows, higher and quicker as she shrinks. The menu turns it off. After changing any of her lines, run `python tools/voice.py`; it records only what is new, and a unit test fails if a line has no recording.
 
 Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `X` opens the sandbox, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
 

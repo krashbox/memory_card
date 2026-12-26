@@ -11,6 +11,7 @@ import { BodyShape } from './body';
 import { Fur } from './fur';
 import { Soft } from './soft';
 import { Wings } from './wings';
+import { fetchBytes } from '../bytes';
 import glbUrl from './tessa.glb?url';
 
 export type { GarmentId };
@@ -321,16 +322,4 @@ export class Tessa {
     if (this.meshes[n]) this.meshes[n].visible = v;
     if (this.outlines[n]) this.outlines[n].visible = v;
   }
-}
-
-async function fetchBytes(url: string): Promise<ArrayBuffer> {
-  // Single-file builds inline the model as a data URL; decode it locally because some hosts block fetch(data:).
-  if (url.startsWith('data:')) {
-    const bin = atob(url.slice(url.indexOf(',') + 1)), out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out.buffer;
-  }
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`Could not load the character model (${r.status})`);
-  return r.arrayBuffer();
 }

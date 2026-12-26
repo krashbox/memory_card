@@ -20,7 +20,8 @@ import { BOTTLE_DESIGNS, Bottle } from './world/bottles';
 import { cracks, radial } from './world/paint';
 import { COOKING } from './world/cauldron';
 import { CAULDRON, HALF_W, SHELF_SCALE, Shop, WALL_Z } from './world/shop';
-import { EFFECTS, Sound, hushVoice, localVoice, speakAloud, type Effect } from './world/sound';
+import { EFFECTS, Sound, type Effect } from './world/sound';
+import { Voice } from './world/voice';
 import { Quality } from './world/quality';
 import { StageCamera } from './world/stage-camera';
 
@@ -55,7 +56,7 @@ async function start() {
   addEventListener('pagehide', keepScene);
   const prefersCalm = matchMedia('(prefers-reduced-motion: reduce)');
   const calm = () => save.data.settings.calm || prefersCalm.matches;
-  let queue: (Beat & { at: number })[] = [], beat: (Beat & { until: number }) | null = null, clock = 0, idleAt = 8, wobble = 0;
+  let queue: (Beat & { at: number; /** The pose has been struck; only the words are still to come. */ only?: boolean })[] = [], beat: (Beat & { until: number }) | null = null, clock = 0, idleAt = 8, wobble = 0;
   let recover: { from: Shape; lift: number; at: number } | null = null;
   const pieceName = (g: GarmentId) => outfitById[sim.outfit].names?.[g] ?? GARMENT_NAMES[g];
   const putOn = (id: OutfitId) => { sim.outfit = id; tessa.wear(id); debris.clear(); shedding.length = 0; };
@@ -65,9 +66,9 @@ async function start() {
   const play = (beats: Beat[], replace = true) => { if (replace) queue = []; for (const b of beats) queue.push({ ...b, at: clock + b.after }); idleAt = clock + 9; };
   const quip = (line: string, mood: Mood, pose?: PoseName, look: LookAt = 'player', hold = 2.6) => play([{ after: 0, hold, mood, pose, look, line }]);
 
-  const sound = new Sound(); sound.on = save.data.settings.sound; let heard: { size: number; fill: number } | null = null;
-  for (const t of ['pointerup', 'keydown', 'touchend'] as const) addEventListener(t, () => sound.wake(), { passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hushVoice(); keepScene(); } });
+  const sound = new Sound(), voice = new Voice(sound); sound.on = save.data.settings.sound; voice.on = save.data.settings.speak; let heard: { size: number; fill: number } | null = null;
+  for (const t of ['pointerup', 'keydown', 'touchend'] as const) addEventListener(t, () => { sound.wake(); if (voice.on && sound.on) voice.load(); }, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.stop(); keepScene(); } });
   /** What each kind of change sounds like as it begins. */
   const ONSET: Partial<Record<string, Effect>> = { buoyancy: 'whoosh', gravity: 'whoosh', spring: 'boing', rubber: 'boing', stone: 'stone', crystal: 'crystal', glow: 'crystal', wings: 'flutter', fur: 'rustle', hair: 'rustle', cat: 'pop', double: 'pop', gel: 'splash', flat: 'page', fade: 'warp', tempo: 'warp', room: 'warp' };
 
@@ -87,7 +88,6 @@ async function start() {
       load(i) { const v = save.data.looks[i]?.values; if (!v) return; wish = { ...v }; if ((v.double ?? 0) > .05) fetchTwin(); sim.become(v); recover = null; sound.play('pop'); wobble = 1; remark(); },
       drop(i) { save.data.looks.splice(i, 1); save.write(); },
     },
-    spoken(line) { if (save.data.settings.voice && save.data.settings.sound) speakAloud(line, sim.shape().scale); },
     select(slot) {
       if (slot === ui.slot) return;
       const page = ui.page; ui.slot = slot; if (ui.page !== page) { if (sim.drinking) { ui.slot = fetched ?? slot; return; } stockPage(); } ui.refresh(); shop.select(slot % PER_SHELF); sound.play('clink'); idleAt = clock + 9;
@@ -121,7 +121,8 @@ async function start() {
     resetScene() { sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.pose('stand'); sim.freshen(); debris.clear(); recover = null; return 'Tessa, her clothes and the room are restored. Your journal is untouched.'; },
     newJournal() { cooking = null; ui.brewing(false); save.reset(); sim.neutralize(); sim.restoreRoom(); shop.restore(); sim.pose('stand'); sim.freshen(); debris.clear(); recover = null; ui.slot = 2; stockPage(); shop.select(2); ui.refresh(); },
     settingsChanged() {
-      sound.set(save.data.settings.sound); if (!save.data.settings.voice) hushVoice(); else if (!localVoice()) document.getElementById('menuNote')!.textContent = 'This browser has no voice of its own to read with, so her lines stay on screen.'; else speakAloud('Oh... is that my voice?', sim.shape().scale);
+      const spoke = voice.on; voice.on = save.data.settings.speak; if (!save.data.settings.sound || !voice.on) voice.stop(); sound.set(save.data.settings.sound); if (voice.on && sound.on) voice.load();
+      if (voice.on && !spoke) quip(pick(LINES.selectUnknown), 'nervous', 'clasp', 'player');
     },
     // Keys zoom toward her face; pinches and wheels zoom wherever the pointer is.
     zoom(k) { const h = her.head.clone().project(stage.camera), t = k > 1 ? .5 : 0; stage.pinch(k, h.x, h.y, -h.x * t, (.02 - h.y) * t); },
@@ -180,14 +181,14 @@ async function start() {
         case 'observed':
           if (save.discover(e.potion, e.dose)) {
             sound.play('chime'); firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
-            if (more) { photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'curious', 'clasp', 'shelf'); }
+            if (more) { sound.play('shelf', { delay: .45 }); photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'curious', 'clasp', 'shelf'); }
             ui.refresh();
           }
           break;
         case 'burst': wobble = 1; shop.knock(.12 * Math.min(4, e.index)); sound.play('pop', { size: shape.scale }); if (e.index > 1 && e.index < 5) play([{ after: .1, hold: 1.6, mood: (['surprised', 'concerned', 'panicked'] as Mood[])[e.index - 2], pose: 'balance', look: 'self', line: LINES.bursts[e.index - 2] }]); break;
         case 'settled': wobble = Math.max(wobble, .3); play(onSettled(e.potion, { ...ctx, first: firstSeen.has(e.uid) }), true); break;
         case 'capped': ui.notice(cappedNote(e.channel), 5200); break;
-        case 'combo': { const c = COMBOS.find((x) => x.id === e.id)!; if (save.combine(e.id)) ui.notice(`Secret combination: ${c.name}`, 4600); play([{ after: .3, hold: 2.6, mood: 'surprised', pose: 'guard', look: 'self', line: pick(LINES.combo) }], false); break; }
+        case 'combo': { const c = COMBOS.find((x) => x.id === e.id)!; if (save.combine(e.id)) { sound.play('secret'); ui.notice(`Secret combination: ${c.name}`, 4600); } play([{ after: .3, hold: 2.6, mood: 'surprised', pose: 'guard', look: 'self', line: pick(LINES.combo) }], false); break; }
         case 'noTarget': sound.play('nothing'); ui.notice(e.reason, 5200); play([{ after: .4, hold: 2.8, mood: 'confused', pose: 'think', look: 'self', line: pick(LINES.noTarget) }]); break;
         case 'cured': sound.play('sparkle'); firstSeen.clear(); fetched = ui.slot; debris.clear(); shedding.length = 0; wobble = .3; flashAt = clock; play([{ after: .1, hold: 3, mood: 'relieved', pose: 'clasp', look: 'self', line: LINES.cured[0] }]); break;
         case 'garment': {
@@ -217,7 +218,7 @@ async function start() {
   function frame(dt: number, draw = true) {
     clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents(); if (clock > keptAt + 4) keepScene();
     if (cooking && clock >= cooking.at && !sim.drinking) {
-      const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; sound.play('puff'); if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
+      const { id, fresh } = cooking, slot = save.slotOf(id); cooking = null; sound.play('puff'); if (fresh) sound.play('brewed', { delay: .3 }); if (fresh) photograph(); ui.slot = slot; stockPage(); shop.select(slot % PER_SHELF); ui.brewing(false); ui.refresh();
       ui.notice(save.isKnown(id) ? `${byId[id].name} again. Recipe added to the journal.` : fresh ? 'A new brew. It is on your own shelf, ready to try.' : 'The same mystery brew. It turns out there is more than one way to make it.', 4600); quip(pick(fresh ? LINES.brewed : LINES.rebrewed), fresh ? 'nervous' : 'curious', 'think', 'cauldron');
     }
     const exact = sim.shape(); let shape = exact, lift = sim.lift(exact);
@@ -230,10 +231,15 @@ async function start() {
     const S = shape.scale, bob = lift > 0 ? Math.sin(clock * 1.5) * Math.min(.035 * S, lift * .4) * (calm() ? .3 : 1) : 0;
 
     // direction: drinking overrides reaction beats, which override idling
-    for (const b of queue) if (b.at <= clock) { beat = { ...b, until: clock + b.hold }; if (b.line) { saidAt = clock; ui.say(b.line); talkUntil = clock + Math.min(2.4, .5 + b.line.length * .045); } }
-    queue = queue.filter((b) => b.at > clock); if (beat && beat.until < clock) beat = null;
+    const due = queue.filter((b) => b.at <= clock); queue = queue.filter((b) => b.at > clock);
+    for (const b of due) {
+      const left = b.line ? voice.left : 0; if (!b.only) beat = { ...b, until: clock + b.hold }; if (!b.line) continue;
+      if (left > .05 && left < 1.1 && !b.only) { queue.push({ ...b, at: clock + left + .12, only: true }); continue; }   // she finishes what she was saying before she goes on
+      saidAt = clock; const long = voice.say(b.line, shape.scale, shape.tempo); ui.say(b.line, long); talkUntil = clock + (long || Math.min(2.4, .5 + b.line.length * .045));
+    }
+    dir.voice = voice.update(dt, shape.scale, shape.tempo); if (beat && beat.until < clock) beat = null;
     wobble = Math.max(0, wobble - dt * .22); const changing = sim.isChanging(); let look: LookAt = 'player';
-    dir.pose = 'rest'; dir.mood = 'neutral'; dir.tip = 0; dir.wobble = changing ? wobble : wobble * .5; dir.calm = calm(); dir.talking = clock < talkUntil;
+    dir.pose = 'rest'; dir.mood = 'neutral'; dir.tip = 0; dir.wobble = changing ? wobble : wobble * .5; dir.calm = calm(); dir.talking = dir.voice !== null || clock < talkUntil;
     const d = sim.drinking, t = d ? sim.time - d.startedAt : 0;
     if (d) {
       const sip = t > .95 && t < 2.05; dir.pose = sip ? 'sip' : t < 2.35 ? 'hold' : 'rest'; dir.tip = smoothstep(t, 1.25, 1.6) * (1 - smoothstep(t, 1.95, 2.1)); dir.mood = t > 1.2 && t < 2.15 ? 'drinking' : t < .55 ? 'apprehensive' : 'nervous'; look = t < .5 ? 'bottle' : t < 1.2 ? 'hands' : 'self'; dir.talking = false;
@@ -335,7 +341,7 @@ async function start() {
   const loop = (now: number) => { requestAnimationFrame(loop); const dt = Math.min(Math.max(0, now - last) / 1000, .1);      // a frame may be stamped before the page finished loading
     last = now; if (manual) return; if (quality.frame(now - before)) lastW = 0; before = now; frame(dt); };
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-    (window as unknown as Record<string, unknown>).__shoppe = { sound, dials: DIALS, quality, audio: { EFFECTS }, bodyGLSL: { lib: BODY_LIB, skin: '\nvec3 shapedP = position; { vec3 q = normal; shapeBody(shapedP, q); }' + BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
+    (window as unknown as Record<string, unknown>).__shoppe = { sound, voice, dials: DIALS, quality, audio: { EFFECTS }, bodyGLSL: { lib: BODY_LIB, skin: '\nvec3 shapedP = position; { vec3 q = normal; shapeBody(shapedP, q); }' + BODY_SKIN }, sim, save, ui, tessa, stage, shop, animator, debris, get twin() { return twin; }, renderer, scene, three: { MeshBasicMaterial: THREE.MeshBasicMaterial, WebGLRenderTarget: THREE.WebGLRenderTarget, PerspectiveCamera: THREE.PerspectiveCamera, BufferAttribute: THREE.BufferAttribute }, LANDMARKS, step(seconds: number, draw = true) { manual = true; for (let i = 0; i < Math.round(seconds * 30); i++) frame(1 / 30, draw && i === Math.round(seconds * 30) - 1); } };
   }
   if (sim.shape().double > .05) fetchTwin();
   // Coming back to a scene: she takes up her pose, the camera finds her and what fell before lands, all before the first picture.

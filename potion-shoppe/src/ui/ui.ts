@@ -21,7 +21,6 @@ export interface Actions {
   /** Sandbox: current value of everything, set one thing, finish a change, and the buttons. */
   dials: { read(c: Dial['channel']): number; set(d: Dial, value: number): void; done(): void; surprise(): void; reset(): void; keep(): string; load(i: number): void; drop(i: number): void }; opened(): void;
   /** Called with every line she says. */
-  spoken(line: string): void;
   /** Magnifies the view by a factor. */
   zoom(k: number): void;
   /** Swings the camera by radians; both zero returns it to the front. */
@@ -49,7 +48,7 @@ export class Interface {
       d.querySelector<HTMLButtonElement>('.close')!.onclick = () => d.close();
       d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
     }
-    for (const [id, key] of [['optMeasure', 'measure'], ['optCalm', 'calm'], ['optSound', 'sound'], ['optVoice', 'voice']] as const) {
+    for (const [id, key] of [['optMeasure', 'measure'], ['optCalm', 'calm'], ['optSound', 'sound'], ['optVoice', 'speak']] as const) {
       const box = $<HTMLInputElement>(id); box.checked = save.data.settings[key];
       box.onchange = () => { save.data.settings[key] = box.checked; save.write(); act.settingsChanged(); };
     }
@@ -176,7 +175,7 @@ export class Interface {
   setBusy(drinking: boolean, changing: boolean) { document.body.classList.toggle('busy', drinking || changing); const d = $<HTMLButtonElement>('drink'); if (d.disabled !== drinking) d.disabled = drinking; }
   turned(on: boolean) { const f = $('front'); if (f.hidden === on) f.hidden = !on; }
   measure(text: string | null) { const m = $('measure'); m.hidden = text === null; if (text !== null && m.textContent !== text) m.textContent = text; }
-  say(line: string) { this.act.spoken(line); const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), 1900 + line.length * 52); }
+  say(line: string, seconds = 0) { const s = $('speech'); s.textContent = line; s.classList.add('on'); clearTimeout(this.speechTimer); this.speechTimer = window.setTimeout(() => s.classList.remove('on'), Math.max(1900 + line.length * 52, seconds * 1000 + 900)); }
   /** Keeps the bubble level with her head on wide screens. `y` is a fraction of the screen height. */
   speechAt(y: number) { $('speech').style.setProperty('--head', `${Math.round(Math.min(.62, Math.max(.16, y)) * 200) / 2}%`); }
   hush() { $('speech').classList.remove('on'); }

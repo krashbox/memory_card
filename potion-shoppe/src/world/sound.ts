@@ -1,5 +1,7 @@
-/** Every sound in the shop, made from oscillators and noise as it is needed. Nothing is downloaded. */
-export type Effect = 'clink' | 'cork' | 'gulp' | 'pour' | 'splash' | 'puff' | 'rip' | 'snap' | 'buckle' | 'crack' | 'thud' | 'chime' | 'sparkle' | 'page' | 'boing' | 'stone' | 'crystal' | 'flutter' | 'rustle' | 'pop' | 'whoosh' | 'warp' | 'nothing';
+import { blip } from './blips';
+
+/** Every sound in the shop, made from oscillators and noise as it is needed, with a few stings from jsfxr. Nothing is downloaded. */
+export type Effect = 'clink' | 'cork' | 'gulp' | 'pour' | 'splash' | 'puff' | 'rip' | 'snap' | 'buckle' | 'crack' | 'thud' | 'chime' | 'sparkle' | 'page' | 'boing' | 'stone' | 'crystal' | 'flutter' | 'rustle' | 'pop' | 'whoosh' | 'warp' | 'nothing' | 'secret' | 'shelf' | 'brewed';
 export interface Options { gain?: number; /** 1 is Tessa's own size; larger sounds lower. */ size?: number; delay?: number }
 type Maker = (a: BaseAudioContext, out: AudioNode, t: number, pitch: number) => void;
 
@@ -38,6 +40,9 @@ export const EFFECTS: Record<Effect, Maker> = {
   whoosh: (a, o, t, p) => hiss(a, o, t, 'bandpass', 260 * p, 900 * p, 1.1, .42, .28, .50),
   warp: (a, o, t) => { tone(a, o, t, 'sine', 330, 165, .10, .06, .80); tone(a, o, t, 'sine', 333, 248, .08, .06, .80); },
   nothing: (a, o, t) => tone(a, o, t, 'triangle', 196, 175, .10, .01, .30),
+  secret: (a, o, t) => some(3, (i) => blip(a, o, t + i * .17, 'secret', [1, 1.189, 1.498][i], .16 - i * .02)),
+  shelf: (a, o, t) => some(4, (i) => blip(a, o, t + i * .10, 'bell', [1, 1.26, 1.498, 2][i], .15)),
+  brewed: (a, o, t) => some(4, (i, r) => blip(a, o, t + .15 + i * .15 + r * .04, 'bubble', [1, 1.335, 1.189, 1.782][i], .15)),
 };
 
 export class Sound {
@@ -53,7 +58,9 @@ export class Sound {
       { const f = a.createBiquadFilter(), g = mute(); f.type = 'bandpass'; f.Q.value = 1.6; loop().connect(f).connect(g); this.air = { f, g }; }
     } catch { this.a = null; }
   }
-  set(on: boolean) { this.on = on; if (on) this.wake(); else if (this.a) void this.a.suspend(); if (!on) hushVoice(); }
+  set(on: boolean) { this.on = on; if (on) this.wake(); else if (this.a) void this.a.suspend(); }
+  /** Where the voice plugs in; null while nothing can be heard. */
+  port() { return this.a && this.on && this.a.state === 'running' ? { a: this.a, out: this.out } : null; }
   play(name: Effect, { gain = 1, size = 1, delay = 0 }: Options = {}) {
     const a = this.a; if (!a || !this.on || a.state !== 'running') return; const t = a.currentTime + .005 + delay; if (t - (this.last.get(name) ?? -9) < .05) return; this.last.set(name, t);
     const g = a.createGain(); g.gain.value = Math.min(1.5, gain); g.connect(this.out); EFFECTS[name](a, g, t, Math.min(2.2, Math.max(.28, Math.pow(Math.max(size, 1e-3), -.32)))); setTimeout(() => g.disconnect(), (delay + 3) * 1000);
@@ -65,14 +72,4 @@ export class Sound {
     const w = Math.min(1, Math.abs(swell) * 2.2); this.air.f.frequency.setTargetAtTime(420 + 500 * w + (swell < 0 ? 900 : 0), t, .1); this.air.g.gain.setTargetAtTime(w < .02 ? 0 : .10 * w, t, .12);
     this.simmer -= dt * (.7 + boil * 9); if (this.simmer <= 0) { this.simmer = .4 + Math.random() * 1.1; const g = a.createGain(); g.gain.value = .10 + boil * .45; g.connect(this.out); const r = 150 + Math.random() * 190; tone(a, g, t + .01, 'sine', r, r * 1.9, .14, .012, .08); setTimeout(() => g.disconnect(), 500); }
   }
-}
-
-/** Reads a line with a voice built into this device. Voices that would send the words to a server are never used. */
-export function speakAloud(line: string, size: number) {
-  const s = window.speechSynthesis; if (!s) return; const v = localVoice(); if (!v) return; s.cancel(); const u = new SpeechSynthesisUtterance(line.replace(/[\u200b]/g, ' ').replace(/\.{2,}/g, ', ').replace(/[“”]/g, '')); u.voice = v; u.lang = v.lang; u.rate = .96; u.volume = .9; u.pitch = Math.min(1.9, Math.max(.35, 1.18 * Math.pow(Math.max(size, 1e-3), -.22))); s.speak(u);
-}
-export function hushVoice() { if (typeof window !== 'undefined') window.speechSynthesis?.cancel(); }
-export function localVoice(): SpeechSynthesisVoice | null {
-  const all = window.speechSynthesis?.getVoices().filter((v) => v.localService && /^en/i.test(v.lang)) ?? []; const like = ['Samantha', 'Karen', 'Moira', 'Tessa', 'Serena', 'Zira', 'Hazel', 'Susan', 'female'];
-  for (const n of like) { const v = all.find((x) => x.name.includes(n)); if (v) return v; } return all[0] ?? null;
 }

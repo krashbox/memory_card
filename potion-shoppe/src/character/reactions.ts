@@ -128,7 +128,7 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '12': return [b(0, 2.8, 'embarrassed', 'balance', 'hands', say('My hands are nearly at my knees...', 'They’re so long again... they keep swinging.'))];
     case '13': return [b(0, 2.8, 'embarrassed', 'cheeks', 'floor', say('It’s so heavy... I have to hold my neck still.', 'My neck’s going to ache again...'))];
     case '14': return [b(0, 2.8, 'embarrassed', 'inspectHands', 'self', say('I feel... strong. I’m scared I’ll break something.', 'I’m so solid again... I can hardly bend my arms.'))];
-    case '15': { const who = (['armL', 'armR', 'legL', 'legR'] as const).reduce((a, x) => (Math.abs(s[x] - 1) > Math.abs(s[a] - 1) ? x : a), 'armL' as 'armL' | 'armR' | 'legL' | 'legR'), arm = who.startsWith('arm'); return [b(0, 3, 'confused', arm ? 'inspectHands' : 'balance', arm ? 'hands' : 'floor', `It’s just my ${who.endsWith('L') ? 'left' : 'right'} ${arm ? 'arm' : 'leg'}... the rest feels normal.`)]; }
+    case '15': { const who = (['armL', 'armR', 'legL', 'legR'] as const).reduce((a, x) => (Math.abs(s[x] - 1) > Math.abs(s[a] - 1) ? x : a), 'armL' as 'armL' | 'armR' | 'legL' | 'legR'), arm = who.startsWith('arm'); return [b(0, 3, 'confused', arm ? 'inspectHands' : 'balance', arm ? 'hands' : 'floor', ONE_LIMB[who])]; }
     case '16': return [b(0, 3, 'mortified', 'cheeks', 'floor', say('Nothing’s the right size... please don’t stare.', 'It’s all mixed up again... I feel lopsided.'))];
     case '17': return [b(0, 2.8, 'nervous', 'balance', 'hands', say('They keep swinging... I can’t hold them still.', 'My arms are all floppy again...'))];
     case '19': return s.buoyancy > .4 ? [b(0, 3, 'mortified', 'balance', 'floor', 'I’m so full of air... I’m floating!')] : [b(0, 3, 'mortified', 'balance', 'self', say('I’m so round... I can’t see my feet.', 'I feel so full... I can’t put my arms down.'))];
@@ -168,7 +168,7 @@ export function onSettled(id: string, c: Context): Beat[] {
 /** What is on her mind when nothing new is happening: whichever change she feels most. */
 export function onLinger(s: Shape, height: number, pick: Context['pick']): Beat | null {
   const all: [boolean, Mood, PoseName, LookAt, string[]][] = [
-    [s.plump > .4, 'mortified', 'balance', 'floor', ['I can’t bend at all...', 'I’m so full... I daren’t move.']],
+    [s.plump > .4, 'mortified', 'balance', 'floor', ['I can’t bend at all...', 'I’m so full... I’m scared to move.']],
     [s.inflate > .35, 'embarrassed', 'balance', 'self', ['I still feel so full...', 'I can’t reach my own middle...']],
     [s.stone > .8, 'panicked', 'rest', 'side', ['My nose itches... I can’t move.', 'It’s so cold in here...']],
     [s.gravity > .4, 'nervous', 'holdSkirt', 'floor', ['My head’s throbbing...', 'I can’t tell which way is up anymore...']],
@@ -190,6 +190,8 @@ export function onLinger(s: Shape, height: number, pick: Context['pick']): Beat 
     [s.double > .3, 'apprehensive', 'clasp', 'side', ['She keeps looking at me...']],
   ], hit = all.filter((a) => a[0]); if (!hit.length) return null; const [, mood, pose, look, lines] = pick(hit.slice(0, 3)); return b(0, 3.6, mood, pose, look, pick(lines));
 }
+
+const ONE_LIMB = { armL: 'It’s just my left arm... the rest feels normal.', armR: 'It’s just my right arm... the rest feels normal.', legL: 'It’s just my left leg... the rest feels normal.', legR: 'It’s just my right leg... the rest feels normal.' };
 
 /** What she says when a piece of clothing starts to go, and when it is gone. */
 export const GARMENT_LINES: Record<GarmentId, { split: string; broken: string[]; toes?: string }> = {

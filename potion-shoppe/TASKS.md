@@ -71,11 +71,13 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Sitting down in every outfit.** On phones the camera comes closer when she sits, kneels or crouches; on wide screens it stays back so that the shelves remain in view. A long skirt now rests on her thighs, and over crossed legs it covers knees and boots, with her hands on top of it. The dark lining is hidden while she is folded up, where it only tangled with the skirt. The Gothic and Summer costumes have their own lining and belt loops, which used to turn white. The light and dark rims of a tear fade when the cloth is seen edge-on, where they smeared into streaks. Across her lap a long skirt is drawn as one smooth sheet through the cloth net, which removed a pointed fold there. Hair swings out only so far at each joint, so it no longer crumples when she drops or shrinks. Fallen planks between the camera and her are found along their whole length. Cross-legged, the skirt sags between her knees, and big feet are drawn in so that they show in its opening. All 24 brews were looked at in the four other outfits. Still weak: with very long legs her knees reach past the skirt.
 
+**A recorded voice.** All 401 lines are recorded with Kokoro and packed into one 4.8 MB file. A speech recogniser wrote each one down again: 91% came back word for word, and the rest were mostly sound-alikes; nobody has listened to every line. She finishes what she is saying before going on, unless something sudden happens. Three stings come from jsfxr. Material Maker is still to be tried for cloth and leather textures. UniRig and HY-Motion need a large NVIDIA graphics card, and HY-Motion’s licence rules out the EU, UK and South Korea, so neither is used.
+
 **Known rough spots.** On huge balloons the back of the crop top's neckline stands slightly away from her neck.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
-**Milestone 5: polish.** Final character art, lighting, photo mode, a recorded voice (she speaks in bubbles, or through the device's own voice), performance on real phones.
+**Milestone 5: polish.** Final character art, lighting, photo mode, performance on real phones.
 
 ## Blocked
 

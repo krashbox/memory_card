@@ -26,7 +26,7 @@ export interface SaveData {
   open?: boolean;
   /** Secret combinations, in the order they were found. */
   combos: ComboId[];
-  settings: { measure: boolean; calm: boolean; sound: boolean; voice: boolean; outfit: OutfitId };
+  settings: { measure: boolean; calm: boolean; sound: boolean; /** Tessa's recorded voice. */ speak: boolean; outfit: OutfitId };
 }
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
 export const SAVE_KEY = 'potion-shoppe/save', SCENE_KEY = 'potion-shoppe/scene';
@@ -36,7 +36,7 @@ function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); f
 export function newSave(seed = Math.floor(Math.random() * 2 ** 31)): SaveData {
   const rest = shuffle(OPENING_ROSTER.filter((p) => p !== '01'), seed);
   rest.splice(GREEN_SLOT, 0, '01');
-  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], looks: [], combos: [], settings: { measure: false, calm: false, sound: true, voice: false, outfit: 'witch' } };
+  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], looks: [], combos: [], settings: { measure: false, calm: false, sound: true, speak: true, outfit: 'witch' } };
 }
 
 export function parseSave(raw: string | null): SaveData | null {
