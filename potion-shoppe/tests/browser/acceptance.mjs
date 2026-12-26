@@ -227,6 +227,16 @@ async function brewing() {
   check('brewing: no errors', !p.errors.length, p.errors.slice(0, 2).join(' | ')); await ctx.close();
 }
 /** Every brew, drunk and undone. Split in four so the parts can run side by side. */
+async function feats() {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), p = await open(ctx); await step(p, 1);
+  const state = () => p.evaluate(() => [...window.__shoppe.save.data.feats]); check('achievements: none for a new player', !(await state()).length);
+  await p.click('#drink'); await step(p, 14); const one = await state(); check('the first discovery earns one', one.includes('first'), one.join());
+  await p.click('#neutralizer'); await step(p, 3); check('the Neutralizer earns one and takes none away', (await state()).includes('clean') && (await state()).includes('first'));
+  await p.click('#openJournal'); await p.click('#jtabs [data-page=feats]'); const page = await p.evaluate(() => { const j = document.getElementById('journal'); return { got: document.querySelectorAll('.feat:not(.locked)').length, all: document.querySelectorAll('.feat').length, over: j.scrollWidth - j.clientWidth, locked: !document.querySelector('.locked h3'), count: document.getElementById('jcount').textContent }; });
+  check('the journal page lists every achievement and hides the names still to earn', page.got === (await state()).length && page.all === 32 && page.locked, page.count); check('the page fits a phone', page.over <= 0, page.over);
+  await shot(p, '23-achievements'); await p.click('#jtabs [data-page=potions]'); check('and back to the potions', (await p.locator('#jlist .entry').count()) === 12); await p.click('#journal .close');
+  const was = await state(); await p.reload(); await p.waitForFunction(() => document.body.dataset.ready, null, { timeout: 60000 }); check('achievements survive a reload', (await state()).join() === was.join()); check('no page errors', !p.errors.length, p.errors.slice(0, 2).join('; ')); await ctx.close();
+}
 async function brews(from, to) {
   const ctx = await browser.newContext({ viewport: { width: 700, height: 500 } }), p = await open(ctx); await step(p, 1); const bad = [];
   for (let i = from; i < to; i++) { const id = `b${String(i + 1).padStart(2, '0')}`; const r = await p.evaluate((id) => { const s = window.__shoppe, out = []; s.sim.drink(id, 1); for (let k = 0; k < 8; k++) { s.step(1.5, false); if (k === 3) s.stage.yaw = 2.6; if (k === 5) s.stage.yaw = 0; const m = window.measure(); if (!m.finite) out.push('not finite'); if (!m.covered) out.push('not covered'); } s.step(.1); const c = window.coverage(); if (c.seen) out.push(`${c.seen} px of skin where the base layer belongs`); s.ui.act.neutralize(); s.step(1.5, false); if (Math.abs(s.sim.height() - 1.6256) > 1e-3) out.push('not undone'); s.ui.act.resetScene(); s.step(.3, false); return out; }, id); if (r.length) bad.push(`${id}: ${[...new Set(r)].join(', ')}`); }
@@ -343,7 +353,7 @@ async function layout(name, width, height, touch) {
   if (p.errors.length) check(`${name} errors`, false, p.errors[0]); await ctx.close();
 }
 
-const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { sound, sandbox, positions, returning, brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), jobs = { feats, sound, sandbox, positions, returning, brewing, brewsA: () => brews(0, 6), brewsB: () => brews(6, 12), brewsC: () => brews(12, 18), brewsD: () => brews(18, 24), gameplay, parts, wardrobe, orbit, shelves, first: () => catalogue(0, 19), second: () => catalogue(19, 38), third: () => catalogue(38, 57), physics, fabric, landscape: () => layout('phone-landscape', 844, 390, true), portrait: () => layout('phone-portrait', 390, 844, true), small: () => layout('small-phone', 667, 375, true), tablet: () => layout('tablet', 1024, 768, true) };
 const queue = Object.entries(jobs).filter(([n]) => !only || only.includes(n)).sort(([a], [b]) => ['wardrobe', 'first', 'second', 'gameplay'].indexOf(b) - ['wardrobe', 'first', 'second', 'gameplay'].indexOf(a));
 await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = queue.shift());) { const t = Date.now(); try { await j[1](); } catch (e) { check(`${j[0]} ran to completion`, false, e.stack.slice(0, 600)); } console.log(`      ${j[0]} took ${((Date.now() - t) / 1000).toFixed(0)} s`); } }));
 console.log(`\n${passed} passed, ${failed} failed`); await browser.close(); await server.close(); process.exit(failed ? 1 : 0);

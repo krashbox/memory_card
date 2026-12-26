@@ -106,7 +106,7 @@ async function start() {
     },
     rebuild() { if (!sim.restoreRoom()) { quip(LINES.tooTall[0], 'embarrassed', 'clasp', 'up'); return 'Tessa is still too tall for the ceiling. Use the Neutralizer first.'; } shop.restore(); quip(LINES.rebuilt[0], 'embarrassed', 'clasp', 'up'); return 'The room is as good as new.'; },
     mend(g) {
-      const list = g === 'all' ? sim.damaged() : [g], done: GarmentId[] = [], stuck: GarmentId[] = []; for (const x of list) (sim.mend(x) === 'mended' ? done : stuck).push(x); for (const x of done) debris.clear(x);
+      const list = g === 'all' ? sim.damaged() : [g], done: GarmentId[] = [], stuck: GarmentId[] = []; for (const x of list) (sim.mend(x) === 'mended' ? done : stuck).push(x); for (const x of done) debris.clear(x); if (done.length && !sim.damaged().length) mendedAll = true;
       if (done.length) quip(pick(LINES.mended), 'relieved', 'clasp', 'self'); else if (stuck.length) quip(LINES.tooBigToMend[0], 'embarrassed', 'clasp', 'self');
       const names = (a: GarmentId[]) => a.map((x) => pieceName(x).toLowerCase()).join(', ');
       return [done.length ? `Mended: ${names(done)}.` : '', stuck.length ? `Too tight to mend at her current size: ${names(stuck)}.` : ''].join(' ').trim() || 'Nothing needs mending.';
@@ -165,8 +165,13 @@ async function start() {
   for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault());      // Safari's own page zoom
   const pickSlot = (s: number) => (document.querySelectorAll('#inventory button')[s % PER_SHELF] as HTMLButtonElement).click();
 
+  /** Everything mended at once, noted here because it is asked for from the menu and leaves no event. */
+  let mendedAll = false;
   function handleEvents() {
+    const seen = { dose: 0, roof: false, sat: false, calmed: false };
     for (const e of sim.drainEvents()) {
+      if (e.type === 'swallow') seen.dose = Math.max(seen.dose, e.dose); else if (e.type === 'damage') seen.roof ||= e.part === 'roof'; else if (e.type === 'posture') seen.sat ||= e.change === 'sat'; else if (e.type === 'neutralized') seen.calmed ||= e.hadEffects;
+      else if (e.type === 'garment' && e.stage === 'broken' && GARMENTS.every((g) => !sim.has(g) || sim.garments[g].broken)) save.ruin(sim.outfit);
       const shape = sim.shape(), known = 'potion' in e && save.isKnown(e.potion), ctx = { first: !known, shape, height: sim.height(shape), dose: 'dose' in e ? e.dose : 0, pick };
       switch (e.type) {
         case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
@@ -206,6 +211,8 @@ async function start() {
           if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'confused', undefined, 'player', 2.4);
       }
     }
+    const shape = sim.shape(), got = save.earn({ shape, height: sim.height(shape), working: sim.effects.filter((e) => !e.ending).length, ...seen, mended: mendedAll }); mendedAll = false;
+    for (const a of got) if (!a.id.startsWith('combo-')) ui.notice(`Achievement: ${a.name}`, 2800);      // a combination has had its own notice
   }
   const firstSeen = new Set<number>(); let flashAt = -9;
 

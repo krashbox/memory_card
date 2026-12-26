@@ -2,6 +2,7 @@ import { DIALS, capture, fromDial, restOf, surprise, toDial } from '../src/sim/s
 import { Quality, STEPS } from '../src/world/quality';
 import { BREWS, FINISHES, brewOf, touches } from '../src/sim/brews';
 import { describe, expect, it } from 'vitest';
+import { ACHIEVEMENTS, type Moment } from '../src/sim/achievements';
 import { ADDED, CATALOG, MULTIPLIED, OPENING_ROSTER, WAVES } from '../src/sim/catalog';
 import { GARMENTS, STRAIN } from '../src/sim/garments';
 import { BASE_HEIGHT, DRINK_LENGTH, LIMITS, SWALLOW_AT, Simulation, doseMultiplier, formatHeight, type SimEvent } from '../src/sim/simulation';
@@ -287,5 +288,26 @@ describe('positions', () => {
   it('does what the player asks, and says why when she cannot', () => {
     const s = new Simulation(2); for (const p of ['sit', 'crossed', 'knees', 'kneel', 'crouch'] as const) { expect(s.pose(p)).toBeNull(); s.advance(2); expect(s.posture[p]).toBe(1); expect(Object.values(s.posture).reduce((a, b) => a + b)).toBe(1); expect(s.height()).toBeCloseTo(1.6256, 4); expect(s.crownHeight()).toBeLessThan(1.35); } s.pose('stand'); s.advance(2); expect(s.crownHeight()).toBeCloseTo(1.6256, 4);
     s.drink('01', 1); run(s, 14); expect(s.ducking).toBe(true); s.pose('stand'); run(s, 3); expect(s.ducking).toBe(false); expect(s.crownHeight()).toBeCloseTo(s.height(), 5); s.neutralize(); s.advance(3); s.become({ inflate: 2 }); s.advance(4); expect(s.pose('sit')).toMatch(/round/);
+  });
+});
+
+describe('achievements', () => {
+  const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  const at = (s: Simulation, more: Partial<Moment> = {}): Moment => { const shape = s.shape(); return { shape, height: s.height(shape), working: s.effects.length, dose: 0, roof: false, sat: false, calmed: false, mended: false, ...more }; };
+  it('has a name, a hint and a note for each, and no hint names a potion', () => {
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length); expect(new Set(ACHIEVEMENTS.map((a) => a.name)).size).toBe(ACHIEVEMENTS.length);
+    for (const a of ACHIEVEMENTS) { expect(a.hint.length).toBeGreaterThan(9); expect(a.note.length).toBeGreaterThan(9); for (const p of [...CATALOG, ...BREWS]) expect(a.hint.toLowerCase()).not.toContain(p.name.toLowerCase()); }
+  });
+  it('gives nothing away to a new player, and gives each one once', () => {
+    const f = new SaveFile(store(), 5), s = new Simulation(1); expect(f.earn(at(s))).toEqual([]); f.discover('01', .25); expect(f.earn(at(s)).map((a) => a.id)).toEqual(['first']); expect(f.earn(at(s))).toEqual([]);
+  });
+  it('credits what an older journal already shows, and keeps what was earned', () => {
+    const st = store(), f = new SaveFile(st, 5); for (const p of CATALOG.slice(0, 21)) f.discover(p.id, 1); f.combine('balloon'); const old = JSON.parse(st.getItem(SAVE_KEY)!); delete old.feats; delete old.ruined; st.setItem(SAVE_KEY, JSON.stringify(old));
+    const g = new SaveFile(st); expect(g.data.feats).toEqual(expect.arrayContaining(['first', 'ten', 'twenty', 'combo-balloon'])); expect(g.data.feats).not.toContain('thirtyfive'); expect(new SaveFile(st).data.feats).toEqual(g.data.feats);
+    old.feats = ['first', 'first', 'nonsense']; old.ruined = ['witch', 'pyjamas']; st.setItem(SAVE_KEY, JSON.stringify(old)); const h = new SaveFile(st); expect(h.data.feats!.filter((x) => x === 'first')).toHaveLength(1); expect(h.data.feats).not.toContain('nonsense'); expect(h.data.ruined).toEqual(['witch']);
+  });
+  it('can be earned by drinking: size, stone, weightlessness, roundness', () => {
+    const run = (id: string, dose: number, times = 1) => { const s = new Simulation(3), f = new SaveFile(store(), 5), got = new Set<string>(); for (let k = 0; k < times; k++) { take(s, id, dose, 0); for (let i = 0; i < 40; i++) { s.advance(.5); for (const a of f.earn(at(s))) got.add(a.id); } } return got; };
+    expect(run('01', 2, 3)).toContain('trees'); expect(run('02', 1, 4)).toContain('tiny'); expect(run('22', 1)).toContain('statue'); expect(run('20', 1)).toContain('afloat'); expect(run('19', 1, 2)).toContain('round'); expect(run('36', 1)).toContain('ceiling'); expect(run('57', 1, 4)).toContain('fur');
   });
 });

@@ -3,6 +3,7 @@ import { outfitById, type OutfitId } from './outfits';
 import { BREWS, FINISHES, brewOf, isBrew, type Finish } from './brews';
 import { SANDBOX_AT, type Look } from './sandbox';
 import { rng } from './simulation';
+import { ACHIEVEMENTS, newlyMet, type Achievement, type Moment } from './achievements';
 
 /** Bottles that fit on the two racks at once, in reading order: left rack then right rack, top to bottom. Slot 2 is the green flask. */
 export const PER_SHELF = 12, GREEN_SLOT = 2;
@@ -26,6 +27,10 @@ export interface SaveData {
   open?: boolean;
   /** Secret combinations, in the order they were found. */
   combos: ComboId[];
+  /** Achievements, in the order they were earned. */
+  feats?: string[];
+  /** Outfits that have come apart completely at least once. */
+  ruined?: OutfitId[];
   settings: { measure: boolean; calm: boolean; sound: boolean; /** Tessa's recorded voice. */ speak: boolean; outfit: OutfitId };
 }
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
@@ -36,7 +41,7 @@ function shuffle(a: string[], seed: number) { a = [...a]; const r = rng(seed); f
 export function newSave(seed = Math.floor(Math.random() * 2 ** 31)): SaveData {
   const rest = shuffle(OPENING_ROSTER.filter((p) => p !== '01'), seed);
   rest.splice(GREEN_SLOT, 0, '01');
-  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], looks: [], combos: [], settings: { measure: false, calm: false, sound: true, speak: true, outfit: 'witch' } };
+  return { version: 2, seed, assignments: rest, discoveries: {}, consumed: {}, brews: [], looks: [], combos: [], feats: [], ruined: [], settings: { measure: false, calm: false, sound: true, speak: true, outfit: 'witch' } };
 }
 
 export function parseSave(raw: string | null): SaveData | null {
@@ -48,7 +53,7 @@ export function parseSave(raw: string | null): SaveData | null {
     const ok = (s.version === 1 || s.version === 2) && Array.isArray(s.assignments) && new Set(s.assignments).size === s.assignments.length && s.assignments.every((p) => known.has(p))
       && OPENING_ROSTER.every((p) => s.assignments.includes(p)) && !!s.discoveries && !!s.consumed;
     if (ok && s.settings && !outfitById[s.settings.outfit]) s.settings.outfit = 'witch';
-    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], looks: Array.isArray(s.looks) ? s.looks.filter((l) => l && typeof l.name === 'string' && l.values && Object.values(l.values).every((n) => Number.isFinite(n))) : [], brews: Array.isArray(s.brews) ? s.brews.filter((b) => BREWS.some((q) => q.id === b?.id) && Array.isArray(b.recipes)) : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
+    return ok ? { ...s, version: 2, combos: Array.isArray(s.combos) ? s.combos : [], feats: Array.isArray(s.feats) ? [...new Set(s.feats)].filter((x) => ACHIEVEMENTS.some((a) => a.id === x)) : [], ruined: Array.isArray(s.ruined) ? [...new Set(s.ruined)].filter((o) => !!outfitById[o]) : [], looks: Array.isArray(s.looks) ? s.looks.filter((l) => l && typeof l.name === 'string' && l.values && Object.values(l.values).every((n) => Number.isFinite(n))) : [], brews: Array.isArray(s.brews) ? s.brews.filter((b) => BREWS.some((q) => q.id === b?.id) && Array.isArray(b.recipes)) : [], settings: { ...newSave(0).settings, ...s.settings } } : null;
   } catch { return null; }
 }
 
@@ -59,7 +64,7 @@ export class SaveFile {
     let loaded: SaveData | null = null;
     try { loaded = parseSave(store?.getItem(SAVE_KEY) ?? null); } catch { this.persistent = false; }
     if (!store) this.persistent = false;
-    this.data = loaded ?? newSave(seed); this.unlock(); this.write();
+    this.data = loaded ?? newSave(seed); this.unlock(); this.earn(null); this.write();      // an older journal gets credit for what it already shows
   }
   write() { try { this.store?.setItem(SAVE_KEY, JSON.stringify(this.data)); } catch { this.persistent = false; } }
   recordSwallow(potion: string) { this.data.consumed[potion] = (this.data.consumed[potion] ?? 0) + 1; this.write(); }
@@ -85,6 +90,10 @@ export class SaveFile {
   openAll() { this.data.open = true; this.unlock(); this.write(); }
   /** Returns true the first time a combination is found. */
   combine(id: ComboId): boolean { if (this.data.combos.includes(id)) return false; this.data.combos.push(id); this.write(); return true; }
+  /** Keeps whatever has just been earned, and returns it. */
+  earn(m: Moment | null): Achievement[] { const got = newlyMet(this.data, m); if (got.length) { (this.data.feats ??= []).push(...got.map((a) => a.id)); this.write(); } return got; }
+  /** An outfit has come apart completely. */
+  ruin(o: OutfitId) { const r = this.data.ruined ??= []; if (!r.includes(o)) { r.push(o); this.write(); } }
   isKnown(potion: string) { return isBrew(potion) ? !!this.data.brews.find((q) => q.id === potion)?.tasted : !!this.data.discoveries[potion]; }
   // Shelves: the shop's own bottles first, then her brews.
   potionAt(slot: number): string | undefined { return slot < BREW_SLOT ? this.data.assignments[slot] : this.data.brews[slot - BREW_SLOT]?.id; }

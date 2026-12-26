@@ -85,6 +85,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **The later game and the wreck.** Every sandbox tab shows on a wide screen. A roof slab left standing on its edge tips over and slides down: over repeated falls of 46 slabs, about one stays up where about three did. Buckles and brooches fall flat instead of balancing on edge.
 
+**Achievements.** Asked for by the user: 27 of their own plus the five secret combinations, on a second page of the journal, earned from what really happens in the simulation. Unit tests check that no hint names a potion and that older saves load and get credit; a browser check earns two, reloads and finds them again.
+
 **Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

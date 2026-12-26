@@ -1,3 +1,4 @@
+import { ACHIEVEMENTS, type Achievement } from '../sim/achievements';
 import '@fontsource/crimson-text/latin-600.css';
 import '@fontsource/crimson-text/latin-700.css';
 import '@fontsource/crimson-text/latin-400.css';
@@ -32,7 +33,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export class Interface {
   dose = 1;
   slot = 2;
-  private icons: string[] = [];
+  private icons: string[] = []; private jpage: 'potions' | 'feats' = 'potions';
   private speechTimer = 0; private notices: { text: string; ms: number }[] = []; private noticing = false; private wipeArmed = false;
 
   constructor(private save: SaveFile, private act: Actions) {
@@ -41,7 +42,8 @@ export class Interface {
     $('drink').onclick = () => act.drink();
     $('neutralizer').onclick = () => act.neutralize();
     $('front').onclick = () => act.turn(0, 0);
-    $('openJournal').onclick = () => { this.renderJournal(); $<HTMLDialogElement>('journal').showModal(); };
+    $('openJournal').onclick = () => { this.jpage = 'potions'; this.renderJournal(); $<HTMLDialogElement>('journal').showModal(); };
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#jtabs button')) b.onclick = () => { this.jpage = b.dataset.page as 'potions' | 'feats'; this.renderJournal(); $('journal').scrollTop = 0; };
     $('openBrew').onclick = () => this.openBrewing(); $('doBrew').onclick = () => { const [a, b] = this.mix; if (!a || !b) return; $<HTMLDialogElement>('brewing').close(); this.mix = []; act.brew(a, b, this.finish); };
     $('openMenu').onclick = () => { this.wipeArmed = false; $('wipe').textContent = 'Start a new journal'; $('menuNote').textContent = ''; this.renderWardrobe(); $<HTMLDialogElement>('menu').showModal(); };
     for (const d of document.querySelectorAll('dialog')) {
@@ -186,7 +188,16 @@ export class Interface {
     window.setTimeout(() => { s.classList.remove('on'); window.setTimeout(() => { this.notices.shift(); this.nextNotice(); }, 260); }, n.ms);
   }
 
+  /** Earned ones first, newest at the top, then the rest with a hint each. */
+  private renderFeats() {
+    const d = this.save.data, got = d.feats ?? [], rows = [...got].reverse().map((id) => ACHIEVEMENTS.find((a) => a.id === id)!), left = ACHIEVEMENTS.filter((a) => !got.includes(a.id));
+    $('jcount').textContent = `${got.length} of ${ACHIEVEMENTS.length} earned.`;
+    const medal = (on: boolean) => `<svg class="medal" viewBox="0 0 48 48" role="img" aria-label="${on ? 'Earned' : 'Not yet earned'}"><circle cx="24" cy="24" r="21"/>${on ? '<path d="M24 11l3.9 8.3 9.1 1.1-6.700 6.200 1.800 9L24 31.100l-8.100 4.500 1.800-9L11 20.400l9.100-1.100z"/>' : ''}</svg>`;
+    const card = (a: Achievement, on: boolean) => { const c = on ? null : a.count?.(d), bar = c && c[1] > 1 ? `<div class="bar"><i style="width:${(c[0] / c[1] * 100).toFixed(0)}%"></i></div><span class="tally">${c[0]} of ${c[1]}</span>` : ''; return `<article class="feat${on ? '' : ' locked'}">${medal(on)}<div>${on ? `<h3>${esc(a.name)}</h3><p>${esc(a.note)}</p>` : `<p>${esc(a.hint)}</p>`}${bar}</div></article>`; };
+    $('jlist').innerHTML = rows.map((a) => card(a, true)).join('') + left.map((a) => card(a, false)).join('');
+  }
   private renderJournal() {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#jtabs button')) b.setAttribute('aria-pressed', String(b.dataset.page === this.jpage)); $('jlist').className = this.jpage; if (this.jpage === 'feats') { this.renderFeats(); return; }
     const d = this.save.data, known = d.assignments.filter((p) => d.discoveries[p]).sort((a, b) => d.discoveries[a].discoveredOrder - d.discoveries[b].discoveredOrder);
     $('jcount').textContent = `${known.length} of ${CATALOG.length} potions identified.` + (this.save.nextUnlock ? ` New bottles arrive at ${this.save.nextUnlock}.` : '') + (this.save.persistent ? '' : ' This browser is blocking storage, so entries will be lost when the page closes.');
     const times = (n: number) => (n === 1 ? 'Tasted once' : n ? `Tasted ${n} times` : 'Never tasted');

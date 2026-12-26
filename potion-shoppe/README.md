@@ -42,6 +42,8 @@ Sound effects are made in code and start after the first tap or key press; `M` o
 
 **Cloth.** The faint weave and leather grain on her clothes come from three materials in `tools/materials`, made with [Material Maker](https://github.com/RodZill4/material-maker). `tools/cloth.py` explains how to export and repack them.
 
+**Achievements.** The journal has a second page with 32 achievements, the five secret combinations among them. Each shows only a hint until it is earned. They are kept across visits, and an older journal gets credit for what it already shows (`src/sim/achievements.ts`).
+
 **Her voice.** Every line Tessa can say was recorded in advance with [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0; one of its voices, lifted and lightened so she sounds lively and young), so nothing is generated or sent anywhere while you play. Her mouth follows the recording, and her voice gets lower and slower as she grows, higher and quicker as she shrinks. The menu turns it off. After changing any of her lines, run `python tools/voice.py`; it records only what is new, and a unit test fails if a line has no recording.
 
 Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `X` opens the sandbox, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
