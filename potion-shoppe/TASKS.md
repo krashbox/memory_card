@@ -69,6 +69,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Outfits and positions.** The four other outfits were looked at under ten potions, and the low positions with changed bodies, with the game's own camera. Trousers wrap the balloon in one clean seat with no knit showing through; skin no longer shows at the waist of the knit (`build_tessa.py` now clears it); the knit has an inside, so tears never show black; a sleeve that slides up a long arm bends where it lies; long arms hang beside a long skirt instead of behind it; bare toes under trousers keep their shape. When she sits with nothing over her shorts, their legs come down toward the knee (`lowerHem` in `tessa.ts`). Her hands rest on top of strong thighs, and layers stay inside folded skirts and trousers.
 
+**Sitting down in every outfit.** On phones the camera comes closer when she sits, kneels or crouches; on wide screens it stays back so that the shelves remain in view. A long skirt now rests on her thighs, and over crossed legs it covers knees and boots, with her hands on top of it. The dark lining is hidden while she is folded up, where it only tangled with the skirt. The Gothic and Summer costumes have their own lining and belt loops, which used to turn white. The light and dark rims of a tear fade when the cloth is seen edge-on, where they smeared into streaks. Still weak: a small pointed fold stands up in the lap of a long skirt.
+
 **Known rough spots.** On huge balloons the back of the crop top's neckline stands slightly away from her neck.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

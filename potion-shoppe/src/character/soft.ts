@@ -4,7 +4,7 @@ import type { Tessa } from './tessa';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { lerp, clamp } = THREE.MathUtils;
 /** A ball that loose things cannot enter. Positions are in the world unless a caller says otherwise. */
-export interface Ball { c: THREE.Vector3; r: number }
+export interface Ball { c: THREE.Vector3; r: number; /** part of her lap */ lap?: boolean }
 const STEP = 1 / 90, DOWN = V(0, -1, 0);
 
 /**
@@ -90,7 +90,7 @@ const DRAPES: Record<string, { pinned: number; stiff: [number, number]; limp: nu
 class Drape {
   readonly uniforms: Record<string, THREE.IUniform>;
   private nodes: number[] = []; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private T: THREE.Vector3[] = [];
-  /** Seated: the front of the skirt lies across her lap instead of sinking between her legs. */ lap = 0; private skin: THREE.Vector3[] = [];
+  /** Seated: the front of the skirt lies across her lap instead of sinking between her legs. */ lap = 0; private skin: THREE.Vector3[] = []; /** Cross-legged: it covers her shins and feet as well. */ crossed = 0;
   private data = new Uint16Array(COLS * ROWS * 4); private map: THREE.DataTexture;
   constructor(readonly name: string, private mesh: THREE.SkinnedMesh, lining?: THREE.SkinnedMesh) {
     const g = mesh.geometry, pos = g.attributes.position, uv = g.attributes.uv, turn = (x: number, z: number) => Math.atan2(x, z) / (2 * Math.PI) + .5, out = new Float32Array(pos.count * 3);
@@ -113,6 +113,7 @@ class Drape {
     const T = this.nodes.map((i, n) => this.mesh.getVertexPosition(i, this.T[n] ??= V()).sub(c.at).applyQuaternion(c.qi).divideScalar(c.size).divide(c.squash)), fresh = c.jumped || !this.p.length;
     T.forEach((t, i) => (this.skin[i] ??= V()).copy(t));
     if (this.lap > .01 && !k.open) for (let r = k.pinned; r < ROWS; r++) { const a = this.skin[r * COLS + LAP[0]], b = this.skin[r * COLS + LAP[1]]; for (let q = LAP[0] + 1; q < LAP[1]; q++) { const f = (q - LAP[0]) / (LAP[1] - LAP[0]), t = T[r * COLS + q]; v0.lerpVectors(a, b, f).addScaledVector(OUT, .10 * a.distanceTo(b) * Math.sin(f * Math.PI)); if (this.name === 'skirt_long') { t.lerp(v0, this.lap); continue; } v0.sub(t); const sunk = v0.dot(OUT); if (sunk > 0) t.addScaledVector(OUT, sunk * this.lap); } }
+    if (this.lap > .01 && this.name === 'skirt_long') for (let r = k.pinned; r < ROWS; r++) for (let q = this.crossed > .01 ? 0 : LAP[0] - 2; q <= (this.crossed > .01 ? COLS - 1 : LAP[1] + 2); q++) { const t = T[r * COLS + (q + COLS) % COLS]; for (const b of balls) { if (!b.lap) continue; const d = t.distanceTo(b.c); if (d < b.r && d > 1e-6) t.addScaledVector(v0.copy(t).sub(b.c), (b.r / d - 1) * this.lap); } }      // what still sinks into a thigh is lifted onto it
     if (fresh) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else this.p.forEach((p, i) => { c.over_(p); c.over_(this.o[i]); });
     const { p, o } = this, id = (r: number, q: number) => r * COLS + (q + COLS) % COLS, links: [number, number, number][] = [];
     for (let r = k.pinned; r < ROWS; r++) for (let q = 0; q < COLS; q++) { links.push([id(r - 1, q), id(r, q), 0]); if (!k.open || q < COLS - 1) links.push([id(r, q), id(r, q + 1), 0]); } for (const l of links) l[2] = T[l[0]].distanceTo(T[l[1]]);
@@ -156,24 +157,27 @@ export class Soft {
   }
   /** Balls that stand in for her body, in her own frame: for hair and cloth to rest on, and for the room to bump into. */
   private body(scaleBall: number, middle: number) {
-    const { rig } = this.tessa, by = rig.by, B = this.balls; B.length = 0;
+    const { rig, low } = this.tessa, by = rig.by, B = this.balls; B.length = 0;
     const add = (n: string, x: number, y: number, z: number, r: number) => { const j = by[n]; B.push({ c: rig.point(j, V(x, y, z)), r: r * j.U * j.girth }); };
     add('head', 0, .10, -.005, .098); add('upperChest', 0, .02, -.005, .120); add('chest', 0, .02, 0, .118); add('hips', 0, .01, -.005, .130);
     for (const S of ['L', 'R'] as const) {
-      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: lerp(r0, r1, t) * A.U * A.girth }); }
+      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? low > 0 ? [.12, .3, .5, .7, .88] : [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: (lerp(r0, r1, t) + (a === 'thigh' ? .020 * low : 0)) * A.U * A.girth, lap: a === 'thigh' }); }      // folded, her thighs carry the skirt
+      if (this.crossed > .01) { const A = by['shin' + S], E = by['foot' + S]; for (const t of [0, .2, .4, .6, .8]) B.push({ c: A.P.clone().lerp(E.P, t), r: lerp(.090, .085, t) * this.crossed * A.U * A.girth, lap: true }); for (const z of [-.02, .04, .10, .16]) { add('foot' + S, 0, -.035, z, .100 * this.crossed); B[B.length - 1].lap = true; } }
       add('foot' + S, 0, -.03, .06, .045); const h = by['hand' + S]; B.push({ c: rig.point(h, h.dir.clone().multiplyScalar(.07)), r: .05 * h.U });
     }
     if (scaleBall > .1) B.push({ c: V(rig.hipShift.x, by.hips.P.y + middle - by.hips.rest.y, 0), r: scaleBall });
   }
   /** Before the bones are written: hair, tail and wobble. */
   strands(dt: number, root: THREE.Matrix4, size: number, lift: number, ball: { wide: number; middle: number; blend: number }, soft: number, calm: boolean) {
-    this.carry.begin(root, size); { const e = root.elements, thin = Math.min(size, Math.hypot(e[8], e[9], e[10])), m = this.tessa.meshes, u = this.tessa.body.uniforms, press = thin * (.008 + .012 * u.uBuild.value.x + .03 * u.uBallA.value.x); this.tessa.under.bra.value = m.turtleneck.visible ? 0 : press; { const { by: J } = this.tessa.rig, odd = Math.abs(J.thighL.U / J.thighR.U - 1); this.tessa.under.skirt.value = thin * .05 * THREE.MathUtils.smoothstep(odd, .02, .3); } this.tessa.under.skirt_lining.value = this.tessa.under.skirt_long_lining.value = -.015 * thin * this.tessa.low; this.tessa.under.shorts.value = m.skirt.visible || m.skirt_long.visible || m.trousers.visible ? -.025 * thin * this.tessa.low : m.turtleneck.visible ? 0 : press;      // folded at the hips, a skirt or trousers lie tight on them
+    this.carry.begin(root, size); { const e = root.elements, thin = Math.min(size, Math.hypot(e[8], e[9], e[10])), m = this.tessa.meshes, u = this.tessa.body.uniforms, press = thin * (.008 + .012 * u.uBuild.value.x + .03 * u.uBallA.value.x); this.tessa.under.bra.value = m.turtleneck.visible ? 0 : press; { const { by: J } = this.tessa.rig, odd = Math.abs(J.thighL.U / J.thighR.U - 1); this.tessa.under.skirt.value = thin * .05 * THREE.MathUtils.smoothstep(odd, .02, .3); } this.tessa.under.shorts.value = m.skirt.visible || m.skirt_long.visible || m.trousers.visible ? -.025 * thin * this.tessa.low : m.turtleneck.visible ? 0 : press;      // folded at the hips, a skirt or trousers lie tight on them
+      this.tessa.under.tights.value = this.tessa.under.skin_legs.value = -.07 * thin * this.crossed;
+      for (const n of ['skirt_lining', 'skirt_long_lining']) (m[n].material as THREE.Material).visible = this.tessa.low < .4;      // folded, it would only tangle with the skirt
       const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * thin; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
     for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
   /** After the bones are written: capelet and skirts. */
-  cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) d.lap = lap; const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
+  cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) { d.lap = lap; d.crossed = this.crossed; } const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {
     const big = this.tessa.body.uniforms.uBuild.value.x; this.tessa.arms.uArmHair.value = Math.max(this.tessa.meshes.capelet.visible ? 1 : 0, big);      // hair also has to clear strong shoulders
@@ -182,6 +186,7 @@ export class Soft {
     (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
       put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058 + .030 * big, .056 + .012 * big); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056 + .014 * big, .046 + .010 * big); });
   }
+  /** How far she is into sitting cross-legged. */ crossed = 0;
   /** The same balls in the world, for debris to bump into. */
   world(): Ball[] { const c = this.carry; return this.balls.map((b) => ({ c: b.c.clone().multiplyScalar(c.size).applyQuaternion(c.q).add(c.at), r: b.r * c.size })); }
 }

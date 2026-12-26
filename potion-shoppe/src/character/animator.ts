@@ -37,7 +37,7 @@ export class Animator {
   private face: FaceParams = { ...NEUTRAL_FACE };
   private lastHead = V(0, 1.5, 0);
   private capeLift = { L: 0, R: 0 }; private yaw = 0; private eyePitch = 0; private duck = 0; private pitch = 0; private t = 0;
-  /** 1 once nothing covers her shorts. */ private bare = 0; private blinkAt = 2; private blink = 0; private dir: Direction;
+  /** 1 while nothing covers her thighs but the shorts. */ private bare = 0; private blinkAt = 2; private blink = 0; private dir: Direction;
   private hands: Record<'L' | 'R', { f0: THREE.Vector3; n0: THREE.Vector3; inv: THREE.Quaternion; curl: THREE.Vector3; fingers: Joint[][] }>;
   private relaxed: Record<'L' | 'R', THREE.Vector3>;
 
@@ -93,7 +93,7 @@ export class Animator {
     const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, toeBall = .105 * footSize(shape.feet), heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
     const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
     // Seated and kneeling positions: how much of each, and of standing.
-    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0; for (const p of LOW) { lo[p] = ease(low[p]); down_ += lo[p]; } down_ = Math.min(1, down_); { const over = on.skirt || (on.tights && this.tessa.meshesOf('tights').includes('trousers')); this.bare = d.calm ? +!over : damp(this.bare, +!over, 5, dt); this.tessa.low = down_; this.tessa.lower.value = down_ * this.bare; } this.lo = lo; this.low = down_;
+    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0; for (const p of LOW) { lo[p] = ease(low[p]); down_ += lo[p]; } down_ = Math.min(1, down_); { const over = on.tights && (on.skirt || this.tessa.meshesOf('tights').includes('trousers')); this.bare = d.calm ? +!over : damp(this.bare, +!over, 5, dt); this.tessa.low = down_; this.tessa.lower.value = down_ * this.bare; } this.lo = lo; this.low = down_;
     const jointY = by.thighL.rest.y, legH = (by.thighL.rest.y - ankle0) * legs * shortLeg + ankleY;
     const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + toeBall * Math.sin(heel);
     rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise + ball.raise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35 * (1 - down_));
@@ -257,12 +257,13 @@ export class Animator {
     }
   }
   private lo: Posture = upright(); low = 0;
+  /** How far a long skirt has to cover crossed legs, 0 without one. */ get tented() { const t = this.tessa; return t.meshes.skirt_long.visible ? this.lo.crossed : 0; }
   /** Where a foot goes and which way the knee points in a low position. Lengths follow her legs. */
   private leg(p: Low, S: 'L' | 'R', L: number, shape: Shape): { p: THREE.Vector3; pole: THREE.Vector3 } {
     const by = this.tessa.rig.by, s = S === 'L' ? 1 : -1, hip = by['thigh' + S].P, y = .052 * by['shin' + S].girth, F = footSize(shape.feet), sole = by.footL.rest.y * F;
     switch (p) {
       case 'sit': return S === 'L' ? { p: V(hip.x + .50 * L, y, hip.z - .06 * L), pole: V(.62, .22, .9) } : { p: V(hip.x + .56 * L, y, hip.z + .14 * L), pole: V(.42, .30, 1) };
-      case 'crossed': return { p: V(-s * .13 * L, y + (S === 'L' ? .055 : 0), hip.z + (S === 'L' ? .24 : .32) * L), pole: V(s, .30, .55) };
+      case 'crossed': return { p: V(-s * (.13 - .05 * this.tented) * L, y + (S === 'L' ? .055 : 0), hip.z + ((S === 'L' ? .24 : .32) - .05 * this.tented) * L), pole: V(s, .30, .55) };
       case 'knees': return { p: V(s * .065 * Math.max(1, F * .8), sole, hip.z + .33 * L), pole: V(s * .04, 1, .35) };
       case 'kneel': { const at = .058 * by['shin' + S].girth, A = by['shin' + S].rest.distanceTo(by['thigh' + S].rest) * L, B = by['foot' + S].rest.distanceTo(by['shin' + S].rest) * L; return { p: V(s * .066, at, hip.z + Math.sqrt(Math.max(.01, A * A - (hip.y - at) ** 2)) - B), pole: V(-s * .03, -.35, 1) }; }
       case 'crouch': return { p: V(s * .072 * Math.max(1, F * .8), sole, hip.z + .10 * L), pole: V(s * .02 - .22, .3, 1) };
@@ -279,7 +280,7 @@ export class Animator {
       on = (t: number, up: number) => hip.clone().lerp(knee, t).add(V(0, up + k * .02 + build * (.022 * Math.exp(-(((t - .487) / .273) ** 2)) + .010 * Math.exp(-(((t - .82) / .107) ** 2))), 0));      // on top of the muscle, not in it
     switch (p) {
       case 'sit': return s > 0 ? A(on(.62, r + .02), V(s, -.2, -.6), V(-.45, -.18, .9), V(0, -1, -.1), .22) : A(hip.clone().add(V(-.20 - k * .04, .045, .06)), V(-.6, 0, -1), V(-.75, -.05, .65), V(0, -1, 0), .10);
-      case 'crossed': return A(on(.80, r + .01), V(s, -.3, -.7), V(s * .35, -.25, .9), V(0, -1, 0), .30);
+      case 'crossed': return A(on(.80, r + .01 + .024 * this.tented), V(s, -.3, -.7), V(s * .35, -.25, .9), V(0, -1, 0), .30);
       case 'knees': return A(knee.clone().lerp(foot, .34).add(V(-s * (.030 + k * .02), .0, .105 + k * .02)), V(s, -.15, -.1), V(-s, -.10, .10), V(0, 0, -1), .35);
       case 'kneel': return A(on(.55, r + .012).add(V(-s * .012, 0, 0)), V(s, -.2, -.6), V(-s * .35, -.12, .95), V(0, -1, 0), .16);
       case 'crouch': return A(knee.clone().add(V(-s * .035, .055, .045)), V(s, -.5, -.2), V(-s * .8, -.35, .45), V(0, -1, -.2), .40);

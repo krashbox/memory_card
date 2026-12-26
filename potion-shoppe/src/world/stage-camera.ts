@@ -40,13 +40,14 @@ export class StageCamera {
   /**
    * top: height of the hat tip above the floor in metres. halfWidth: widest reach from center.
    * base: height of the bottom of the shot, raised when she flies far off. feetAt / headAt: screen fractions (from the top) kept clear of the interface.
+   * low: 0 standing to 1 down on the floor, where the shot comes closer so she is not lost at the bottom of it.
    * fore: how far her feet reach toward the camera, beyond where they are when she stands.
    */
-  update(dt: number, aspect: number, top: number, halfWidth: number, feetAt: number, headAt: number, ground = 0, fore = 0) {
+  update(dt: number, aspect: number, top: number, halfWidth: number, feetAt: number, headAt: number, ground = 0, fore = 0, low = 0) {
     // Feet stretched out toward the camera sit lower in the picture than where she stands, so the whole shot moves up by that much.
     if (fore > 0) { const far = BASE_DIST * this.visibleHeight / BASE_VIEW; feetAt = Math.max(headAt + .28, feetAt - Math.min(.2, EYE * fore / Math.max(far - fore, .3 * far) + Math.sin(this.rise) * fore / this.view)); }
     const fit = Math.max(top / (feetAt - headAt), halfWidth * 2.15 / aspect);
-    const base = Math.max(BASE_VIEW, 1.84 / (feetAt - headAt));
+    const base = Math.max(BASE_VIEW, 1.84 / (feetAt - headAt)) * (1 - .30 * low);
     // Tiny Tessa: move in, but only once she would be hard to read.
     const want = fit >= base ? fit : Math.min(base, Math.max(top * 2.7 / (feetAt - headAt), 2e-4));
     const k = this.started ? 1 - Math.exp(-2.6 * dt) : 1; this.started = true;

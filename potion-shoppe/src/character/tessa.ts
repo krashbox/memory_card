@@ -23,8 +23,8 @@ export const SOLE = 0.024;
 
 /** Colours each garment mesh takes on in the two magical outfits: [front, back]. */
 const COSTUMES: Record<'gothic' | 'summer', Record<string, [string, string?]>> = {
-  gothic: { hat_cloth: ['#191420'], hat_band: ['#9e1734'], capelet: ['#191420', '#8f1531'], clasp: ['#c3c8d4'], turtleneck: ['#4a1022'], belt: ['#151018'], belt_buckle: ['#c3c8d4'], skirt: ['#191420', '#3a0c1a'], tights: ['#4a3644'], bootL: ['#1d1822'], bootR: ['#1d1822'], earrings: ['#c3c8d4'] },
-  summer: { hat_cloth: ['#ecd092', '#d9b873'], hat_band: ['#ef6f5c'], turtleneck: ['#fbf3e2'], belt: ['#b9824d'], belt_buckle: ['#e0ac45'], skirt: ['#4fb0c4', '#3a8ea3'] },
+  gothic: { hat_cloth: ['#191420'], hat_band: ['#9e1734'], capelet: ['#191420', '#8f1531'], clasp: ['#c3c8d4'], turtleneck: ['#4a1022'], belt: ['#151018'], belt_buckle: ['#c3c8d4'], skirt: ['#191420', '#3a0c1a'], skirt_loops: ['#191420'], skirt_lining: ['#2a0a14'], tights: ['#4a3644'], bootL: ['#1d1822'], bootR: ['#1d1822'], earrings: ['#c3c8d4'] },
+  summer: { hat_cloth: ['#ecd092', '#d9b873'], hat_band: ['#ef6f5c'], turtleneck: ['#fbf3e2'], belt: ['#b9824d'], belt_buckle: ['#e0ac45'], skirt: ['#4fb0c4', '#3a8ea3'], skirt_loops: ['#4fb0c4'], skirt_lining: ['#2f7688'] },
 };
 /** A third, lighter tone where cloth faces the light squarely. */
 const LIFT = 'outgoingLight *= 1. + .15 * smoothstep(.80, .84, dot(normalize(vToonN), normalize(vec3(.42, .58, .70)))) * litK;';
@@ -115,7 +115,7 @@ export class Tessa {
   private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
   /** How many times thinner than herself she is, front to back. */ readonly thin = { value: 1 };
   /** How far hair is drawn in front of the cape it lies on, in world metres. */ readonly nearer = { value: .024 };
-  /** The same for the crop top and shorts once nothing covers them, so that skin swelling beneath never shows through along an edge. */ readonly under: Record<string, { value: number; top?: number }> = { bra: { value: 0 }, skirt_lining: { value: 0 }, skirt_long_lining: { value: 0 }, shorts: { value: 0 }, /** over one leg much bigger than the other */ skirt: { value: 0, top: .97 } };
+  /** The same for the crop top and shorts once nothing covers them, so that skin swelling beneath never shows through along an edge. */ readonly under: Record<string, { value: number; top?: number }> = { bra: { value: 0 }, shorts: { value: 0 }, /** over one leg much bigger than the other */ skirt: { value: 0, top: .97 }, /** knees under a long skirt */ tights: { value: 0, top: 0 }, skin_legs: { value: 0, top: 0 } };
   /** Where her arms are, filled in by the cloth. */ readonly arms: Record<string, THREE.IUniform> = {};
   readonly brim = { uBrimL: { value: new THREE.Vector4() }, uBrimR: { value: new THREE.Vector4() } };
   private pressed = { value: 1 }; /** Feet inside boots, so a stocking never pokes out of one. */ private shod = { value: new THREE.Vector2(1, 1) };
@@ -312,6 +312,7 @@ export class Tessa {
       c.tear.value = s.tear > 0 ? Math.pow(s.tear, .8) : 0; c.taut.value = s.taut; this.worn[g] = !s.broken;
     }
     const t = state.tights.toes ?? { L: 0, R: 0 }; if ((t.L + t.R > 0) !== (this.toes.value.x + this.toes.value.y > 0)) changed = true; this.toes.value.set(t.L, t.R);
+    if (outfit && outfit !== this.outfit) for (const n of Object.values(GARMENT_MESHES).flat()) if (!COSTUMES[outfit][n]) { const own = (this.meshes[n].material as THREE.MeshToonMaterial).color; this.tint[n].alt.value.copy(own); this.tint[n].altBack.value.copy(own); }      // anything without a colour of its own keeps the one it has
     if (outfit && outfit !== this.outfit) for (const [n, [a, b]] of Object.entries(COSTUMES[outfit])) { this.tint[n].alt.value.set(a); this.tint[n].altBack.value.set(b ?? a); }
     this.outfit = outfit; this.outfitMix.value = outfit ? mix : 0; this.gothic.value = +(outfit === 'gothic');
     if (changed) this.applyGarments();

@@ -44,7 +44,7 @@ export interface ToonOptions {
   cage?: Record<string, THREE.IUniform>;
   /** GLSL functions for `fragment` to call. */
   lib?: string;
-  /** Draws below the collar as if this many metres nearer, so hair lying on the capelet is never cut by it. */
+  /** Draws below the collar as if this many metres nearer, so hair lying on the capelet is never cut by it. Below 0 it draws the hips and seat further off, so the cloth over them wins. */
   nearer?: THREE.IUniform & { /** rest height where it fades out */ top?: number };
   /** Uniforms of her arms, for hair that must stay on top of a sleeve or a lifted capelet. */
   arms?: Record<string, THREE.IUniform>;
@@ -62,7 +62,8 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
   return vs;
 }
 const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) { vec3 ap = armRound(transformed), am = normalize(ap - uArmC.xyz) * min(uArmHair, 1.) * clamp(.013 * uArmC.w + .72 * armLift(ap), 0., (.08 + .04 * max(0., uArmHair - 1.)) * uArmC.w) * smoothstep(1.435, 1.36, position.y); transformed += am / uArmThin; }');
-const NEARER = (top = 1.435) => '\n{ float nk = uNearer * smoothstep(' + top.toFixed(3) + ', ' + (top - .05).toFixed(3) + ', position.y); vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
+/** `top` 0 is for legs: only the knees move. */
+const NEARER = (top = 1.435) => '\n{ float nk = uNearer * ' + (top ? 'smoothstep(' + top.toFixed(3) + ', ' + (top - .05).toFixed(3) + ', position.y); if (uNearer < 0.) nk *= smoothstep(.69, .76, position.y);' : 'smoothstep(.30, .38, position.y) * smoothstep(.70, .60, position.y);') + ' vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
@@ -132,7 +133,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${o.back !== undefined ? 'if (!gl_FrontFacing) diffuseColor.rgb = uBack;' : ''}
         ${o.fragment ?? ''}
-        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(49., 83., 38.)) + sin(dot(vRest, vec3(90., -60., 70.))) * .22, fr = fract(sin(floor(fy) * 12.9) * 43.7), reach_ = ${((o.fabric.fray ?? 0) * 1.25).toFixed(4)} * min(1., uTear * 30.) * step(.52, fr) * fr, loose = th > 0. && th < reach_ && abs(fract(fy) - .5) < .075 * (1.15 - th / max(reach_, 1e-5)) ? reach_ : 0.; float ew_ = clamp(fwidth(th), 1e-5, 1.6 * length(fwidth(vRest))), cover = clamp(.5 - (th - loose) / ew_, 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; if (th > 0.) diffuseColor.rgb *= .62; else { diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.20 + .035, smoothstep(-.0056 - ew_ * .7, -.0056 + ew_ * .7, th)); diffuseColor.rgb *= mix(1., .26, smoothstep(-.0026 - ew_ * 1.6, -.0026 - ew_ * .4, th)); } }` : ''}
+        ${o.fabric ? `if (uTear > 0. ${o.fabric.when ? '|| ' + o.fabric.when : ''}) { float th = tornAt(vRest, uTear), fy = dot(vRest, vec3(49., 83., 38.)) + sin(dot(vRest, vec3(90., -60., 70.))) * .22, fr = fract(sin(floor(fy) * 12.9) * 43.7), reach_ = ${((o.fabric.fray ?? 0) * 1.25).toFixed(4)} * min(1., uTear * 30.) * step(.52, fr) * fr, loose = th > 0. && th < reach_ && abs(fract(fy) - .5) < .075 * (1.15 - th / max(reach_, 1e-5)) ? reach_ : 0.; float ew_ = clamp(fwidth(th), 1e-5, 1.6 * length(fwidth(vRest))), cover = clamp(.5 - (th - loose) / ew_, 0., 1.); if (cover <= .02) discard; diffuseColor.a *= cover; float side_on = smoothstep(.12, .42, abs(dot(normalize(vToonN), normalize(vToonV)))); if (th > 0.) diffuseColor.rgb *= .62; else { diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.20 + .035, side_on * smoothstep(-.0056 - ew_ * .7, -.0056 + ew_ * .7, th)); diffuseColor.rgb *= mix(1., .26, side_on * smoothstep(-.0026 - ew_ * 1.6, -.0026 - ew_ * .4, th)); } }` : ''}
         ${o.fabric?.crease ? `if (uTaut > 0.) {      // A few pull lines of different lengths fan out from where the cloth is held, unlike on her two sides: evenly spaced ones would look like ribs.
           vec2 cq = vec2(${o.fabric.crease[0].toFixed(3)} - abs(vRest.x), vRest.y - ${o.fabric.crease[1].toFixed(3)}) / ${o.fabric.crease[2].toFixed(3)}; float cr = length(cq), ca = atan(cq.y, cq.x), cs = vRest.x < 0. ? 0. : 1., cz = vRest.z < 0. ? .37 : 0., cl = 0.;
           for (int i = 0; i < 6; i++) { float f = float(i), h1 = fract(sin(f * 12.99 + cs * 4.1 + cz * 9.7) * 437.58), h2 = fract(sin(f * 78.23 + cs * 7.7 + cz * 3.3) * 143.76), at = -1.25 + f * .46 + (h1 - .5) * .36, len = 1.0 + 2.1 * h2 * h2 + .5 * h1, t = clamp((cr - .22 - .25 * h1) / len, 0., 1.), off = ca - at - (h2 - .5) * .22 * cr;
@@ -188,7 +189,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         vec3 vn = normalize( mat3( modelViewMatrix ) * objectNormal );
         vec2 cn = ( projectionMatrix * vec4( vn, 0. ) ).xy;
         cn = cn / max( length( cn ), 1e-5 );
-        gl_Position.xy += cn * uOutlinePx * uScale${soft.nearer ? ' * (1. - smoothstep(.72, .985, uv.y))' : ''} * 2. / uResolution * gl_Position.w;`);
+        gl_Position.xy += cn * uOutlinePx * uScale${soft.nearer && soft.nearer.top !== 0 ? ' * (1. - smoothstep(.72, .985, uv.y))' : ''} * 2. / uResolution * gl_Position.w;`);
   };
   const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.ink) { s.uniforms.uInk = soft.ink; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uInk;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uInk.rgb, uInk.a);\n#include <opaque_fragment>'); } if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER(soft.nearer!.top)); } };
   m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + (soft.nearer ? soft.nearer.top ?? 1 : 0) + !!soft.arms + !!soft.ink + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
