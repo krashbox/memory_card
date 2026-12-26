@@ -38,12 +38,15 @@ export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * clamp(a
   // A long arm bends along its whole length: the straight line from shoulder to elbow to hand becomes the one curve that starts and ends with it.
   // Each bone is moved by its own share, which puts the point on the curve whichever bone carries it, so the elbow stays smooth.
   // The lengthening starts gradually below the shoulder, so the shoulder and what lies over it are not drawn out along the arm; the capelet is not drawn out at all.
-  vec3 bow = position.x > 0. ? uBowL : uBowR; float reach = position.x > 0. ? uReach.x : uReach.y;
-  if ((reach > 1.001 || dot(bow, bow) > 1e-7) && aBody.x < 1.5) {
+  vec3 bow = position.x > 0. ? uBowL : uBowR; vec2 reach = position.x > 0. ? uReach.xz : uReach.yw;
+  if ((max(reach.x, reach.y) > 1.001 || dot(bow, bow) > 1e-7) && aBody.x < 1.5) {
     float side = position.x > 0. ? 1. : -1.; vec3 aq = vec3(abs(position.x), position.yz), ad = vec3(.6797 * side, -.7331, .0181); vec2 pair = position.x > 0. ? uArmBones.xy : uArmBones.zw;
-    float at = dot(position - vec3(.1349 * side, 1.2836, .0206), ad), go = aBody.y > 1.7 || (aBody.y > 1.20 && aBody.y < 1.22) ? 0. : at * smoothstep(.0, .15, at), back = (at - go) * (1. - 1. / reach), ub = .5 - .5 * clamp(dot(aq - vec3(.2964, 1.1094, .0249), vec3(.1129, -.1254, .1408)) / .04830, -.6, 1.), ua = clamp((at - back) / .4752, 0., .8);
+    // "now" is where the point is after the body has changed shape: on a balloon it has already moved, and must not be drawn out again by the arm.
+    // Her elbow is bent at rest. Around it both halves are lengthened by one shared measure, or the inside of the joint would fold over itself.
+    vec3 fd = vec3(.5137 * side, -.5705, .6406); float at = dot(position - vec3(.1349 * side, 1.2836, .0206), ad), b = dot(aq - vec3(.2964, 1.1094, .0249), vec3(.5137, -.5705, .6406)), mid = (at - .2376 + b) * .5, joint = 1. - smoothstep(.045, .115, abs(mid));
+    float ea = mix(at, .2376 + mid, joint), eb = mix(b, mid, joint), go = aBody.y > 1.7 ? 0. : ea * smoothstep(.045, .165, ea), now = dot(shapedP - vec3(.1349 * side, 1.2836, .0206), ad), back = (now - go) * (1. - 1. / reach.x), fore = (b - eb) * (1. - 1. / reach.y), ub = .5 - clamp(eb / .4396, -.3, .5), ua = clamp((ea - (ea - go) * (1. - 1. / reach.x)) / .4752, 0., .8);
     vec4 bu = vec4(bow * ua * ua, 0.), bf = vec4(bow * ub * ub, 0.);
-    #define BOW(M, I) if (abs(I - pair.x) < .5) M[3] += bu - M * vec4(ad * back, 0.); else if (abs(I - pair.y) < .5) M[3] += bf;
+    #define BOW(M, I) if (abs(I - pair.x) < .5) M[3] += bu - M * vec4(ad * back, 0.); else if (abs(I - pair.y) < .5) M[3] += bf - M * vec4(fd * fore, 0.);
     BOW(boneMatX, skinIndex.x) BOW(boneMatY, skinIndex.y) BOW(boneMatZ, skinIndex.z) BOW(boneMatW, skinIndex.w)
   } }\n#endif`;
 /** Rest position of the ankle, seen from above. */
@@ -52,7 +55,7 @@ const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
-  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec2 uReach; uniform vec3 uBowL; uniform vec3 uBowR;
+  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec4 uReach; uniform vec3 uBowL; uniform vec3 uBowR;
   uniform float uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
@@ -108,14 +111,14 @@ const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() }, /** How far each long arm leaves its elbow to run in one curve */ uBowL: { value: new THREE.Vector3() }, uBowR: { value: new THREE.Vector3() }, uArmBones: { value: new THREE.Vector4() }, /** Length of each upper arm against its thickness */ uReach: { value: new THREE.Vector2(1, 1) } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() }, /** How far each long arm leaves its elbow to run in one curve */ uBowL: { value: new THREE.Vector3() }, uBowR: { value: new THREE.Vector3() }, uArmBones: { value: new THREE.Vector4() }, /** Length against thickness: both upper arms, then both forearms */ uReach: { value: new THREE.Vector4(1, 1, 1, 1) } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   /** The same for the mesh of one hanging garment. */
   hanging(drop: Record<string, THREE.IUniform>) { const d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); this.cast(d, drop); return d; }
   constructor() { this.cast(this.depth); }
   private cast(depth: THREE.MeshDepthMaterial, drop?: Record<string, THREE.IUniform>) {
-    depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uniforms, drop); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 shapedN = normal; shapeBody(transformed, shapedN);').replace('#include <skinbase_vertex>', '#include <skinbase_vertex>' + BODY_SKIN); if (drop) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${DROP_LIB}`).replace('#include <skinning_vertex>', '#include <skinning_vertex>' + DROP_MOVE); };
+    depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.uniforms, drop); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY_LIB}`).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = shapedP;').replace('#include <skinbase_vertex>', '#include <skinbase_vertex>\nvec3 shapedP = position, shapedN = normal; shapeBody(shapedP, shapedN);' + BODY_SKIN); if (drop) s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${DROP_LIB}`).replace('#include <skinning_vertex>', '#include <skinning_vertex>' + DROP_MOVE); };
     depth.customProgramCacheKey = () => 'body-depth' + !!drop;
   }
   affects(mesh: string) { return !APART.includes(mesh); }

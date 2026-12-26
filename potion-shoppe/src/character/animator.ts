@@ -142,14 +142,18 @@ export class Animator {
       // Too round to fold her arms: they stick out and paddle.
       const stuck = Math.max(THREE.MathUtils.smoothstep(shape.inflate, .22, .60), Math.min(1, plump * 1.2)) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
       if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
-      // Arms longer than she is tall: the elbows rest out to the sides and the forearms lie along the floor.
+      // Arms longer than she is tall loop out to the sides, and her hands rest on the floor just outside her feet, where they can be seen.
       { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], B = by['forearm' + S], U = A.P.distanceTo(B.P), F = B.P.distanceTo(by['hand' + S].P), h = A.P.y, r = .035 + .03 * handSize(shape.hands) * limb[`arm${S}`] - lift, long = (U + F) / Math.max(h, .1), w = THREE.MathUtils.smoothstep(long, .95, 1.5) * (1 - stuck) * (1 - ball.blend) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
-        if (w > 0) { const c = Math.min(lerp(.92, .42, THREE.MathUtils.smoothstep(long, 1.1, 3)), (h - r) / U), n = Math.sqrt(1 - c * c), E = V(o * n * .98, -c, -n * .18).multiplyScalar(U).add(A.P), drop = Math.min(F, Math.max(0, E.y - r)), run = Math.sqrt(F * F - drop * drop), to = V(-o * .80, 0, .60).normalize(), P = E.clone().addScaledVector(to, run).add(V(0, -drop, 0));
-          g.p.lerp(P, w); g.pole.lerp(E.sub(A.P.clone().add(P).multiplyScalar(.5)).normalize(), w); g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
+        if (w > 0) { const P = V(o * (.34 + .10 * Math.min(1, long - 1)), r, .24), to = V(-o * .30, 0, .95).normalize();
+          g.p.lerp(P, w); const t = P.clone().sub(A.P), D = t.length(), out = V(o, -.32 / Math.max(1, l1), -.14 / Math.max(1, l1)); t.divideScalar(D); g.pole.lerp(out, w);
+          // How far down the loop hangs is settled by the length of the forearm: it sags, but never through the floor.
+          const side = out.addScaledVector(t, -out.dot(t)).normalize(), low = Math.max(r + .10, (h + r) / 2 - .32 * l1), c = clamp((low - h - side.y * l1) / t.y, -.6 * l1, .6 * l1); B.length *= lerp(1, clamp(Math.sqrt(Math.max(l1 * l1 + D * D - 2 * D * c, .01)) / l2, .8, 1.3), w * THREE.MathUtils.smoothstep(shape.arms, 2, 4));
+         
+          g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
       { const e = this.elbow[S], want = g.pole.clone().normalize(); if (e.lengthSq() < .5 || d.calm) e.copy(want); else e.lerp(want, 1 - Math.exp(-11 * dt)).normalize(); }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, this.elbow[S]);
       const bow = this.tessa.body.uniforms[S === 'L' ? 'uBowL' : 'uBowR'].value;
-      { const A = by['upperArm' + S], B = by['forearm' + S], long = THREE.MathUtils.smoothstep(A.length / Math.max(A.girth, .5), 1.25, 2.4); this.tessa.body.uniforms.uReach.value.setComponent(S === 'L' ? 0 : 1, Math.max(1, A.length / A.girth)); bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); }
+      { const A = by['upperArm' + S], B = by['forearm' + S], long = Math.max(THREE.MathUtils.smoothstep(A.length, 1.25, 2.4), ball.blend); { const u = this.tessa.body.uniforms.uReach.value, k = S === 'L' ? 0 : 1; u.setComponent(k, Math.max(1, A.length / A.girth)); u.setComponent(k + 2, Math.max(1, B.length / B.girth)); } bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); }
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
       H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {

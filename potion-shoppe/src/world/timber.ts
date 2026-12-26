@@ -48,17 +48,30 @@ const OPEN = RAYS.reduce((s, d) => s + glowFrom(d), 0);
 /** Something that keeps light out of corners. */
 export interface Block { a: THREE.Vector3; b: THREE.Vector3 }
 const _q = new THREE.Quaternion(), _d = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
+/** The rays for a face turned a given way. Boards face few ways, so each set is worked out once: inverse direction and strength of light. */
+const turned = new Map<string, Float64Array>();
+function raysFor(n: THREE.Vector3) {
+  const key = `${n.x.toFixed(4)},${n.y.toFixed(4)},${n.z.toFixed(4)}`; let r = turned.get(key); if (r) return r;
+  r = new Float64Array(RAYS.length * 4); _q.setFromUnitVectors(_z, n); RAYS.forEach((ray, i) => { _d.copy(ray).applyQuaternion(_q); r!.set([1 / (_d.x || 1e-9), 1 / (_d.y || 1e-9), 1 / (_d.z || 1e-9), glowFrom(_d)], i * 4); });
+  if (turned.size > 4000) turned.clear(); turned.set(key, r); return r;
+}
+const near = new Float64Array(6 * 512);
 /** Share of the room's light that reaches a point, 1 for an open face turned to the front. */
 export function lightAt(p: THREE.Vector3, n: THREE.Vector3, blocks: Block[]) {
-  _q.setFromUnitVectors(_z, n); let sum = 0; const ox = p.x + n.x * .006, oy = p.y + n.y * .006, oz = p.z + n.z * .006;
-  const near = blocks.filter(({ a, b }) => ox > a.x - REACH && ox < b.x + REACH && oy > a.y - REACH && oy < b.y + REACH && oz > a.z - REACH && oz < b.z + REACH && !(ox > a.x && ox < b.x && oy > a.y && oy < b.y && oz > a.z && oz < b.z));
-  for (const ray of RAYS) {
-    _d.copy(ray).applyQuaternion(_q); let t = REACH; const ix = 1 / (_d.x || 1e-9), iy = 1 / (_d.y || 1e-9), iz = 1 / (_d.z || 1e-9);
-    for (const { a, b } of near) {
-      const x0 = (a.x - ox) * ix, x1 = (b.x - ox) * ix, y0 = (a.y - oy) * iy, y1 = (b.y - oy) * iy, z0 = (a.z - oz) * iz, z1 = (b.z - oz) * iz;
-      const lo = Math.max(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)), hi = Math.min(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)); if (hi > Math.max(lo, 0) && lo < t) t = Math.max(lo, 0);
+  const rays = raysFor(n), ox = p.x + n.x * .006, oy = p.y + n.y * .006, oz = p.z + n.z * .006; let sum = 0, count = 0;
+  for (const { a, b } of blocks) {
+    if (ox <= a.x - REACH || ox >= b.x + REACH || oy <= a.y - REACH || oy >= b.y + REACH || oz <= a.z - REACH || oz >= b.z + REACH || (ox > a.x && ox < b.x && oy > a.y && oy < b.y && oz > a.z && oz < b.z)) continue;
+    if (count >= near.length || Math.max((a.x - ox) * n.x, (b.x - ox) * n.x) + Math.max((a.y - oy) * n.y, (b.y - oy) * n.y) + Math.max((a.z - oz) * n.z, (b.z - oz) * n.z) <= 0) continue;      // wholly behind the face
+    near[count] = a.x - ox; near[count + 1] = b.x - ox; near[count + 2] = a.y - oy; near[count + 3] = b.y - oy; near[count + 4] = a.z - oz; near[count + 5] = b.z - oz; count += 6;
+  }
+  for (let i = 0; i < rays.length; i += 4) {
+    const ix = rays[i], iy = rays[i + 1], iz = rays[i + 2]; let t = REACH;
+    for (let k = 0; k < count; k += 6) {
+      const x0 = near[k] * ix, x1 = near[k + 1] * ix, y0 = near[k + 2] * iy, y1 = near[k + 3] * iy, z0 = near[k + 4] * iz, z1 = near[k + 5] * iz;
+      let lo = x0 < x1 ? x0 : x1, hi = x0 < x1 ? x1 : x0; const yl = y0 < y1 ? y0 : y1, yh = y0 < y1 ? y1 : y0, zl = z0 < z1 ? z0 : z1, zh = z0 < z1 ? z1 : z0;
+      if (yl > lo) lo = yl; if (zl > lo) lo = zl; if (yh < hi) hi = yh; if (zh < hi) hi = zh; if (lo < 0) lo = 0; if (hi > lo && lo < t) t = lo;
     }
-    const open = t / REACH; sum += glowFrom(_d) * (.10 + .90 * Math.sqrt(open));
+    sum += rays[i + 3] * (.10 + .90 * Math.sqrt(t / REACH));
   }
   return sum / OPEN;
 }
