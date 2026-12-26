@@ -5,7 +5,7 @@ import { Cage } from './cage';
 import type { Ball } from './soft';
 import type { Tessa } from './tessa';
 
-interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; rest: boolean; floaty: number; /** Cloth is simulated; metal is a rigid lump */ cage?: Cage }
+interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; /** Half its thickness, and how far it has tipped over to lie flat */ thin: number; lie: number; rest: boolean; floaty: number; /** Cloth is simulated; metal is a rigid lump */ cage?: Cage }
 /** How each garment comes apart. `split` sorts a rest-pose point into a piece number. */
 const BREAK: Record<GarmentId, { parts: number; split: (x: number, y: number, z: number) => number; throw: [number, number, number]; floaty: number }> = {
   capelet: { parts: 1, split: () => 0, throw: [0, .3, -1.5], floaty: 2.6 },
@@ -51,7 +51,7 @@ export class Debris {
           const m = new THREE.Mesh(g, tessa.scrap(q.mesh, uni)); if (shade) m.customDepthMaterial = shade; m.castShadow = true; m.receiveShadow = true; const edge = new THREE.Mesh(g, outlineMaterial('#17111c', 1, undefined, undefined, { cage: uni })); m.frustumCulled = edge.frustumCulled = !cage; turn.add(m, edge);
         }
         if (!cage) at.position.copy(mid); at.add(turn); this.group.add(at);
-        this.pieces.push({ garment, at, turn, cage, v: v0, w: w0, size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
+        this.pieces.push({ garment, at, turn, cage, v: v0, w: w0, size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, thin: half.z, lie: 0, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
       });
     }
   }
@@ -68,10 +68,12 @@ export class Debris {
       if (p.rest) continue;
       const drag = Math.exp(-p.floaty * dt); p.v.y -= 9.8 * dt; p.v.multiplyScalar(drag); p.at.position.addScaledVector(p.v, dt); p.turn.rotation.x += p.w.x * dt; p.turn.rotation.y += p.w.y * dt; p.turn.rotation.z += p.w.z * dt;
       // Cloth crumples as it lands; metal bounces.
-      const flat = p.metal ? 1 : .20, floor = p.half * p.squash * p.size * .92 + .004;
+      const flat = p.metal ? 1 : .20, floor = THREE.MathUtils.lerp(p.half, p.thin, p.lie) * p.squash * p.size * .92 + .004;
       if (p.at.position.y < floor) {
         p.at.position.y = floor; const slow = Math.exp(-9 * dt); p.v.x *= slow; p.v.z *= slow; p.w.multiplyScalar(slow); p.v.y = p.metal && p.v.y < -.8 ? -p.v.y * .42 : 0;
-        p.squash = THREE.MathUtils.damp(p.squash, flat, 7, dt); if (p.squash - flat < .005 && p.v.length() < .02 && (shrink === null || p.size === shrink)) p.rest = true;
+        // A buckle or brooch that has done bouncing falls over onto its face or its back.
+        if (p.metal && p.v.y === 0) { const q = p.turn.rotation, half = Math.PI / 2; p.lie = THREE.MathUtils.damp(p.lie, 1, 11, dt); q.x = THREE.MathUtils.damp(q.x, Math.round((q.x - half) / Math.PI) * Math.PI + half, 11, dt); q.y = THREE.MathUtils.damp(q.y, Math.round(q.y / Math.PI) * Math.PI, 11, dt); }
+        p.squash = THREE.MathUtils.damp(p.squash, flat, 7, dt); if ((!p.metal || p.lie > .995) && p.squash - flat < .005 && p.v.length() < .02 && (shrink === null || p.size === shrink)) p.rest = true;
       }
       p.at.scale.set(p.size * (1 + (1 - p.squash) * .12), p.size * p.squash, p.size * (1 + (1 - p.squash) * .12));
     }

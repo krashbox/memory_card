@@ -83,6 +83,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Played as a newcomer on a phone-sized screen.** After the first discovery a one-time note says how to turn the camera and come closer, unless the player already has. Long potion names fit their boxes on the brewing page. While her feet grow she lifts one after the other, and a growing head sways on her neck.
 
+**The later game and the wreck.** Every sandbox tab shows on a wide screen. A roof slab left standing on its edge tips over and slides down: over repeated falls of 46 slabs, about one stays up where about three did. Buckles and brooches fall flat instead of balancing on edge.
+
 **Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
