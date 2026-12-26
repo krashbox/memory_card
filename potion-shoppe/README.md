@@ -24,7 +24,7 @@ npm run dev        # open the printed address; the "Network" address works from 
 
 ## Play
 
-Choose a bottle on the shelves (or from the tray on narrow screens), choose a dose, press **Drink**. A bottle gets its name once the result is visible. Effects stack until you use the **Neutralizer**, which is always at the bottom right.
+Choose a bottle on the shelves (or from the tray on narrow screens), choose a dose, press **Drink**. A bottle gets its name once the result is visible. Effects stack until you use the **Neutralizer**, which is always at the bottom right. Once she is herself again, a button above it restores a broken room and then mends torn clothes.
 
 **Brew** opens the cauldron. Two bottles and a method (simmer, shake or moonlight) make one of 24 brews, which goes on a shelf of its own. A recipe always gives the same brew, but never one that does what either bottle does. Tessa's hunches point toward brews not found yet, and the journal keeps every recipe.
 
