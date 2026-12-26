@@ -125,3 +125,5 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 /* Bottle pictures are drawn with white glass, which needs a dark line around it on the pale cards. */
 .entry img, #mix img, #stock img { filter: drop-shadow(.8px 0 #43305f) drop-shadow(-.8px 0 #43305f) drop-shadow(0 .8px #43305f) drop-shadow(0 -.8px #43305f); }
 #tidy { position: absolute; right: 0; bottom: calc(100% + 10px); pointer-events: auto; } #tidy[hidden] { display: none; }
+/* On a phone held sideways, messages keep to the space between her name and the buttons. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 960px) { #notice { left: 43.5%; max-width: 38%; font-size: .8em; line-height: 1.2; } }

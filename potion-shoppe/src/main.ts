@@ -109,7 +109,7 @@ async function start() {
       const list = g === 'all' ? sim.damaged() : [g], done: GarmentId[] = [], stuck: GarmentId[] = []; for (const x of list) (sim.mend(x) === 'mended' ? done : stuck).push(x); for (const x of done) debris.clear(x); if (done.length && !sim.damaged().length) mendedAll = true;
       if (done.length) quip(pick(LINES.mended), 'relieved', 'clasp', 'self'); else if (stuck.length) quip(LINES.tooBigToMend[0], 'embarrassed', 'clasp', 'self');
       const names = (a: GarmentId[]) => a.map((x) => pieceName(x).toLowerCase()).join(', ');
-      return [done.length ? `Mended: ${names(done)}.` : '', stuck.length ? `Too tight to mend at her current size: ${names(stuck)}.` : ''].join(' ').trim() || 'Nothing needs mending.';
+      return [done.length > 3 && !stuck.length ? 'All her clothes are mended.' : done.length ? `Mended: ${names(done)}.` : '', stuck.length ? `Too tight to mend at her current size: ${names(stuck)}.` : ''].join(' ').trim() || 'Nothing needs mending.';
     },
     wardrobe: () => sim.damaged().map((id) => { const s = sim.garments[id]; return { id, name: pieceName(id), state: s.broken ? 'broken' : s.tear > .55 ? 'badly torn' : s.tear > 0 ? 'split seam' : 'holes at the toes' }; }),
     wear(id) {
@@ -300,8 +300,8 @@ async function start() {
 
     { const b = ballOf(shape.inflate), by = tessa.rig.by, at = (j: string, x = 0, y = 0, z = 0) => tessa.rig.point(by[j], V(x, y, z)).applyMatrix4(tessa.rig.root), w = b.wide * .8, h = b.middle - by.hips.rest.y - b.tall * .35;
       tethers.update(turn > .5 || shape.gel > .2 ? 0 : shape.plump, S * Math.max(1, b.wide / .5), [at('handL'), at('handR'), at('hips', w * .8, h, -w * .5), at('hips', -w * .8, h, -w * .5), at('hips', w * .45, h, w * .8), at('hips', -w * .45, h, w * .8)]); }
-      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.265 * tessa.rig.by.hat.length * shape.head * headOn(shape.inflate) + HEAD_SPAN * shape.head * (headOn(shape.inflate) - 1) + SOLE * footSize(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)));
-    const J = tessa.rig.by, spread = Math.max(animator.low > .5 ? Math.max(Math.abs(J.footL.P.x), Math.abs(J.footR.P.x)) + .28 : 0, shape.arms * Math.max(shape.armL, shape.armR) > 1.5 ? Math.max(Math.abs(J.handL.P.x), Math.abs(J.handR.P.x), Math.abs(J.forearmL.P.x + animator.bend.L.x * .25), Math.abs(J.forearmR.P.x + animator.bend.R.x * .25)) + .16 : 0) * S, wingTop = shape.wings > .1 ? Math.min(J.upperChest.bone.matrixWorld.elements[13] + (tessa.wings.top + .05) * S, roomAbove + lift + .1) : 0;
+      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.265 * tessa.rig.by.hat.length * shape.head * headOn(shape.inflate) + HEAD_SPAN * shape.head * (headOn(shape.inflate) - 1) + SOLE * footSize(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)) + sim.height(shape) * (shape.spring < 1 ? shape.spring * .17 : .17 + .55 * (1 - 1 / shape.spring)) * (calm() ? .25 : 1));
+    const J = tessa.rig.by, spread = Math.max(animator.low > .5 ? Math.max(...[J.footL, J.footR].map((j) => Math.abs(j.P.x) + .28 + .23 * Math.max(0, j.U - 1) * (.3 + .7 * Math.abs(V(0, 0, 1).applyQuaternion(j.R).x)))) : 0, shape.arms * Math.max(shape.armL, shape.armR) > 1.5 ? Math.max(Math.abs(J.handL.P.x), Math.abs(J.handR.P.x), Math.abs(J.forearmL.P.x + animator.bend.L.x * .25), Math.abs(J.forearmR.P.x + animator.bend.R.x * .25)) + .16 : 0) * S, wingTop = shape.wings > .1 ? Math.min(J.upperChest.bone.matrixWorld.elements[13] + (tessa.wings.top + .05) * S, roomAbove + lift + .1) : 0;
     shop.update(dt, sim.damage, solid3, calm());
     if (shop.ring.visible) { const p = calm() ? 1 : 1 + Math.sin(clock * 2.6) * .025; shop.ring.scale.setScalar(p); }
     const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (footSize(shape.feet) - 1) * .16) * S, 1, (.52 + (footSize(shape.feet) - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;
@@ -334,7 +334,7 @@ async function start() {
     if (!want) { if (twin) { scene.remove(twin.figure.tessa.group); spare = twin.figure; twin = null; } return; }
     if (!twin) {
       if (!spare) { fetchTwin(); return; }
-      twin = { figure: spare, shape: { ...shape, double: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; spare.tessa.wear(sim.outfit); scene.add(spare.tessa.group); spare = null;
+      twin = { figure: spare, shape: { ...shape, double: 0, fade: 0 }, wardrobe: structuredClone(wardrobe), dir: { ...dir, look: V() }, next: 0, born: clock }; spare.tessa.wear(sim.outfit); scene.add(spare.tessa.group); spare = null;
     }
     const t = twin, S = t.shape.scale;
     if (clock > t.next) { t.next = clock + 2 + Math.random() * 2.6; const o = pick<[PoseName, Mood, LookAt]>([['think', 'suspicious', 'side'], ['clasp', 'nervous', 'player'], ['rest', 'curious', 'side'], ['cheeks', 'embarrassed', 'floor'], ['hairLock', 'apprehensive', 'side'], ['inspectHands', 'curious', 'hands'], ['guard', 'surprised', 'side']]); t.dir.pose = o[0]; t.dir.mood = o[1]; twinLook = o[2]; }

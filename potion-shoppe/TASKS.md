@@ -89,7 +89,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **All 24 brews watched from start to finish.** The Understudy's double stays solid while the first Tessa fades (both used to). Jelly Mold no longer brings out the parade balloon's ropes. Nesting Doll keeps the full-size Tessa inside the picture. After the Neutralizer a button above it restores a broken room, then mends torn clothes. A very long leg keeps the natural length of its knee, so a bent one is round instead of ending like a cut pipe (`src/character/body.ts`).
 
-**Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
+**Mixes and a phone session.** Twelve two-potion mixes watched: the second Tessa stays visible when the first is invisible, a springing long-legged Tessa keeps her hat in the picture, and clasped hands rest on her stomach when her hips are wide. A long skirt is drawn out over knees that have outgrown it, and her hands lie on the cloth (`src/character/soft.ts`, `lapAt`). Played at phone size through the buttons: big feet stay in the picture when she sits, messages clear the Brew button on a phone held sideways, and mending everything says so in a few words.
+
+**Known rough spots.** A small dark notch of shadow at the top of the trousers' inseam.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 

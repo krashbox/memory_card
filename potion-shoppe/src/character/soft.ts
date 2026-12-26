@@ -123,6 +123,16 @@ class Drape {
     this.net = new THREE.DataTexture(this.sheet, COLS, ROWS, THREE.RGBAFormat, THREE.HalfFloatType); this.net.needsUpdate = true;
     this.uniforms = { uSheet: { value: this.net }, uSheetAt: { value: new THREE.Vector4() }, uSheetK: { value: 0 }, uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uArmThin: { value: V(1, 1, 1) }, uArmAt: { value: V() }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
   }
+  /** How high the cloth lies over a spot on her lap, or nothing if there is no cloth there. */
+  top(x: number, z: number): number | null {
+    let best = -1; const p = this.p; if (!p.length) return null;
+    for (let r = 0; r < ROWS - 1; r++) for (let q = 0; q < COLS; q++) {
+      const a = p[r * COLS + q], b = p[r * COLS + (q + 1) % COLS], c = p[(r + 1) * COLS + q], d = p[(r + 1) * COLS + (q + 1) % COLS];
+      if (Math.min(a.x, b.x, c.x, d.x) > x + .06 || Math.max(a.x, b.x, c.x, d.x) < x - .06 || Math.min(a.z, b.z, c.z, d.z) > z + .06 || Math.max(a.z, b.z, c.z, d.z) < z - .06) continue;
+      for (let u = 0; u <= 1; u += .125) for (let v = 0; v <= 1; v += .125) { const m = (k: 'x' | 'y' | 'z') => lerp(lerp(a[k], b[k], u), lerp(c[k], d[k], u), v); if ((m('x') - x) ** 2 + (m('z') - z) ** 2 < .0025) best = Math.max(best, m('y')); }
+    }
+    return best < 0 ? null : best;
+  }
   /** `ease` fades the simulation out where a potion has given the cloth a shape of its own. */
   update(dt: number, c: Carry, balls: Ball[], floor: number, ease: number, calm: boolean) {
     const k = DRAPES[this.name], on = this.mesh.visible && ease > .01; this.uniforms.uDropK.value.x = on ? ease * c.size : 0; if (!on) { this.p.length = 0; return; }
@@ -130,6 +140,8 @@ class Drape {
     T.forEach((t, i) => (this.skin[i] ??= V()).copy(t));
     if (this.lap > .01 && !k.open) for (let r = k.pinned; r < ROWS; r++) { const a = this.skin[r * COLS + LAP[0]], b = this.skin[r * COLS + LAP[1]]; for (let q = LAP[0] + 1; q < LAP[1]; q++) { const f = (q - LAP[0]) / (LAP[1] - LAP[0]), t = T[r * COLS + q]; v0.lerpVectors(a, b, f).addScaledVector(OUT, lerp(.10, -.06, this.crossed) * a.distanceTo(b) * Math.sin(f * Math.PI));      // between crossed knees it sags
       if (this.name === 'skirt_long') { t.lerp(v0, this.lap); continue; } v0.sub(t); const sunk = v0.dot(OUT); if (sunk > 0) t.addScaledVector(OUT, sunk * this.lap); } }
+    // Knees that have outgrown the skirt pull it out with them, so it still lies over them instead of being run through.
+    if (this.crossed > .01 && this.name === 'skirt_long') for (const s of [1, -1]) { let knee = 0, hem = 1e-3; for (const b of balls) if (b.lap) knee = Math.max(knee, b.c.x * s + b.r); for (const t of T) hem = Math.max(hem, t.x * s); const far = Math.min(knee / hem, 2.6) - 1, more = (far + .05) * THREE.MathUtils.smoothstep(far, .04, .14) * this.crossed; if (more > 0) for (let i = k.pinned * COLS; i < T.length; i++) if (T[i].x * s > 0) T[i].x *= 1 + more * THREE.MathUtils.smoothstep(T[i].x * s, .04, hem * .55); }
     if (this.lap > .01 && this.name === 'skirt_long') for (let r = k.pinned; r < ROWS; r++) for (let q = this.crossed > .01 ? 0 : LAP[0] - 2; q <= (this.crossed > .01 ? COLS - 1 : LAP[1] + 2); q++) { const t = T[r * COLS + (q + COLS) % COLS]; for (const b of balls) { if (!b.lap) continue; const d = t.distanceTo(b.c); if (d < b.r && d > 1e-6) t.addScaledVector(v0.copy(t).sub(b.c), (b.r / d - 1) * this.lap); } }      // what still sinks into a thigh is lifted onto it
     if (fresh) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else this.p.forEach((p, i) => { c.over_(p); c.over_(this.o[i]); });
     const { p, o } = this, id = (r: number, q: number) => r * COLS + (q + COLS) % COLS, links: [number, number, number][] = [];
@@ -179,7 +191,7 @@ export class Soft {
     const add = (n: string, x: number, y: number, z: number, r: number) => { const j = by[n]; B.push({ c: rig.point(j, V(x, y, z)), r: r * j.U * j.girth }); };
     add('head', 0, .10, -.005, .098); add('upperChest', 0, .02, -.005, .120); add('chest', 0, .02, 0, .118); add('hips', 0, .01, -.005, .130);
     for (const S of ['L', 'R'] as const) {
-      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? low > 0 ? [.12, .3, .5, .7, .88] : [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: (lerp(r0, r1, t) + (a === 'thigh' ? (this.tessa.meshes.skirt_long.visible ? .034 : .020) * low : 0)) * A.U * A.girth, lap: a === 'thigh' }); }      // folded, her thighs carry the skirt
+      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? low > 0 ? (this.crossed > .01 && A.length > 1.3 ? [.08, .18, .28, .38, .48, .58, .68, .78, .88, .96] : [.12, .3, .5, .7, .88]) : [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: (lerp(r0, r1, t) + (a === 'thigh' ? (this.tessa.meshes.skirt_long.visible ? .034 : .020) * low : 0)) * A.U * A.girth, lap: a === 'thigh' }); }      // folded, her thighs carry the skirt
       if (this.crossed > .01) { const A = by['shin' + S], E = by['foot' + S]; for (const t of [0, .2, .4, .6, .8]) B.push({ c: A.P.clone().lerp(E.P, t), r: lerp(.090, .085, t) * this.crossed * A.U * A.girth, lap: true }); for (const z of [-.02, .04, .10, .16, .21]) { add('foot' + S, 0, -.035, z, .100 * this.crossed); const b = B[B.length - 1]; b.lap = true; b.r = Math.min(b.r, .15 * E.U);  } }
       add('foot' + S, 0, -.03, .06, .045); const h = by['hand' + S]; B.push({ c: rig.point(h, h.dir.clone().multiplyScalar(.07)), r: .05 * h.U });
     }
@@ -195,6 +207,8 @@ export class Soft {
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
   /** After the bones are written: capelet and skirts. */
+  /** Where a hand would come to rest on the long skirt. */
+  lapAt(x: number, z: number) { return this.drapes.find((d) => d.name === 'skirt_long')!.top(x, z); }
   cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) { d.lap = lap; d.crossed = this.crossed; } const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {

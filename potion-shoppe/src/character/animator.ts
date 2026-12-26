@@ -257,7 +257,7 @@ export class Animator {
   }
 
   private goal(name: PoseName, S: 'L' | 'R', shape: Shape): ArmGoal {
-    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = handSize(shape.hands) * (S === 'L' ? shape.armL : shape.armR), k = G - 1, f = Math.min(1, shape.inflate), m = Math.min(4, shape.muscle), reachOf = by['upperArm' + S].length * by['upperArm' + S].grow;
+    const { rig } = this.tessa, by = rig.by, s = S === 'L' ? 1 : -1, sh = by['upperArm' + S].P, G = handSize(shape.hands) * (S === 'L' ? shape.armL : shape.armR), k = G - 1, f = Math.min(1, shape.inflate), m = Math.min(4, shape.muscle), broad = .09 * Math.min(1, Math.max(0, shape.glassLow) + .6 * Math.max(0, shape.heft)), reachOf = by['upperArm' + S].length * by['upperArm' + S].grow;
     const chest = (x: number, y: number, z: number) => rig.point(by.upperChest, V(x, y, z)), head = (x: number, y: number, z: number) => rig.point(by.head, V(x, y, z));
     const A = (p: THREE.Vector3, pole: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3, curl: number, index = curl): ArgT => ({ p, pole, fingers, palm, curl, index });
     // Enlarged hands need more clearance; every goal backs the wrist off along the fingers by the extra hand length.
@@ -275,7 +275,7 @@ export class Animator {
       case 'inspectHands': return reach(A(chest(s * (.125 + k * .075), -.085, .27 + k * .05), V(s * .8, -1, -.1), V(s * .10, 1, .22), V(-s * .18, .15, -1), .16 + .05 * Math.sin(this.t * 3)), .075);
       case 'cheeks': return reach(A(head(s * (.092 + k * .03), -.122, .094), V(s * .75, -1, -.1), V(s * .04, 1, -.10), V(-s, .05, -.45), .20), .085);
       case 'balance': return A(sh.clone().add(V(s * (.30 - k * .02), -.285 + Math.sin(this.t * 4.2 + s) * .035 * (.4 + this.dir.wobble), .10)), V(s * .2, -.6, -1), V(s, -.05, .30), V(0, -1, .15), .14);
-      case 'clasp': return S === 'L' ? A(rig.point(by.spine, V(.082 + k * .075, .040, .176 + k * .04)), V(1, -.1, -.35), V(-.92, -.40, .0), V(-.02, .1, -1), .24) : A(rig.point(by.spine, V(-.074 - k * .075, .056, .246 + k * .09)), V(-1, -.1, -.35), V(.93, -.36, -.02), V(.02, .1, -1), .12);      // one hand lies over the other
+      case 'clasp': return S === 'L' ? A(rig.point(by.spine, V(.082 + k * .075, .040 + broad, .176 + k * .04 + broad * .3)), V(1, -.1, -.35), V(-.92, -.40, .0), V(-.02, .1, -1), .24) : A(rig.point(by.spine, V(-.074 - k * .075, .056 + broad, .246 + k * .09 + broad * .3)), V(-1, -.1, -.35), V(.93, -.36, -.02), V(.02, .1, -1), .12);      // one hand lies over the other
       case 'holdSkirt': return A(sh.clone().add(V(s * (.035 + k * .05), -.44, .13)), V(s, 0, -.5), V(-s * .15, -1, .05), V(-s * .5, 0, -1), .25);
       case 'fist': return S === 'R' ? A(chest(-.10 - k * .06, -.12, .24), V(-.8, -1, -.1), V(.25, 1, .15), V(.55, .1, -1), 1.55) : easy();
       case 'guard': return reach(A(chest(s * (.070 + k * .06), -.055, .215), V(s * .8, -1, 0), V(-s * .20, 1, .12), V(-s * .75, 0, -.6), 1.15), .06);
@@ -317,7 +317,11 @@ export class Animator {
       on = (t: number, up: number) => hip.clone().lerp(knee, t).add(V(0, up + k * .02 + build * (.022 * Math.exp(-(((t - .487) / .273) ** 2)) + .010 * Math.exp(-(((t - .82) / .107) ** 2))), 0));      // on top of the muscle, not in it
     switch (p) {
       case 'sit': return s > 0 ? A(on(.62, r + .02), V(s, -.2, -.6), V(-.45, -.18, .9), V(0, -1, -.1), .22) : A(hip.clone().add(V(-.20 - k * .04, .045, .06)), V(-.6, 0, -1), V(-.75, -.05, .65), V(0, -1, 0), .10);
-      case 'crossed': return A(on(.80, r + .01 + .024 * this.tented), V(s, -.3, -.7), V(s * .35, -.25, .9), V(0, -1, 0), .30);
+      case 'crossed': {
+        const long = THREE.MathUtils.smoothstep(by['thigh' + S].length, 1.1, 1.6), at = on(.80 / Math.max(1, by['thigh' + S].length / 1.5), r + .01 + .024 * this.tented), fingers = V(s * .35, -.25, .9);
+        if (long > 0 && this.tented > .01) { const y = this.tessa.soft.lapAt(at.x, at.z), tip = this.tessa.soft.lapAt(at.x + s * .06, at.z + .13), w = long * this.tented; if (y !== null) { const ahead = tip ?? y; at.y = lerp(at.y, Math.max(y, ahead) + .040 + k * .02, w); fingers.y = lerp(-.25, clamp((ahead - y) / .14, -.4, .4) - .10, w); } }      // long legs hold the skirt up like a tent; her hands lie on it, not under it
+        return A(at, V(s, -.3, -.7), fingers, V(0, -1, 0), .30);
+      }
       case 'knees': return A(knee.clone().lerp(foot, .34).add(V(-s * (.030 + k * .02), .0, .105 + k * .02)), V(s, -.15, -.1), V(-s, -.10, .10), V(0, 0, -1), .35);
       case 'kneel': return A(on(.55, r + .012).add(V(-s * .012, 0, 0)), V(s, -.2, -.6), V(-s * .35, -.12, .95), V(0, -1, 0), .16);
       case 'crouch': return A(knee.clone().add(V(-s * .035, .055, .045)), V(s, -.5, -.2), V(-s * .8, -.35, .45), V(0, -1, -.2), .40);
