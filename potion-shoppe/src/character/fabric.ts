@@ -29,7 +29,7 @@ export const FABRICS: Record<string, Fabric> = {
       if (a.y < .075) { // The sleeve gives over the biceps first, then the elbow; both open toward the front.
         h = max(h, gap(m, vec3(.228, 1.191, .062), vec3(.036, .058, .046) * k * (1.6 - .6 * s))); h = max(h, gap(m, vec3(.307, 1.092, .084), vec3(.024, .040, .040) * max(0., k - .25) * 1.33 * s));
         h = max(h, slit((a.x - 1. + .55 * k * s) / (.55 * k * s + .001), p.z - armZ(a.x), .020 * k)); h = max(h, .03 * k * s - length(vec2((a.x - .50) * .36, (p.z - armZ(a.x) + .02) * 1.2)) + jag(p) * .6 - .008);
-        if (uShort > .5) h = max(h, (a.x - .34) * .4); }`,
+        if (uShort > .5) h = max(h, (a.x - .34) * .4 + step(.350, a.x)); }`,
     displace: 'vec2 ta = arm(position); if (ta.y < .085) transformed -= vec3(sign(position.x) * .113, -.125, .141) * uTaut * .34 * smoothstep(.62, 1., ta.x);',
     crease: [.128, 1.232, .05],
   },
@@ -64,7 +64,7 @@ export const FABRICS: Record<string, Fabric> = {
       if (t1 > 0. && k > .02) run = max(run, (.013 * k) * loose_ * pow(t1, .8) - abs(an - c1.y - sin(p.y * 23.) * .07) * .055); if (t2 > 0. && k > .02) run = max(run, (.011 * k) * loose_ * pow(t2, .8) - abs(an - c2.y) * .05); run = mix(min(run, -.0005), run, rung);
       float h = max(run, gap(p, mix(vec3(-.129, .663, .109), vec3(.098, .572, .105), left), mix(vec3(.026, .036, .05), vec3(.036, .050, .05), left) * k)); h = max(h, gap(p, mix(vec3(-.112, .451, .078), vec3(.127, .379, .067), left), mix(vec3(.036, .046, .05), vec3(.020, .030, .05) * max(0., k - .3) * 1.4, left) * k));
       h = max(h, gap(m, vec3(.149, .219, -.020), vec3(.030, .060, .05) * k)); h = max(h, gap(m, vec3(.152, .015, .180), vec3(.028, .03, .04) * k));
-      h = max(h, p.y - .790);      // the shorts take over from here
+      h = max(h, p.y - mix(.705, .625, uLower));      // the shorts take over from here
       // Toes first: the tip wears through, then the knit rolls back over the foot.
       float tv = p.x > 0. ? uToes.x : uToes.y; if (tv > 0. && p.y < .13) { float edge = tv < 1. ? mix(.196, .138, tv) : mix(.138, -.090, tv - 1.), back = p.z - edge - .35 * max(0., p.y - .03) + (tri(p.x * 61.) - .5) * .012 + (tri(p.x * 143. + p.y * 30.) - .5) * .007; h = max(h, min(back, .116 - p.y + (tri(atan(q.x, q.y) * 5.) - .5) * .016 + (tri(atan(q.x, q.y) * 13.) - .5) * .008)); }`,
     displace: 'transformed -= normal * mix(.0065, .0105, smoothstep(.11, .17, position.z)) * (position.x > 0. ? uShod.x : uShod.y) * smoothstep(.150, .110, position.y);', crease: [.09, .47, .03],

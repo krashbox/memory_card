@@ -37,7 +37,7 @@ export class Animator {
   private face: FaceParams = { ...NEUTRAL_FACE };
   private lastHead = V(0, 1.5, 0);
   private capeLift = { L: 0, R: 0 }; private yaw = 0; private eyePitch = 0; private duck = 0; private pitch = 0; private t = 0;
-  private blinkAt = 2; private blink = 0; private dir: Direction;
+  /** 1 once nothing covers her shorts. */ private bare = 0; private blinkAt = 2; private blink = 0; private dir: Direction;
   private hands: Record<'L' | 'R', { f0: THREE.Vector3; n0: THREE.Vector3; inv: THREE.Quaternion; curl: THREE.Vector3; fingers: Joint[][] }>;
   private relaxed: Record<'L' | 'R', THREE.Vector3>;
 
@@ -93,7 +93,7 @@ export class Animator {
     const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, toeBall = .105 * footSize(shape.feet), heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
     const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
     // Seated and kneeling positions: how much of each, and of standing.
-    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0; for (const p of LOW) { lo[p] = ease(low[p]); down_ += lo[p]; } down_ = Math.min(1, down_); this.lo = lo; this.low = down_;
+    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0; for (const p of LOW) { lo[p] = ease(low[p]); down_ += lo[p]; } down_ = Math.min(1, down_); { const over = on.skirt || (on.tights && this.tessa.meshesOf('tights').includes('trousers')); this.bare = d.calm ? +!over : damp(this.bare, +!over, 5, dt); this.tessa.low = down_; this.tessa.lower.value = down_ * this.bare; } this.lo = lo; this.low = down_;
     const jointY = by.thighL.rest.y, legH = (by.thighL.rest.y - ankle0) * legs * shortLeg + ankleY;
     const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + toeBall * Math.sin(heel);
     rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise + ball.raise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35 * (1 - down_));
@@ -144,6 +144,11 @@ export class Animator {
       // A bigger middle keeps her hands outside it.
       { const y = g.p.y - rig.hipShift.y, b = Math.exp(-(((y - .985) / .16) ** 2)), bust = glass[0] * Math.exp(-(((y - 1.21) / .07) ** 2)), hip = glass[1] * Math.exp(-(((y - .875) / .10) ** 2)), rx = .165 * (1 + fat * (.26 + .30 * b) + .26 * hip) + .035, rz = rx * .85 + .062 * fat * b + .042 * bust;
         const q = Math.hypot(g.p.x / rx, g.p.z / rz); if ((fat > .05 || glass[0] + glass[1] > .05) && q < 1 && q > 1e-3 && y > .55 && y < 1.36) { g.p.x /= q; g.p.z /= q; } }
+      // Longer arms hang down beside a long skirt, which is widest at the hem, and never vanish behind it.
+      if (on.skirt && this.tessa.meshesOf('skirt').includes('skirt_long')) {
+        const y = by.hips.rest.y - (by.hips.P.y - g.p.y) / legs - .12, k = THREE.MathUtils.smoothstep(by['upperArm' + S].length, 1.03, 1.25) * THREE.MathUtils.smoothstep(.92 - y, 0, .12) * (1 - down_), rx = (.165 + .25 * clamp(.95 - y, 0, .62)) * by.hips.girth + .055, q = Math.hypot(g.p.x / rx, (g.p.z - .02) / (rx * .9));
+        if (k > 0 && q < 1) { const o = S === 'L' ? 1 : -1, z = g.p.z - .02, side = Math.sqrt(Math.max(0, 1 - (z / (rx * .9)) ** 2)) * rx; g.p.x = lerp(g.p.x, o * Math.max(side, o * g.p.x), k); g.pole.lerp(V(o, 0, -.5), k * .7); }
+      }
       // Too round to fold her arms: they stick out and paddle.
       const stuck = Math.max(THREE.MathUtils.smoothstep(shape.inflate, .22, .60), Math.min(1, plump * 1.2)) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
       if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
@@ -270,7 +275,8 @@ export class Animator {
   }
   /** Her hands in a low position. */
   private lap(p: Low, s: number, k: number, A: (p: THREE.Vector3, pole: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3, curl: number, index?: number) => ArgT): ArgT {
-    const by = this.tessa.rig.by, S = s > 0 ? 'L' : 'R', hip = by['thigh' + S].P, knee = by['shin' + S].P, foot = by['foot' + S].P, r = .085 * by['thigh' + S].girth, on = (t: number, up: number) => hip.clone().lerp(knee, t).add(V(0, up + k * .02, 0));
+    const by = this.tessa.rig.by, S = s > 0 ? 'L' : 'R', hip = by['thigh' + S].P, knee = by['shin' + S].P, foot = by['foot' + S].P, r = .085 * by['thigh' + S].girth, build = this.tessa.body.uniforms.uBuild.value.x * by['thigh' + S].girth,
+      on = (t: number, up: number) => hip.clone().lerp(knee, t).add(V(0, up + k * .02 + build * (.022 * Math.exp(-(((t - .487) / .273) ** 2)) + .010 * Math.exp(-(((t - .82) / .107) ** 2))), 0));      // on top of the muscle, not in it
     switch (p) {
       case 'sit': return s > 0 ? A(on(.62, r + .02), V(s, -.2, -.6), V(-.45, -.18, .9), V(0, -1, -.1), .22) : A(hip.clone().add(V(-.20 - k * .04, .045, .06)), V(-.6, 0, -1), V(-.75, -.05, .65), V(0, -1, 0), .10);
       case 'crossed': return A(on(.80, r + .01), V(s, -.3, -.7), V(s * .35, -.25, .9), V(0, -1, 0), .30);

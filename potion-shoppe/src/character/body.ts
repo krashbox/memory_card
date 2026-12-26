@@ -43,7 +43,8 @@ export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = ballShare(position
     float side = position.x > 0. ? 1. : -1.; vec3 aq = vec3(abs(position.x), position.yz), ad = vec3(.6797 * side, -.7331, .0181); vec2 pair = position.x > 0. ? uArmBones.xy : uArmBones.zw;
     // "now" is where the point is after the body has changed shape: on a balloon it has already moved, and must not be drawn out again by the arm.
     // Her elbow is bent at rest. Around it both halves are lengthened by one shared measure, or the inside of the joint would fold over itself.
-    vec3 fd = vec3(.5137 * side, -.5705, .6406); float at = dot(position - vec3(.1349 * side, 1.2836, .0206), ad), b = dot(aq - vec3(.2964, 1.1094, .0249), vec3(.5137, -.5705, .6406)), mid = (at - .2376 + b) * .5, joint = 1. - smoothstep(.045, .115, abs(mid));
+    vec3 fd = vec3(.5137 * side, -.5705, .6406); float at = dot(position - vec3(.1349 * side, 1.2836, .0206), ad), b0 = dot(aq - vec3(.2964, 1.1094, .0249), vec3(.5137, -.5705, .6406)), b = b0 + dot(shapedP - position, fd) * smoothstep(0., .08, b0) * step(aBody.z, .5), mid = (at - .2376 + b) * .5, joint = 1. - smoothstep(.045, .115, abs(mid));
+    // A sleeve that has slid up her arm bends where it lies now, not where it started.
     float ea = mix(at, .2376 + mid, joint), eb = mix(b, mid, joint), go = aBody.y > 1.7 ? 0. : ea * smoothstep(.045, .165, ea), now = dot(shapedP - vec3(.1349 * side, 1.2836, .0206), ad), back = (now - go) * (1. - 1. / reach.x), fore = (b - eb) * (1. - 1. / reach.y), ub = .5 - clamp(eb / .4396, -.3, .5), ua = clamp((ea - (ea - go) * (1. - 1. / reach.x)) / .4752, 0., .8);
     vec4 bu = vec4(bow * ua * ua, 0.), bf = vec4(bow * ub * ub, 0.);
     #define BOW(M, I) if (abs(I - pair.x) < .5) M[3] += bu - M * vec4(ad * back, 0.); else if (abs(I - pair.y) < .5) M[3] += bf - M * vec4(fd * fore, 0.);
@@ -117,7 +118,7 @@ export const BODY_LIB = `
     // Her height becomes the angle up or down the ball, so she is spread evenly over it and closed underneath.
     float dy = p.y - 1.075, up = min(dy / .290, 1.1), dn = min(-dy / .300, 1.), el = dy > 0. ? 1.36 * pow(up, 1.6) + .30 * (up / .145) * exp(1. - up / .145) : -1.5707 * dn - .30 * (1. - dn) * (dn / .25) * exp(1. - dn / .25), fall = aBody.y > 1.33 && aBody.y < 1.66 ? max(0., .949 - restY) : 0.; if (fall > 0.) el = max(el, -.86); vec2 az = normalize(p.xz / vec2(.160, .125) + 1e-5); vec3 d = vec3(az.x * cos(el), sin(el), az.y * cos(el));
     // A skirt does not close underneath: it drops from where the ball starts to turn under.
-    float lie = aBody.y > 1.165 && aBody.y < 1.18 ? mix(.25, 1., smoothstep(.995, .93, restY)) : aBody.y > 1.20 && aBody.y < 1.22 ? mix(1., .40, smoothstep(1.22, 1.30, restY)) + .50 * smoothstep(1.31, 1.345, restY) : 1.;      // waistband and straps press in close
+    float lie = aBody.y > 1.165 && aBody.y < 1.18 ? mix(.25, 1., smoothstep(.995, .93, restY)) : aBody.y > 1.20 && aBody.y < 1.22 ? mix(1., .40, smoothstep(1.22, 1.30, restY)) + .50 * smoothstep(1.31, 1.345, restY) : aBody.y > 1.305 && aBody.y < 1.33 ? 1.8 : 1.;      // waistband and straps press in close
     vec3 on = middle + d * size * (1. + .07 * lie * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
     if (aBody.y > 1.33 && aBody.y < 1.66 && restY < 1.) {      // never narrower than her hips and thighs, which keep their own shape until the ball surrounds them
       float hold = smoothstep(1., .93, restY), away = length(on.xz - middle.xz); on.xz = middle.xz + (on.xz - middle.xz) * mix(1., max(1., (length(p.xz - middle.xz) + .020 + .040 * (1. - ripe)) / max(away, 1e-4)), hold); }
@@ -154,7 +155,7 @@ export class BodyShape {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       const x = Math.abs(p.getX(i)), y = p.getY(i); let ball = w;
       if (!whole && mesh !== 'hair') {
-        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = mesh !== 'bra' && x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : sm(y, .74, .95)) * (1 - sm(y, 1.335, 1.395));
+        const along = ((x - .135) * .274 - (y - 1.284) * .300) / .1651, arm = mesh !== 'bra' && x > .135 && y > 1.124 - (x - .135) * 1.09 ? 1 - sm(along, .02, .24) : 1; ball = arm * (base ? 1 : mesh === 'trousers' ? sm(y, .66, .79) : sm(y, .74, .95)) * (1 - sm(y, 1.335, 1.395));
         let f = 0; for (let k = 0; k < 4; k++) if (foot.has(si.getComponent(i, k))) f += sw.getComponent(i, k); if (y < .44) ball = -Math.max(f, 1e-3);
       }
       out.set([w, layer, ball], i * 3);

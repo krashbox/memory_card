@@ -67,6 +67,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Pairs.** Sixteen more pairs were looked at with the game's own camera. The smooth bend of long arms follows her size and thinness; hanging hands stop above the floor at every arm length; the underlayer is a darker stone than her skin; wings stay under the roof until it breaks, which now follows the ceiling at once; past five bottles of balloon her head grows a little, so her face can be read.
 
+**Outfits and positions.** The four other outfits were looked at under ten potions, and the low positions with changed bodies, with the game's own camera. Trousers wrap the balloon in one clean seat with no knit showing through; skin no longer shows at the waist of the knit (`build_tessa.py` now clears it); the knit has an inside, so tears never show black; a sleeve that slides up a long arm bends where it lies; long arms hang beside a long skirt instead of behind it; bare toes under trousers keep their shape. When she sits with nothing over her shorts, their legs come down toward the knee (`lowerHem` in `tessa.ts`). Her hands rest on top of strong thighs, and layers stay inside folded skirts and trousers.
+
 **Known rough spots.** On huge balloons the back of the crop top's neckline stands slightly away from her neck.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

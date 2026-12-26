@@ -340,6 +340,11 @@ for _ in range(3):
     tn.v += f_ * tn.n; tn.relax(2, .4, front); tn.relax(12, .5, smooth(1.0, 1.03, tn.v[:, 1]) * smooth(1.19, 1.14, tn.v[:, 1]) * (arm_w(tn.w) < .3)); tn.normals()
 d_, i_ = bt.query(tn.v[tt_], k=5); gap = ((tn.v[tt_][:, None] - un_.v[i_]) * un_.n[i_]).sum(2)
 f_ = np.zeros((len(tn.v), 1)); f_[tt_, 0] = np.where(d_[:, 0] < .035, np.clip(.0068 - gap.min(1), 0, .013), 0); tn.v += f_ * tn.n
+# round the waist the skin itself was refilled after the undergarment was cut, so the knit has to clear that as well
+sk_ = out['skin_torso'][0]; st_ = cKDTree(sk_.v); tw_ = np.where((tn.v[:, 1] < 1.13) & (arm_w(tn.w) < .3))[0]
+for _ in range(4):
+    d_, i_ = st_.query(tn.v[tw_], k=8); gap = ((tn.v[tw_][:, None] - sk_.v[i_]) * sk_.n[i_]).sum(2); f_ = np.zeros((len(tn.v), 1)); f_[tw_, 0] = np.where(d_[:, 0] < .035, np.clip(.0060 - gap.min(1), 0, .013), 0)
+    tn.v += f_ * tn.n; tn.relax(3, .4, smooth(.99, 1.01, tn.v[:, 1]) * smooth(1.13, 1.10, tn.v[:, 1]) * (arm_w(tn.w) < .3)); tn.normals()
 # a level hem
 e_ = np.sort(np.concatenate([tn.t[:, [0, 1]], tn.t[:, [1, 2]], tn.t[:, [2, 0]]]), 1); u_, k_ = np.unique(e_, axis=0, return_counts=True); rim_ = np.unique(u_[k_ == 1]); rim_ = rim_[(tn.v[rim_, 1] < 1.0) & (arm_w(tn.w[rim_]) < .5)]; tn.v[rim_, 1] = .966
 tn.normals()

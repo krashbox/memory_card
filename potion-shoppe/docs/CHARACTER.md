@@ -55,7 +55,7 @@ Sizes are never applied by scaling bones in the scene. `src/character/rig.ts` gi
 | Body | `face` `ears` `earrings` `hair` `skin_neck` `skin_hands` `skin_torso` `skin_legs` |
 | Familiar Spirit | `cat_tail` `cat_ears` `cat_ears_inner` |
 
-`bra` and `shorts` are opaque, always visible, and **there is next to no skin geometry beneath them** (a few points where hems overlap). Any replacement must keep that; the `wardrobe` browser check fails otherwise.
+`bra` and `shorts` are opaque, always visible, and **there is next to no skin geometry beneath them** (a few points where hems overlap). Any replacement must keep that; the `wardrobe` browser check fails otherwise. In the low positions, with no skirt or trousers over them, the legs of the shorts come down toward the knee (`aLower`, worked out from `skin_legs` when the model loads), so a folded thigh never leaves them looking short.
 
 Material names select the toon shaders in `tessa.ts`: `indigo skin tights knit cloth lining leather gold capelet boot face hair ribbon fur earinner`.
 
