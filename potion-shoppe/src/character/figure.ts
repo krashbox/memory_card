@@ -4,6 +4,7 @@ import type { GarmentId } from '../sim/garments';
 import type { Shape } from '../sim/simulation';
 import { Animator, type Direction } from './animator';
 import { Tessa } from './tessa';
+import { softEdges } from './toon';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 const NATURAL_HAIR = new THREE.Color('#3444ac'), NATURAL_EYES = new THREE.Color('#e79a1c');
@@ -67,7 +68,10 @@ export class Veil {
   render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, figures: THREE.Object3D[], strength: number) {
     const size = r.getDrawingBufferSize(new THREE.Vector2()); if (this.target.width !== size.x || this.target.height !== size.y) this.target.setSize(size.x, size.y);
     const others = scene.children.filter((o) => o.visible && !(o as THREE.Light).isLight && !figures.includes(o)), seen = figures.filter((f) => f.visible);
-    for (const o of others) o.visible = false; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(); r.render(scene, camera); r.setRenderTarget(null); for (const o of others) o.visible = true;
+    // Cloth with soft edges leaves the picture's alpha alone, which here would mean it is not there at all. For this pass it writes its own.
+    const soft = new Set<THREE.Material>(); for (const f of seen) f.traverseVisible((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.alphaToCoverage && m.blending === THREE.CustomBlending) soft.add(m); });
+    for (const m of soft) { m.blendSrc = THREE.SrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.ZeroFactor; }
+    for (const o of others) o.visible = false; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(); r.render(scene, camera); r.setRenderTarget(null); for (const o of others) o.visible = true; for (const m of soft) softEdges(m);
     // The room keeps the shadow cast in the first pass while she is still mostly solid.
     r.shadowMap.autoUpdate = strength < .45; for (const f of seen) f.visible = false; r.render(scene, camera); r.shadowMap.autoUpdate = true;
     this.mat.uniforms.uImage.value = this.target.texture; this.mat.uniforms.uStrength.value = strength; const keep = r.autoClear; r.autoClear = false; r.render(this.scene, this.cam); r.autoClear = keep; for (const f of seen) f.visible = true;

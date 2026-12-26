@@ -100,7 +100,7 @@ HAIR_Y = [CHIN + .03, CHIN - .06, CHIN - .15, CHIN - .24, CHIN - .33]
 for nm, x, z in (('hairB', 0, Z0 - .10), ('hairL', .10, Z0 - .01), ('hairR', -.10, Z0 - .01)):
     for k in range(4):
         bone('%s%d' % (nm, k + 1), 'head' if k == 0 else '%s%d' % (nm, k), [x, HAIR_Y[k], z], [x, HAIR_Y[k + 1], z])
-TAIL = np.array([[0, .985, -.105], [.03, .93, -.175], [.09, .87, -.225], [.165, .84, -.235], [.235, .87, -.215], [.275, .94, -.185], [.285, 1.02, -.160]])
+TAIL = np.array([[0, .985, -.105], [.052, .918, -.172], [.135, .872, -.218], [.232, .874, -.240], [.312, .934, -.244], [.352, 1.026, -.240], [.408, 1.108, -.236]])      # one S to her left: down, round, and up to a tip that turns away
 for k in range(6): bone('tail%d' % (k + 1), 'hips' if k == 0 else 'tail%d' % k, TAIL[k], TAIL[k + 1])
 bone('catEarL', 'hat', [.080, CHIN + .150, Z0], [.115, CHIN + .27, Z0]); bone('catEarR', 'hat', [-.080, CHIN + .150, Z0], [-.115, CHIN + .27, Z0])
 BI = {b[0]: i for i, b in enumerate(bones)}
@@ -818,23 +818,29 @@ out['hat_band'] = (tilt(outward(grid(np.concatenate(hb), closed=True), [0, .03, 
 print('hat turn', hat_turn().round(5).tolist(), 'centre', HAT_C.round(4).tolist())
 
 # ------------------------------------------------------------------ Familiar Spirit features (hidden until active)
-cs = CubicSpline(np.arange(7), TAIL); tp = cs(np.linspace(0, 6, 40)); tr = .021 * smooth(-.25, .12, np.linspace(0, 1, 40)) * (1 + .15 * np.sin(np.linspace(0, 1, 40) * 3)); tr[-5:] *= [.95, .85, .68, .42, .05]
+TN = 72; tu = np.linspace(0, 1, TN); cs = CubicSpline(np.arange(7), TAIL); tp = cs(tu * 6); tr = .0215 * smooth(-.25, .12, tu) * (1 - .16 * tu + .13 * np.exp(-((tu - .80) / .13) ** 2)) * np.sqrt(np.clip(1 - np.clip((tu - .86) / .1405, 0, 1) ** 2.2, .0005, 1))      # a little fuller before the tip
 tail = rounded_tube(tp, tr, 12, closed=False).normals()
 if ((tail.v - np.repeat(tp, 12, 0)) * tail.n).sum() < 0: tail.t = tail.t[:, ::-1]; tail.normals()
-tail.w = np.zeros((len(tail.v), NBN)); k_ = np.repeat(np.linspace(0, 6, 40), 12) - .5
-for i_ in range(6): tail.w[:, BI['tail%d' % (i_ + 1)]] = np.maximum(0, 1 - np.abs(np.clip(k_, 0, 5) - i_))
-tint(tail, [1, 1, 1]); tk_ = np.repeat(np.linspace(0, 1, 40), 12); tail.c = tail.c * (1 + np.array([1.35, 1.05, .28]) * smooth(.845, .872, tk_ + .010 * np.tile([1, -1], len(tk_) // 2))[:, None]); out['cat_tail'] = (tail, 'fur')
+tail.w = np.zeros((len(tail.v), NBN)); k_ = np.repeat(tu * 6, 12) - .5
+for i_ in range(6): d_ = np.abs(np.clip(k_, 0, 5) - i_); tail.w[:, BI['tail%d' % (i_ + 1)]] = np.where(d_ < .5, .75 - d_ ** 2, np.where(d_ < 1.5, .5 * (1.5 - d_) ** 2, 0))      # each joint shares its bend with both neighbors
+tint(tail, [1, 1, 1]); tail.w /= tail.w.sum(1, keepdims=True); tk_ = np.repeat(tu, 12); tail.c = tail.c * (1 + np.array([1.35, 1.05, .28]) * smooth(.845, .872, tk_ + .010 * np.tile([1, -1], len(tk_) // 2))[:, None]); out['cat_tail'] = (tail, 'fur')
 ce = []; ci = []
 for S, sg in (('L', 1), ('R', -1)):
-    def ear(sc, dz):
-        R = []; h = np.array([sg * .030, .118, 0]) * sc; ea = np.linspace(0, 2 * np.pi, 28, endpoint=False)
-        for t_ in np.linspace(0, 1, 22):
-            w_ = .046 * sc * (1 - t_ ** 1.35) ** .85 * (.86 + .14 * smooth(0, .22, t_)) + .0006;      # full at the base, bowed sides, soft point
-            R.append(np.array([sg * .080, CHIN + .150, Z0 + dz]) + h * t_ + np.stack([np.cos(ea) * w_, 0 * ea, np.sin(ea) * w_ * .38 - .010 * np.sin(np.pi * t_)], 1))
-        m_ = grid(np.array(R), closed=True).normals()
-        if ((m_.v - m_.v.mean(0)) * m_.n).sum() < 0: m_.t = m_.t[:, ::-1]; m_.normals()
-        return rigid(m_, ('catEar' + S, 1))
-    ce.append(tint(ear(1, 0), [1, 1, 1])); ci.append(ear(.72, .0105))
+    # A cupped leaf: narrow where it leaves her head, widest a third of the way up, the tip bent slightly in and back.
+    def at(t_, u, deep, turn_=.34):
+        w_ = .0505 * (.46 + .54 * smooth(-.12, .34, t_)) * max(0, 1 - max(0, (t_ - .26) / .74) ** 1.55) ** .92 + .0005
+        x_ = u * w_ * (1 + .10 * (u > 0)); z_ = -np.sqrt(np.maximum(0, 1 - u * u)) * w_ * deep
+        x_, z_ = x_ * np.cos(turn_) + z_ * np.sin(turn_), z_ * np.cos(turn_) - x_ * np.sin(turn_) * .8      # opens forward and a little to the side
+        return np.stack([sg * (.080 + x_ + .034 * t_ + .008 * np.sin(np.pi * max(0, t_)) - .012 * max(0, t_) ** 2.4), CHIN + .150 + .126 * t_ + 0 * u, Z0 + .010 + z_ - .014 * max(0, t_) ** 2], 1)
+    fa = np.linspace(0, np.pi, 19)[:-1]; rows_ = np.linspace(-.14, 1, 30)
+    m_ = grid(np.array([np.concatenate([at(t_, np.cos(fa), .62), at(t_, -np.cos(fa), .40)]) for t_ in rows_]), closed=True).normals()
+    mid_ = np.array([at(t_, np.zeros(1), .51)[0] for t_ in rows_]).repeat(36, 0)
+    if ((m_.v - mid_) * m_.n).sum() < 0: m_.t = m_.t[:, ::-1]; m_.normals()
+    ce.append(tint(rigid(m_, ('catEar' + S, 1)), [1, 1, 1]))
+    f_ = lambda t_: .80 * max(0, 1 - max(0, (t_ - .45) / .42) ** 2.2)      # the lining stops short of the edge and the tip
+    q_ = grid(np.array([at(t_, np.linspace(-1, 1, 15) * f_(t_), .40) + [0, 0, .0016] for t_ in np.linspace(-.10, .868, 26)])).normals()
+    if q_.n[:, 2].sum() < 0: q_.t = q_.t[:, ::-1]; q_.normals()
+    ci.append(rigid(q_, ('catEar' + S, 1)))
 out['cat_ears'] = (merge(ce), 'fur'); out['cat_ears_inner'] = (merge(ci), 'earinner')
 
 # grids built with explicit axes can come out inside-out: orient closed shells outward

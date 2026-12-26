@@ -32,7 +32,7 @@ export function strainOn(g: GarmentId, s: Shape): number {
   // Each number follows how much that part of her really gains: a full balloon is three times as wide, muscle goes to the arms and legs first.
   const fat = Math.max(0, s.heft), round = s.inflate + .8 * s.plump, m = s.muscle, back = Math.min(1, s.wings), wool = Math.max(0, s.fur - .5), torso = 1 + 1.9 * round + .42 * m + .36 * fat + 1.0 * wool + .24 * s.glassTop + .40 * back, half = (v: number) => 1 + (v - 1) * .5;
   switch (g) {
-    case 'hat': return s.scale * s.head;
+    case 'hat': return s.scale * s.head * (1 + .9 * Math.max(0, s.cat - 1));      // ears that outgrow the brim push it off
     case 'capelet': return s.scale * torso;
     case 'belt': return s.scale * (1 + 1.9 * round + .22 * m + .46 * fat + .60 * wool + .08 * s.glassLow);
     case 'skirt': return s.scale * (1 + 1.4 * round + .28 * m + .32 * fat + .60 * wool + .28 * s.glassLow) * (1 + Math.max(0, Math.max(s.legL, s.legR) - 1) * 1.85);

@@ -78,7 +78,7 @@ export class Animator {
     }
     by.hips.girth = 1 + .13 * m; by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
     this.tessa.body.uniforms.uBallA.value.set(ball.blend, ball.middle, ball.tall); this.tessa.body.uniforms.uBallB.value.set(ball.wide, 0); this.tessa.body.uniforms.uBuild.value.set(shape.muscle <= 1 ? 1.35 * m : 1.35 + .85 * (1 - Math.exp(1 - shape.muscle)), heft); this.tessa.body.uniforms.uFoot.value = Math.max(1, rise); this.tessa.body.uniforms.uGlass.value.set(glass[0], glass[1]); this.tessa.gloss.value = Math.min(1, plump * 1.5);
-    const cat = Math.max(shape.cat, .001); by.catEarL.grow = by.catEarR.grow = by.tail1.grow = cat; { const on = this.tessa.meshes.hat_cloth.visible ? 1 : 0, wide = on * (.030 + .040 * Math.max(0, cat - .8)); by.catEarL.shift.set(wide, on * .034, 0); by.catEarR.shift.set(-wide, on * (-.004 - .030 * Math.max(0, cat - 1)), 0); }      // with the hat on, the ears stand on the brim outside the band
+    const cat = Math.max(shape.cat, .001); by.tail1.grow = cat;
     this.tessa.setCat(shape.cat > .01);
 
     this.duck = damp(this.duck, clamp(d.duck, 0, .20), 6, dt); const duck = this.duck;
@@ -178,13 +178,24 @@ export class Animator {
       if (k === 1) j.q.premultiply(new THREE.Quaternion().slerp(headRel, .75));        // long hair hangs rather than turning rigidly
     }
     for (let k = 1; k <= 6; k++) E(by['tail' + k], 0, Math.sin(t * 2.1 - k * .55) * .10 * still, Math.sin(t * 1.6 - k * .6) * .13 * still);
-    const twitch = Math.max(0, Math.sin(t * 2.7) - .93) * 5; const lean = this.tessa.meshes.hat_cloth.visible ? 1 : 0; by.catEarL.q.setFromAxisAngle(Z, twitch * .5 + lean * .06); by.catEarR.q.setFromAxisAngle(Z, lean * .27 - Math.max(0, Math.sin(t * 1.9 + 2) - .94) * 3);
+    this.ears(t, cat);
     rig.solve();
     this.expression(dt, d);
   }
 
   /** Room overhead squashes the hat instead of letting it pass through a sound beam. `room` is in character units. */
   fitHat(room: number) { const h = this.tessa.rig.by.hat; h.length = clamp((room - h.P.y - .02) / .30, .50, 1); }
+
+  /** With the hat on, the ears stand on the brim outside the band and end where they meet it. Without it they sit on her head, and big ones lean apart. */
+  private ears(t: number, cat: number) {
+    const by = this.tessa.rig.by, hat = this.tessa.meshes.hat_cloth.visible, more = clamp(cat - 1, 0, 3), out = hat ? 0 : .16 * more ** .7;
+    for (const [S, s, y, a, b, lean, twitch] of [['L', 1, 1.5838, -.12, .19, .06, Math.max(0, Math.sin(t * 2.7) - .93) * 2.5], ['R', -1, 1.539, .416, .18, .27, -Math.max(0, Math.sin(t * 1.9 + 2) - .94) * 3]] as const) {
+      const j = by[`catEar${S}`], wide = .030 + .040 * Math.max(0, cat - .8), cut = this.tessa.brim[`uBrim${S}`].value; j.grow = cat; j.q.setFromAxisAngle(Z, (hat ? lean : -s * out) + twitch);
+      if (!hat) { j.shift.set(s * .010 * more, -.010 * more, 0); cut.set(0, 0, 0, 0); continue; }
+      const at = y + a * (s * (.080 + wide) - s * .150) - b * .010;      // the brim's height there: y at 15 cm out, a and b its slopes
+      j.shift.set(s * wide, at - 1.56 - .004 * cat, 0); const n = V(-a, 1, -b).applyQuaternion(j.q.clone().invert()); cut.set(n.x, n.y, n.z, .004 + .003 / cat);
+    }
+  }
 
   private hairStretch(shape: Shape, lift: number) {
     const top = 1.26 + this.tessa.rig.hipShift.y, floorAt = (top - .03 + lift) / .28;     // hair stops at the floor

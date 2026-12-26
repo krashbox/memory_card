@@ -145,6 +145,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
 }
 
 function glslType(v: unknown): string {
+  if (v instanceof THREE.Vector4) return 'vec4';
   if (typeof v === 'number') return 'float';
   if (v instanceof THREE.Texture) return 'sampler2D';
   if (v instanceof THREE.Vector2) return 'vec2';
