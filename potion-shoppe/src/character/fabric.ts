@@ -36,7 +36,7 @@ export const FABRICS: Record<string, Fabric> = {
   skirt_long: {
     fray: .013,
     hole: `${side} float top = .34 + .58 * k * (p.x < 0. ? .70 : 1.); float h = m.x > .05 ? slit((top - p.y) / (top - .28), p.z - .035, .060 * k) : -.05;
-      h = max(h, gap(p, vec3(.086, .473, .208), vec3(.055, .085, .10) * k)); h = max(h, gap(p, vec3(-.130, .640, .180), vec3(.045, .055, .07) * max(0., k - .3) * 1.4)); h = max(h, gap(p, vec3(-.057, .361, -.205), vec3(.05, .09, .09) * k)); if (p.z > .02) { float up = .33 + .40 * k; h = max(h, slit((up - p.y) / (up - .26), p.x + .055 + sin(p.y * 23.) * .006, .046 * k)); }`,
+      h = max(h, gap(p, vec3(.086, .473, .208), vec3(.055, .085, .10) * k)); h = max(h, gap(p, vec3(-.130, .640, .180), vec3(.045, .055, .07) * max(0., k - .3) * 1.4)); h = max(h, gap(p, vec3(.148, .372, -.150), vec3(.05, .09, .09) * k)); if (p.z > .02) { float up = .33 + .40 * k; h = max(h, slit((up - p.y) / (up - .26), p.x + .055 + sin(p.y * 23.) * .006, .046 * k)); }`,
     displace: 'transformed.y += uTaut * .045 * smoothstep(.95, .40, position.y); transformed.xz += normalize(position.xz + vec2(1e-5)) * uPuff * .038 * smoothstep(1.04, .99, position.y);', crease: [.13, .90, .05],
   },
   trousers: {

@@ -127,3 +127,5 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 #tidy { position: absolute; right: 0; bottom: calc(100% + 10px); pointer-events: auto; } #tidy[hidden] { display: none; }
 /* On a phone held sideways, messages keep to the space between her name and the buttons. */
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 960px) { #notice { left: 43.5%; max-width: 38%; font-size: .8em; line-height: 1.2; } }
+@media (max-height: 480px) and (orientation: landscape) and (min-width: 761px) and (max-width: 960px) { .extra #notice { left: calc(50% - 184px); max-width: calc(100% - 520px); } }
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 760px) { .extra #notice { left: max(var(--pad), env(safe-area-inset-left)); translate: none; top: calc(max(var(--pad), env(safe-area-inset-top)) + 50px); max-width: 42%; } }

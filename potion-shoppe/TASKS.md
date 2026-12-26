@@ -91,7 +91,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Mixes and a phone session.** Twelve two-potion mixes watched: the second Tessa stays visible when the first is invisible, a springing long-legged Tessa keeps her hat in the picture, and clasped hands rest on her stomach when her hips are wide. A long skirt is drawn out over knees that have outgrown it, and her hands lie on the cloth (`src/character/soft.ts`, `lapAt`). Played at phone size through the buttons: big feet stay in the picture when she sits, messages clear the Brew button on a phone held sideways, and mending everything says so in a few words.
 
-**Known rough spots.** A small dark notch of shadow at the top of the trousers' inseam.
+**Other outfits, shadows and the sandbox on a phone.** All four other outfits put through growth, ball, muscle, Bigfoot and weight gain. A torn long skirt shows her leg and the inside of the skirt through its slit, not the room behind her. Loose threads fade with distance instead of breaking up into dots. The shadow offset grows with her size (`src/main.ts`), which ends zigzag shadows on a giant's skin and most of the notch at the trousers' inseam. Six position changes in a long skirt watched every tenth of a second: no jumps. The sandbox played at phone size through its buttons; messages keep clear of its button.
+
+**Known rough spots.** Never tried on a real phone. About one roof slab per collapse can still come to rest standing up.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
