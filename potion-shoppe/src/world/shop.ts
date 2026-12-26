@@ -15,7 +15,7 @@ import { Carpenter, makeFloor, makePlaster, makeTimber, roomGlobals, shadePlane,
 
 export const WALL_Z = -3.57;
 export const HALF_W = 5.45;
-const FRONT_Z = 2.35, APRON_Z = 7, RACK_X = 2.64, DOOR_X = -1.50, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
+const FRONT_Z = 2.35, APRON_Z = 7, PORCH_Z = 16.5, RACK_X = 2.64, DOOR_X = -1.50, OPEN_X = 2.6;   // the floor runs past the cut-away front so tall, narrow screens never see its edge
 /** Shelf bottles are a little oversized so their silhouettes read from across the room. */
 export const SHELF_SCALE = 1.03;
 /** Where the cauldron stands: x and z. */
@@ -63,9 +63,11 @@ export class Shop {
   /** The bookcase and the barrel stand where the camera passes in the front corners. */
   private corners = ([-1, 1] as const).map((s) => new Section((c) => c.z > FRONT_Z - .2 || (c.x * s > 3.9 && c.z > .9)));
   private apron = new Section((c) => c.z <= FRONT_Z - .2);
+  /** More floor, for a camera so far back that it would see past the end of the first stretch: a tall phone, once she has grown. */
+  private porch = new Section((c) => c.z < APRON_Z + .6);
   private sides = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3));
   private tops = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3 || (c.above && !c.roofGone && c.y > LANDMARKS.beam - .45)));
-  private sections = [this.back, this.front, this.apron, ...this.corners, ...this.sides, ...this.tops];
+  private sections = [this.back, this.front, this.apron, this.porch, ...this.corners, ...this.sides, ...this.tops];
   private bottles = new THREE.Group(); private rackShadows: THREE.Object3D[] = [];
   readonly ring: THREE.Mesh;
   private wood = makeTimber();
@@ -109,7 +111,7 @@ export class Shop {
     const H = LANDMARKS.ceiling, stay: Block[] = [this.beamBlock, this.railBlock, { a: new THREE.Vector3(DOOR_X - .54, 0, WALL_Z), b: new THREE.Vector3(DOOR_X + .54, LANDMARKS.door - .3, WALL_Z + .11) }], still = [...stay, ...this.rackBlocks], ends = this.shell;
     const back = shadePlane(new THREE.PlaneGeometry(HALF_W * 2, H, 120, 46).translate(0, H / 2, WALL_Z), [...still, ends[0], ends[2], ends[3]], [...stay, ends[0], ends[2], ends[3]]); this.back.group.add(new THREE.Mesh(back, makePlaster()));
     const oak = makeFloor(), boards = (a: number, b: number, rows: number, blocks: boolean) => { const near = [ends[1], ends[2], ends[3]]; return new THREE.Mesh(shadePlane(new THREE.PlaneGeometry(HALF_W * 2, b - a, blocks ? 110 : 1, rows).rotateX(-Math.PI / 2).translate(0, 0, (a + b) / 2), blocks ? [...near, ...this.rackBlocks] : [], blocks ? near : []), oak); };
-    this.inside.add(boards(WALL_Z, FRONT_Z, 60, true)); this.apron.group.add(boards(FRONT_Z, APRON_Z, 1, false));
+    this.inside.add(boards(WALL_Z, FRONT_Z, 60, true)); this.apron.group.add(boards(FRONT_Z, APRON_Z, 1, false)); this.porch.group.add(boards(APRON_Z, PORCH_Z, 1, false));
     const receiver = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, APRON_Z - WALL_Z).rotateX(-Math.PI / 2).translate(0, .005, (APRON_Z + WALL_Z) / 2), drawnReceiver(new THREE.ShadowMaterial({ color: '#4a1a08', opacity: .34 }))); receiver.receiveShadow = true; receiver.renderOrder = .5; this.inside.add(receiver); this.cast = receiver.material as THREE.ShadowMaterial;
     const wallShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, H).translate(0, H / 2, WALL_Z + .006), drawnReceiver(new THREE.ShadowMaterial({ color: '#7a3c18', opacity: .22 }))); wallShade.receiveShadow = true; wallShade.renderOrder = .5; this.back.group.add(wallShade);
     const c = new Carpenter(true);
@@ -119,7 +121,7 @@ export class Shop {
     const stone = this.wood;
     this.sides.forEach((sec, i) => { const p = new Carpenter(); p.board((i ? 1 : -1) * (HALF_W + .10), H / 2, (FRONT_Z + WALL_Z) / 2, .18, H, FRONT_Z - WALL_Z, '#dcae7f'); if (!i) sec.group.add(p.build(stone, this.ink)); });
     const slab = (z0: number, z1: number, to: THREE.Group) => to.add(new Carpenter().board(0, -.12, (z0 + z1) / 2, HALF_W * 2 + .5, .22, z1 - z0, '#8a7c78').build(stone, this.ink));
-    slab(WALL_Z - .15, FRONT_Z + .15, this.inside); slab(FRONT_Z + .15, APRON_Z + .15, this.apron.group);
+    slab(WALL_Z - .15, FRONT_Z + .15, this.inside); slab(FRONT_Z + .15, APRON_Z + .15, this.apron.group); slab(APRON_Z + .15, PORCH_Z + .15, this.porch.group);
     this.back.group.add(c.build(this.wood, this.ink, [...this.shell, ...this.rackBlocks]));
   }
   private cast!: THREE.ShadowMaterial;

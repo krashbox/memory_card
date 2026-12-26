@@ -158,8 +158,8 @@ export class Countryside {
     for (let i = 0; i < 17; i++) { const a = -2.75 + i * .145 + r() * .05, d = 44 + 9 * Math.sin(i * 2.1) + r() * 5, turn = (r() - .5) * .7, size = .95 + r() * .2; if (wet(Math.cos(a) * d, Math.sin(a) * d, 6)) continue; this.built.push(new V3(Math.cos(a) * d, 6.6, Math.sin(a) * d)); this.stand(kinds[i % 5], Math.cos(a) * d, Math.sin(a) * d, -a + Math.PI / 2 + turn, size, [10, 11]); }
     for (const [a, d] of [[.35, 52], [2.7, 55], [1.05, 62], [2.1, 58]]) this.stand(kinds[Math.floor(d) % 5], Math.cos(a) * d, Math.sin(a) * d, a, 1, [10, 11]);
   }
-  /** Low things close to the shop. They never need to move out of the way. */
-  front!: THREE.Mesh;
+  /** Low things close to the shop. They never need to move out of the way, except those between the shop front and a camera that stands far back. */
+  readonly front = new THREE.Group();
   private yard(apron: number) {
     const p = new Pile(), r = rng(9), G = GROUND, post = box(.09, .85, .05), fence = (p: Pile, x: number, z: number, l: number, turn: number) => { for (const y of [.30, .62]) p.add(box(l, .07, .04), '#eadbc0', at(x, G + y, z, turn), true); const n = Math.round(l / .27); for (let i = 0; i <= n; i++) { const u = (i / n - .5) * l; p.add(post, '#f3e8d3', at(x + Math.cos(turn) * u, G + .43, z - Math.sin(turn) * u + .04 * Math.cos(turn), turn), true); } }, rail = (x: number, z: number, l: number, turn: number) => fence(p, x, z, l, turn);
     rail(-9.6, -10.5, 8.2, 0); rail(9.6, -10.5, 8.2, 0); rail(-13.7, -2.5, 16, Math.PI / 2); rail(13.7, -2.5, 16, Math.PI / 2); rail(0, -10.5, 7.6, 0);
@@ -175,15 +175,15 @@ export class Countryside {
     for (let i = 0; i < 13; i++) { const x = (i % 2 ? 1 : -1) * (17 + r() * 11), z = -22 - r() * 9, t = r() * 6.28, c = Math.cos(t), s = Math.sin(t); if (wet(x, z, 1)) continue; p.add(clump(.46, i), '#f4eee2', at(x, G + .66, z, t, 1.35, .95, .95)).add(new THREE.SphereGeometry(.2, 9, 7), '#4a3d42', at(x + c * .66, G + .82, z - s * .66)); for (const [a, b] of [[.3, .18], [.3, -.18], [-.3, .18], [-.3, -.18]]) p.add(box(.09, .42, .09), '#4a3d42', at(x + a * c + b * s, G + .2, z - a * s + b * c), true); }
     this.group.add(new THREE.Mesh(p.build(), this.mat));
     // The fence along the front. Seen from the front it would only be a row of picket tops along the bottom of the picture.
-    const q = new Pile(); fence(q, -8, apron + 1.2, 11.4, 0); fence(q, 8, apron + 1.2, 11.4, 0); this.front = new THREE.Mesh(q.build(), this.mat); this.group.add(this.front);
+    const q = new Pile(); fence(q, -8, apron + 1.2, 11.4, 0); fence(q, 8, apron + 1.2, 11.4, 0); this.front.add(new THREE.Mesh(q.build(), this.mat)); this.group.add(this.front);
   }
 
   /** Grass, wild flowers and reeds, thickest where someone could kneel and look at them. */
   private verge(apron: number) {
-    const p = new Pile(), r = rng(404), up = new V3(-.3, .8, -.1).normalize(), tones = ['#5a8c2a', '#73a133', '#8db23f'].map((c) => new THREE.Color(c)), white = new THREE.Color(2, 2, 2), inside = (x: number, z: number) => Math.abs(x) < 6.3 && z > -5.6 && z < apron + 1.1 || Math.abs(x - Math.sin((z - apron) * .33) * .9) < 1.1 && z > 0;
-    for (let i = 0; i < 2300; i++) { const a = r() * 6.283, d = 5 + r() * r() * 34, x = Math.cos(a) * d * 1.1, z = Math.sin(a) * d; if (inside(x, z) || wet(x, z, .5)) continue; const patch = Math.sin(x * .8 + 1) + Math.sin(z * .9) + Math.sin((x + z) * .37); if (patch < -.5 + r() * .8) continue; const bloom = r() > .86 && patch > .5, s = bloom ? .50 + r() * .25 : .28 + r() * .34 + .14 * patch; p.leaf(new V3(x, GROUND, z), s * (bloom ? 1 : 1.3), s, 0, up, bloom ? white : tones[i % 3], bloom ? CELL.flowers : CELL.grass, true); }
+    const p = new Pile(), near = new Pile(), r = rng(404), up = new V3(-.3, .8, -.1).normalize(), tones = ['#5a8c2a', '#73a133', '#8db23f'].map((c) => new THREE.Color(c)), white = new THREE.Color(2, 2, 2), inside = (x: number, z: number) => Math.abs(x) < 6.3 && z > -5.6 && z < apron + 1.1 || Math.abs(x - Math.sin((z - apron) * .33) * .9) < 1.1 && z > 0;
+    for (let i = 0; i < 2300; i++) { const a = r() * 6.283, d = 5 + r() * r() * 34, x = Math.cos(a) * d * 1.1, z = Math.sin(a) * d; if (inside(x, z) || wet(x, z, .5)) continue; const patch = Math.sin(x * .8 + 1) + Math.sin(z * .9) + Math.sin((x + z) * .37); if (patch < -.5 + r() * .8) continue; const bloom = r() > .86 && patch > .5, s = bloom ? .50 + r() * .25 : .28 + r() * .34 + .14 * patch; (Math.abs(x) < 6.2 && z > apron && z < apron + 10 ? near : p).leaf(new V3(x, GROUND, z), s * (bloom ? 1 : 1.3), s, 0, up, bloom ? white : tones[i % 3], bloom ? CELL.flowers : CELL.grass, true); }
     for (let i = 0; i < 260; i++) { const z = -44 + r() * 88, s = r() > .5 ? 1 : -1, x = riverX(z) + s * (riverW(z) + .15 + r() * .5); if (Math.sin(z * .7) + Math.sin(z * .23 + s) < .1) continue; const h = 1.0 + r() * .8; p.leaf(new V3(x, GROUND - .04, z), h * .9, h, 0, up, tones[i % 2], CELL.reeds, true); }
-    this.group.add(new THREE.Mesh(p.build(), this.mat));
+    this.group.add(new THREE.Mesh(p.build(), this.mat)); this.front.add(new THREE.Mesh(near.build(), this.mat));
   }
 
   /** `toward` points from Tessa to the camera. Whatever stands on that side gets out of the way. */

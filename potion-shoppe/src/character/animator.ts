@@ -70,7 +70,7 @@ export class Animator {
       by['hand' + S].grow = handSize(shape.hands); by['foot' + S].grow = rise; by['thigh' + S].grow = leg; by['upperArm' + S].grow = arm;
       by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
       const thin = .12 * Math.min(1, rub) - .22 * THREE.MathUtils.smoothstep(shape.arms, 1.3, 3.2);
-      by['upperArm' + S].girth = 1 + .25 * m + .95 * swell + 1.9 * plump - thin + (heft > 0 ? .36 : .14) * heft; by['forearm' + S].girth = 1 + .27 * m + .70 * swell + 1.6 * plump - thin + (heft > 0 ? .28 : .12) * heft; by['thigh' + S].girth = 1 + .17 * m + .80 * swell + .70 * plump + (heft > 0 ? .34 : .13) * heft; by['shin' + S].girth = 1 + .22 * m + .65 * swell + 1.15 * plump + (heft > 0 ? .26 : .12) * heft; by['clavicle' + S].girth = 1 + .20 * m;
+      by['upperArm' + S].girth = 1 + .25 * m + .95 * swell + 1.9 * plump - thin + (heft > 0 ? .36 : .14) * heft; by['forearm' + S].girth = 1 + .27 * m + .70 * swell + 1.6 * plump - thin + (heft > 0 ? .28 : .12) * heft; by['thigh' + S].girth = 1 + .17 * m + .80 * swell + .70 * plump + .13 * Math.min(0, heft); by['shin' + S].girth = 1 + .22 * m + .65 * swell + 1.15 * plump + .12 * Math.min(0, heft); by['clavicle' + S].girth = 1 + .20 * m;
       by['hand' + S].grow *= 1 + .12 * Math.min(m, 3) + .30 * plump; by['foot' + S].grow *= 1 + .16 * plump;
       // Arms sit on the shoulders of the ball, legs come out of the bottom of it.
       const o = S === 'L' ? 1 : -1, a = by['upperArm' + S], h = by['thigh' + S];

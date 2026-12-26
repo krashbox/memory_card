@@ -67,19 +67,29 @@ export const BODY_LIB = `
     }
     if (uBuild.x > 0. && aBody.x < 1.5) {
       // Read where the skin under this layer is, so that cloth and skin swell by the same amount.
-      float wide = 1. + .14 * max(0., uBuild.x - 1.); vec3 sk = p - n * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
+      float wide = 1. + .14 * max(0., uBuild.x - 1.); // The cut edges of the crop top and shorts have uneven directions, which would show as a ragged hem: there they swell straight outwards.
+      float hem = aBody.y > 1.20 && aBody.y < 1.22 ? smoothstep(1.175, 1.135, p.y) * smoothstep(.20, .16, abs(p.x)) : aBody.y > 1.165 && aBody.y < 1.18 ? smoothstep(.955, .985, p.y) : 0.; vec3 ow = hem > 0. ? normalize(mix(n, normalize(vec3(p.x, 0., p.z - .035)), hem)) : n;
+      vec3 sk = p - ow * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
       float dim = 1. - uBallA.x * max(clamp(aBody.z, 0., 1.), .74);      // air rounds the muscles out, on her limbs as well
-      o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += n * (o + min(aBody.y - 1., .5) * .42 * o); n = normalize(n - (g - n * dot(g, n)));
+      o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += ow * (o + min(aBody.y - 1., .5) * .42 * o); if (hem > 0. && p.y < 1.03) p.xz -= ow.xz * hem * uBuild.x * .0030; n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
     if (strand && p.y < 1.37) p.xz *= 1. + min(uBuild.x, 6.) * .075 * smoothstep(1.37, 1.27, p.y);      // hair lies over muscle
     if (strand) p.z -= .020 * smoothstep(1.36, 1.14, p.y) * smoothstep(.02, -.05, p.z);      // clear of the capelet
     if (uBuild.y != 0. && !(strand && p.y > 1.38)) {      // weight settles round the middle first
-      float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.24 + .14 * exp(-pow((p.y - .930) / .140, 2.)) + .30 * exp(-pow((p.y - 1.055) / .070, 2.))) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
-      float low2 = k > 0. && abs(p.x) < .24 ? smoothstep(.52, .94, p.y) * (1. - smoothstep(1.00, 1.05, p.y)) : 0., on = max(torso, mix(.62, .95, side) * low2), belly = exp(-pow((p.y - 1.010) / (p.y > 1.010 ? .120 : .150), 2.)); p.x *= mix(1., f, max(torso, .58 * low2)); p.z *= mix(1., f, on);      // the waist fills in and the hips carry the width, down into the thighs
+      float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), side = smoothstep(-.04, .10, p.z), bu = (p.y - .960) / (p.y > .960 ? .235 : .165), belly = pow(max(0., 1. - bu * bu), .85), on = torso;      // a rounded bulge, fullest just below the navel
+      float f = k > 0. ? 1. + k * (.23 + .09 * exp(-pow((p.y - .940) / .150, 2.)) + .30 * exp(-pow((p.y - 1.055) / .075, 2.))) : 1. + k * (.10 + .05 * low);
+      vec2 wide = vec2(f, k > 0. ? mix(f, 1. + k * (.17 + .21 * belly), side) : f);      // in front she rounds out in one long curve rather than at the waist
+      if (k > 0. && !strand && aBody.y < 1.33 && abs(p.x) < .24 && p.y < 1.) {
+        // Hips, thighs and calves are one surface. Each leg fills out about its own middle, and the two shapes blend by height alone, so nothing bunches where her legs join.
+        float e = p.x < 0. ? -1. : 1., up = clamp((p.y - .066) / .418, 0., 1.), hi = clamp((p.y - .484) / .42, 0., 1.), g = smoothstep(.66, .95, p.y); vec2 c = mix(mix(vec2(${ANKLE_X}, ${ANKLE_Z}), vec2(.122, .045), up), vec2(.092, .030), hi); c.x *= e;
+        float leg = 1. + k * mix(.10, .35, smoothstep(.14, .72, p.y)) * smoothstep(.07, .18, p.y); vec2 l = c + (p.xz - c) * leg; l.x = e * max(e * l.x, min(e * p.x, -.018 * k * smoothstep(.775, .70, p.y))); p.xz = mix(l, p.xz * wide, g); on = 1.;
+      } else p.xz *= mix(vec2(1.), wide, torso);      // the waist fills in and the hips carry the width, down into the thighs
+      if (k > 0. && aBody.y > 1.305 && aBody.y < 1.33) p.xz -= normalize(p.xz + 1e-5) * vec2(.0145, .0095) * min(k * 1.5, 1.) * smoothstep(1.000, 1.045, p.y);      // and in the trousers
+      if (k > 0. && aBody.y > 1.165 && aBody.y < 1.18) p.xz -= normalize(p.xz + 1e-5) * k * .0052 * smoothstep(.955, 1.0, p.y);      // the band stays on her skin: the hair's breadth between them would widen with her
       if (k > 0. && aBody.y > 1.43 && aBody.y < 1.45) { vec2 az = normalize(p.xz + 1e-5); p.xz -= az * mix(.001, .0050, side) * min(k * 1.5, 1.) * smoothstep(.93, 1.02, p.y); }      // her waist fills the room the belt left in the skirt
-      if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += on * k * .050 * belly * side; n = normalize(n + vec3(0., (p.y - 1.000) * (p.y > 1. ? 5. : 3.) * min(k, 2.) * belly * side * on, 0.)); }
+      if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += on * k * .050 * belly * side; n = normalize(n + vec3(0., (p.y - .960) * 5. * min(k, 2.) * belly * side * on, 0.)); }
     }
     if (uGlass.x + uGlass.y > 0. && !strand) {      // a full figure: chest, waist and hips
       float on = max(torso, 1. - smoothstep(.86, .93, p.y)), waist = exp(-pow((p.y - 1.055) / .050, 2.)), hip = exp(-pow((p.y - .875) / (p.y > .875 ? .095 : .170), 2.)), over = 1. + (aBody.y - 1.) * .5;
@@ -103,11 +113,11 @@ export const BODY_LIB = `
     // A skirt does not close underneath: it drops from where the ball starts to turn under.
     float lie = aBody.y > 1.165 && aBody.y < 1.18 ? mix(.25, 1., smoothstep(.995, .93, restY)) : aBody.y > 1.20 && aBody.y < 1.22 ? mix(1., .40, smoothstep(1.22, 1.30, restY)) + .50 * smoothstep(1.31, 1.345, restY) : 1.;      // waistband and straps press in close
     vec3 on = middle + d * size * (1. + .07 * lie * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
-    p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), w)); p += uJig.xyz * w * (.55 + .45 * d.y);
+    p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), smoothstep(0., .62, w))); p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
-const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1.16, turtleneck: 1.30, trousers: 1.30, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_loops: 1.64, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
+const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1.16, turtleneck: 1.30, trousers: 1.31, skirt_lining: 1.34, skirt_long_lining: 1.34, skirt: 1.44, skirt_loops: 1.64, skirt_long: 1.44, belt: 1.60, belt_buckle: 1.75, capelet: 1.72, clasp: 1.9 };
 /** Meshes that sit on the head or stand apart from the body, which never change shape this way. */
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
