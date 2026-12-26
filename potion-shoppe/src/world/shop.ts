@@ -289,10 +289,10 @@ export class Shop {
     const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = s.filled && (shelf || s.index === held); this.ring.visible = shelf && this.selected; this.cauldron.group.visible = shelf;
     this.outside.see(dt, toward, calm);
     this.rubble.clearView(new THREE.Vector3(v.x, v.y, v.z), new THREE.Vector3(0, tall / k * .55, 0), tall / k, dt, calm);
-    this.outside.front.visible = v.z < APRON_Z + .6;
+    this.outside.front.visible = v.z < APRON_Z + .6 && !this.outside.speck;
   }
   /** Pushes the horizon back so that however tall she grows, there is ground and sky around her. */
-  widen(size: number) { this.outside.widen(size); }
+  widen(size: number) { this.outside.widen(size); this.inside.visible = !this.outside.speck; }
   setRoom(k: number) { if (k === this.room) return; this.room = k; this.inside.scale.setScalar(k); this.outside.setRoom(k); }
 
   /** Swaps the twelve bottles on the racks. */

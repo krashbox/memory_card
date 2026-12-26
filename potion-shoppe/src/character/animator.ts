@@ -294,6 +294,7 @@ export class Animator {
   /** How fast she is swelling, gaining muscle, and growing in the feet and head right now, smoothed. */ private change = { swell: -1, brawn: 0, tipping: 0, surging: 0, foot: 1, skull: 1, stepping: 0, nodding: 0 };
   /** Which leg carries her: +1 her left, -1 her right. */ private weight = { side: 1, much: .8, at: .5, v: 0, next: 6, moving: 0 };
   /** How far her upper body gives under her own weight, on a spring. */ private give = { x: 0, dx: 0, y: 0, v: 0 };
+  /** The same for sitting with both feet to one side. */ get sideways() { return this.tessa.meshes.skirt_long.visible ? this.lo.sit : 0; }
   /** How far a long skirt has to cover crossed legs, 0 without one. */ get tented() { const t = this.tessa; return t.meshes.skirt_long.visible ? this.lo.crossed : 0; }
   /** Where a foot goes and which way the knee points in a low position. Lengths follow her legs. */
   private leg(p: Low, S: 'L' | 'R', L: number, shape: Shape): { p: THREE.Vector3; pole: THREE.Vector3 } {

@@ -33,7 +33,32 @@ export const MOODS: Record<Mood, MoodSpec> = {
 export interface Beat { after: number; hold: number; mood: Mood; pose?: PoseName; look?: LookAt; line?: string }
 const b = (after: number, hold: number, mood: Mood, pose?: PoseName, look?: LookAt, line?: string): Beat => ({ after, hold, mood, pose, look, line });
 
-export interface Context { first: boolean; shape: Shape; height: number; dose: number; pick: <T>(a: T[]) => T }
+export interface Context { first: boolean; shape: Shape; height: number; dose: number; pick: <T>(a: T[]) => T; /** The roof is off, so there is nothing above her to hit. */ open?: boolean; /** Is this piece still on her? */ on?: (g: GarmentId) => boolean; outfit?: OutfitId }
+
+const SMALL = 1.5, LARGE = 1.8;
+/** Lines that name a piece of clothing, and what she says instead when she is not wearing it. */
+const WITHOUT: Partial<Record<GarmentId, Record<string, string>>> = {
+  turtleneck: {
+    'My sleeves feel tight...': 'It’s strange... my legs feel a bit wobbly.', 'My arms feel so hard... and my sleeves are tight.': 'Everything feels so stiff...',
+    'My sweater feels snug...': 'Something’s about to happen. I can feel it.', 'My sweater’s getting snug again...': 'My shape’s changing again...', 'My sweater’s tighter than it was...': 'My shape’s different... I feel a bit shy.', 'It’s snug again... I feel self-conscious.': 'It’s the same as before... please don’t stare.',
+    'My arms are cold... where did my sleeves go?': 'It’s light... I feel a bit underdressed.', 'My clothes feel loose...': 'My middle feels... smaller. How odd.', 'I’m so soft... my clothes are all tight.': 'I feel so full... and warm.', 'My clothes are pinching...': 'I feel so heavy...', 'My clothes are sitting differently...': 'Something’s about to happen. I can feel it.',
+  },
+  belt: { 'My belt’s so tight...': 'I’m so full... I’m scared to move.' },
+  skirt: { 'My skirt feels snug...': 'Something’s about to happen. I can feel it.', 'My skirt’s getting snug again...': 'My shape’s changing again...' },
+  bootL: { 'My feet feel so tight in here...': 'My feet are tingling... are they getting bigger?', 'My toes are pushing against my boots again...': 'My feet are tingling... are they getting bigger?', 'Ow... my boots are too small!': 'My feet are tingling... are they getting bigger?' },
+};
+/** Lines about the ceiling, and what she says instead when the roof is off. */
+const OUTDOORS: Record<string, string> = {
+  'The ceiling... it’s moving away from me!': 'I’m shrinking... I’m really shrinking!', 'Don’t move... my head’s right by the beam.': 'I feel so exposed up here...', 'I keep ducking...': 'My neck’s getting stiff...',
+};
+/** Only things that are true: nothing about a boot she has lost, or a beam that is gone. */
+export function truthful<T extends Beat | Beat[] | null>(x: T, c: Pick<Context, 'open' | 'on' | 'outfit'>): T {
+  if (!x) return x; if (Array.isArray(x)) return x.map((q) => truthful(q, c)) as T; let line = x.line; if (!line) return x;
+  if (c.open) line = OUTDOORS[line] ?? line;
+  const gone = (g: string) => (g === 'bootL' ? !c.on!('bootL') && !c.on!('bootR') : !c.on!(g as GarmentId)) || (g === 'turtleneck' && c.outfit === 'field' && /sweater|snug/.test(line!));
+  if (c.on) for (const g in WITHOUT) if (gone(g)) line = WITHOUT[g as GarmentId]![line] ?? line;
+  return line === x.line ? x : { ...x, line };
+}
 
 const CEILING_CLOSE = 3.0;
 
@@ -103,11 +128,14 @@ export function onOnset(id: string, c: Context): Beat[] {
   return [];
 }
 
+const STILL_BIG = 'I’m smaller... but I’m still much too big.', STILL_SMALL = 'I’m taller... but everything still looks so big.';
+
 /** Beats that play once the change has finished. How far it went, and whether she knew it was coming, decide the tone. */
 export function onSettled(id: string, c: Context): Beat[] {
   const h = c.height, big = h > CEILING_CLOSE, s = c.shape, say = (first: string, later: string) => (c.first ? first : later);
   switch (id) {
     case '01':
+      if (h < SMALL) return [b(0, 2.8, 'nervous', 'clasp', 'up', STILL_SMALL)];
       if (h > 6) return [b(0, 2.8, 'mortified', 'cheeks', 'floor', c.pick(['Everyone can see me... I wish I could hide.', 'I’m so high up... my knees are shaking.'])), b(3, 3, 'nervous', 'clasp', 'player', 'I should... I should write down how tall I am.')];
       if (big) return [b(0, 2.6, 'nervous', 'guard', 'up', 'Don’t move... my head’s right by the beam.'), b(2.8, 2.8, 'embarrassed', 'clasp', 'door', 'I feel enormous... I couldn’t fit through the door.')];
       return c.first ? [b(0, 2.6, 'nervous', 'think', 'door', 'I’m taller... that shelf used to be higher.'), b(2.8, 2.8, 'curious', 'clasp', 'self', 'It’s strange... my legs feel a bit wobbly.')]
@@ -115,16 +143,17 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '02':
       if (h < .5) return [b(0, 2.8, 'panicked', 'guard', 'up', 'I’m so small... everything’s enormous.'), b(3, 2.8, 'nervous', 'clasp', 'player', 'Can you... can you still hear me?')];
       if (Math.abs(s.scale - 1) < .02) return [b(0, 2.8, 'relieved', 'clasp', 'door', 'Oh... I’m back to normal. I think.')];
-      return c.first ? [b(0, 2.6, 'embarrassed', 'clasp', 'up', 'I’m short... I can’t reach that shelf now.'), b(2.8, 2.6, 'curious', 'think', 'door', 'The door handle’s right at my eyes...')] : [b(0, 2.6, 'nervous', 'clasp', 'up', 'I’m little again... I feel a bit exposed.')];
-    case '03': return h > 8 ? [b(0, 2.8, 'mortified', 'cheeks', 'floor', 'I’m so big... I’m scared to move my feet.'), b(3, 3, 'nervous', 'clasp', 'player', 'Is everyone all right down there?')] : [b(0, 2.8, 'mortified', 'guard', 'up', 'I’m huge... I can hardly turn around.')];
-    case '04': return h < .4 ? [b(0, 2.8, 'panicked', 'guard', 'up', 'I’m tiny... please don’t step on me.'), b(3, 2.8, 'nervous', 'clasp', 'floor', 'It’s cold down here on the floor...')] : [b(0, 2.8, 'concerned', 'clasp', 'up', 'I’ve gotten so small... I don’t like looking up.')];
+      if (h > LARGE) return [b(0, 2.8, 'nervous', 'clasp', 'floor', STILL_BIG)];
+      return c.first ? [b(0, 2.6, 'embarrassed', 'clasp', 'up', 'I’m short... I can’t reach that shelf now.'), ...(h > .8 && h < 1.35 ? [b(2.8, 2.6, 'curious', 'think', 'door', 'The door handle’s right at my eyes...')] : [])] : [b(0, 2.6, 'nervous', 'clasp', 'up', 'I’m little again... I feel a bit exposed.')];
+    case '03': return h < SMALL ? [b(0, 2.8, 'nervous', 'clasp', 'up', STILL_SMALL)] : h > 8 ? [b(0, 2.8, 'mortified', 'cheeks', 'floor', 'I’m so big... I’m scared to move my feet.'), b(3, 3, 'nervous', 'clasp', 'player', 'Is everyone all right down there?')] : [b(0, 2.8, 'mortified', 'guard', 'up', 'I’m huge... I can hardly turn around.')];
+    case '04': return h < .4 ? [b(0, 2.8, 'panicked', 'guard', 'up', 'I’m tiny... please don’t step on me.'), b(3, 2.8, 'nervous', 'clasp', 'floor', 'It’s cold down here on the floor...')] : h > LARGE ? [b(0, 2.8, 'nervous', 'clasp', 'floor', STILL_BIG)] : [b(0, 2.8, 'concerned', 'clasp', 'up', 'I’ve gotten so small... I don’t like looking up.')];
     case '05': return [b(0, 3, 'mortified', 'cheeks', 'floor', 'It stopped... I think it finally stopped.')];
-    case '06': return [b(0, 3, 'panicked', 'guard', 'up', 'It stopped... I couldn’t be any smaller.')];
+    case '06': return [b(0, 3, 'panicked', 'guard', 'up', h > .6 ? 'It stopped... I think it finally stopped.' : 'It stopped... I couldn’t be any smaller.')];
     case '07': return [b(0, 2.8, big ? 'mortified' : 'nervous', 'guard', 'self', big ? 'Is it over? There’s no room left...' : 'Was that the last one? I’m afraid to move.')];
     case '09': return s.hands > 3.5 ? [b(0, 3, 'mortified', 'inspectHands', 'hands', 'They’re so heavy... I can’t close my fingers.')]
       : [b(0, 2.6, 'embarrassed', 'inspectHands', 'hands', say('They’re huge... I can feel my pulse in them.', 'So big again... they feel clumsy.')), b(2.8, 2.4, 'nervous', 'clasp', 'player', c.first ? 'I don’t know where to put them...' : undefined)];
     case '10': return [b(0, 2.6, 'embarrassed', 'balance', 'floor', say('My feet are so big... I nearly tripped.', 'They’re enormous again...')), b(2.8, 2.4, 'nervous', 'clasp', 'floor', c.first ? 'The floor feels cold...' : undefined)];
-    case '11': return [b(0, 2.8, 'nervous', 'balance', 'floor', say('I’m so high up... my balance is all wrong.', 'My legs are too long... don’t fall.'))];
+    case '11': return [b(0, 2.8, 'nervous', 'balance', 'floor', say(h < SMALL ? 'My legs are too long... don’t fall.' : 'I’m so high up... my balance is all wrong.', 'My legs are too long... don’t fall.'))];
     case '12': return [b(0, 2.8, 'embarrassed', 'balance', 'hands', say('My hands are nearly at my knees...', 'They’re so long again... they keep swinging.'))];
     case '13': return [b(0, 2.8, 'embarrassed', 'cheeks', 'floor', say('It’s so heavy... I have to hold my neck still.', 'My neck’s going to ache again...'))];
     case '14': return [b(0, 2.8, 'embarrassed', 'inspectHands', 'self', say('I feel... strong. I’m scared I’ll break something.', 'I’m so solid again... I can hardly bend my arms.'))];
@@ -154,7 +183,7 @@ export function onSettled(id: string, c: Context): Beat[] {
     case '39': return [b(0, 2.8, 'nervous', 'guard', 'up', say('It’s the room... it’s so tight in here.', 'It’s cramped again... I feel shut in.'))];
     case '40': return [b(0, 2.8, 'nervous', 'clasp', 'up', say('It’s so big... it echoes. I feel lost.', 'So much space... I feel tiny in it.'))];
     case '51': return [b(0, 3.2, 'mortified', 'balance', 'floor', say('I’m so big... and I’m floating. Everyone can see!', 'I’m so full... please hold on to the ropes.'))];
-    case '52': return [b(0, 3, 'embarrassed', 'clasp', 'self', say('I’m so soft... my clothes are all tight.', 'I feel so full... and warm.'))];
+    case '52': return s.heft < .05 ? [b(0, 3, 'relieved', 'clasp', 'self', 'I think... I think I’m back to my usual size.')] : [b(0, 3, 'embarrassed', 'clasp', 'self', say('I’m so soft... my clothes are all tight.', 'I feel so full... and warm.'))];
     case '53': return [b(0, 3, 'curious', 'clasp', 'self', s.heft < -.05 ? 'I feel thin... and a little cold.' : 'I think... I think I’m back to my usual size.')];
     case '54': return [b(0, 3, 'embarrassed', 'clasp', 'side', say('My shape’s different... I feel a bit shy.', 'It’s the same as before... please don’t stare.'))];
     case '55': return [b(0, 3, 'embarrassed', 'guard', 'side', say('My sweater’s tighter than it was...', 'It’s snug again... I feel self-conscious.'))];
@@ -205,6 +234,7 @@ export const GARMENT_LINES: Record<GarmentId, { split: string; broken: string[];
 };
 
 export const TROUSER_LINES = { split: 'My trousers are splitting...', broken: ['My trousers... oh no. I’m glad I wore shorts.'] };
+export const TOP_LINES = { split: 'My sleeves are so tight...', broken: ['My top’s torn right through... this is so embarrassing.'] };
 /** Said on changing clothes. */
 export const OUTFIT_LINES: Record<OutfitId, string> = {
   witch: 'My usual clothes... I feel better in these.', stargazer: 'It’s so long... does it look all right?', hedge: 'It’s a bit scratchy... but it’s warm.',

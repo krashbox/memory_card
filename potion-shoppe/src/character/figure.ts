@@ -35,7 +35,7 @@ export class Figure {
     tessa.thin.value = 1 + 24 * shape.flat; tessa.rig.root.copy(this.root); tessa.dress(wardrobe, shape.outfit, shape.outfitMix);
     animator.update(step, shape, place.turn > .02 ? 0 : place.lift / S, dir); animator.fitHat(place.headroom / S);
     const ball = ballOf(shape.inflate), jig = tessa.soft.jelly.at;
-    tessa.soft.crossed = animator.tented; tessa.soft.strands(step, this.root, S, place.lift / S, ball, Math.max(ball.blend * (1 + shape.inflate * .3), shape.plump, shape.heft, shape.gel), dir.calm);
+    tessa.soft.crossed = animator.tented; tessa.soft.aside = animator.sideways; tessa.soft.strands(step, this.root, S, place.lift / S, ball, Math.max(ball.blend * (1 + shape.inflate * .3), shape.plump, shape.heft, shape.gel), dir.calm);
     tessa.body.uniforms.uJig.value.copy(jig); tessa.body.uniforms.uBallA.value.z *= 1 + jig.w; tessa.body.uniforms.uBallB.value.x *= 1 - jig.w * .5;
     tessa.rig.write(); tessa.soft.cloth(step, 1 - ball.blend, dir.calm, animator.low); const chest = (tessa.rig.by.upperChest.bone.matrixWorld.elements[13] - place.lift) / S, free = place.turn > .02; tessa.wings.update(this.time, tessa.rig.by.upperChest.bone.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -ball.blend * Math.max(0, ball.wide * .8 - .13))), shape.wings, free ? 1e3 : (place.wingroom ?? place.headroom) / S - chest, free ? 1e3 : chest + place.lift / S, (place.behind ?? 1e3) / S, (place.beside ?? 1e3) / S);
     this.head.setFromMatrixPosition(tessa.rig.by.head.bone.matrixWorld);
