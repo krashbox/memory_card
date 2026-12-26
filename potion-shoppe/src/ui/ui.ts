@@ -33,7 +33,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export class Interface {
   dose = 1;
   slot = 2;
-  private icons: string[] = []; private jpage: 'potions' | 'feats' = 'potions';
+  private offered: 'room' | 'clothes' | null = null; private icons: string[] = []; private jpage: 'potions' | 'feats' = 'potions';
   private speechTimer = 0; private notices: { text: string; ms: number }[] = []; private noticing = false; private wipeArmed = false;
 
   constructor(private save: SaveFile, private act: Actions) {
@@ -41,6 +41,7 @@ export class Interface {
     $('more').onclick = () => this.setDose(this.dose + 1);
     $('drink').onclick = () => act.drink();
     $('neutralizer').onclick = () => act.neutralize();
+    $('tidy').onclick = () => { const said = this.offered === 'room' ? act.rebuild() : act.mend('all'); if (said) this.notice(said, 2800); };
     $('front').onclick = () => act.turn(0, 0);
     $('openJournal').onclick = () => { this.jpage = 'potions'; this.renderJournal(); $<HTMLDialogElement>('journal').showModal(); };
     for (const b of document.querySelectorAll<HTMLButtonElement>('#jtabs button')) b.onclick = () => { this.jpage = b.dataset.page as 'potions' | 'feats'; this.renderJournal(); $('journal').scrollTop = 0; };
@@ -182,6 +183,8 @@ export class Interface {
   speechAt(y: number) { $('speech').style.setProperty('--head', `${Math.round(Math.min(.62, Math.max(.16, y)) * 200) / 2}%`); }
   hush() { $('speech').classList.remove('on'); }
   /** Notices wait their turn, so an unlock never hides the discovery that earned it. */
+  /** Once she is herself again, what there is to put right is one tap away. */
+  offer(what: 'room' | 'clothes' | null) { if (what === this.offered) return; this.offered = what; $('tidy').hidden = !what; if (what) $('tidy').textContent = what === 'room' ? 'Restore the room' : 'Mend her clothes'; }
   notice(text: string, ms = 3400) { if (this.notices.some((n) => n.text === text)) return; this.notices.push({ text, ms }); if (!this.noticing) this.nextNotice(); }
   private nextNotice() {
     const n = this.notices[0], s = $('notice'); this.noticing = !!n; if (!n) return; s.textContent = n.text; s.classList.add('on');

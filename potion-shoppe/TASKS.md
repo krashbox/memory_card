@@ -87,6 +87,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Achievements.** Asked for by the user: 27 of their own plus the five secret combinations, on a second page of the journal, earned from what really happens in the simulation. Unit tests check that no hint names a potion and that older saves load and get credit; a browser check earns two, reloads and finds them again.
 
+**All 24 brews watched from start to finish.** The Understudy's double stays solid while the first Tessa fades (both used to). Jelly Mold no longer brings out the parade balloon's ropes. Nesting Doll keeps the full-size Tessa inside the picture. After the Neutralizer a button above it restores a broken room, then mends torn clothes. A very long leg keeps the natural length of its knee, so a bent one is round instead of ending like a cut pipe (`src/character/body.ts`).
+
 **Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

@@ -49,6 +49,14 @@ export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = ballShare(position
     vec4 bu = vec4(bow * ua * ua, 0.), bf = vec4(bow * ub * ub, 0.);
     #define BOW(M, I) if (abs(I - pair.x) < .5) M[3] += bu - M * vec4(ad * back, 0.); else if (abs(I - pair.y) < .5) M[3] += bf - M * vec4(fd * fore, 0.);
     BOW(boneMatX, skinIndex.x) BOW(boneMatY, skinIndex.y) BOW(boneMatZ, skinIndex.z) BOW(boneMatW, skinIndex.w)
+  }
+  // A long leg is long in the thigh and in the shin. The knee itself keeps its length, or a bent one would fold flat and end like a cut pipe.
+  float stride = position.x > 0. ? uStride.x : uStride.y;
+  if (stride > 1.001 && aBody.x < 1.5 && !(aBody.y > 1.43 && aBody.y < 1.45) && position.y < .95 && position.y > .05) {
+    vec3 m = vec3(position.x > 0. ? 1. : -1., 1., 1.), td = uThighDir * m, sd = uShinDir * m, k = position - uKneeAt * m; float up = -dot(k, td), down = dot(k, sd), keep = 1. - 1. / stride;
+    vec4 tm = vec4(td * (up - up * smoothstep(.03, .19, up)) * keep, 0.), sm = vec4(-sd * (down - down * smoothstep(.03, .19, down)) * keep, 0.); vec2 legs = position.x > 0. ? uLegBones.xy : uLegBones.zw;
+    #define KNEE(M, I) if (abs(I - legs.x) < .5) M[3] += M * tm; else if (abs(I - legs.y) < .5) M[3] += M * sm;
+    KNEE(boneMatX, skinIndex.x) KNEE(boneMatY, skinIndex.y) KNEE(boneMatZ, skinIndex.z) KNEE(boneMatW, skinIndex.w)
   } }\n#endif`;
 /** Rest position of the ankle, seen from above. */
 const ANKLE_X = .154, ANKLE_Z = .024;
@@ -56,7 +64,7 @@ const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
-  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec4 uReach; uniform vec3 uBowL; uniform vec3 uBowR;
+  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec4 uReach; uniform vec3 uBowL; uniform vec3 uBowR; uniform vec4 uLegBones; uniform vec2 uStride; uniform vec3 uKneeAt; uniform vec3 uThighDir; uniform vec3 uShinDir;
   uniform float uFoot; vec3 ballFrom, ballTo;      // where a point lies on her and where it lies on the ball; between the two, skin runs straight from one to the other
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   // How much of a point belongs to the ball. The shorts roll onto it from the waistband down, so each hem stays on its leg until the ball already surrounds it.
@@ -135,7 +143,7 @@ const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() }, /** How far each long arm leaves its elbow to run in one curve */ uBowL: { value: new THREE.Vector3() }, uBowR: { value: new THREE.Vector3() }, uArmBones: { value: new THREE.Vector4() }, /** Length against thickness: both upper arms, then both forearms */ uReach: { value: new THREE.Vector4(1, 1, 1, 1) } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() }, /** How far each long arm leaves its elbow to run in one curve */ uBowL: { value: new THREE.Vector3() }, uBowR: { value: new THREE.Vector3() }, uArmBones: { value: new THREE.Vector4() }, uLegBones: { value: new THREE.Vector4() }, /** Length of each leg against its thickness */ uStride: { value: new THREE.Vector2(1, 1) }, uKneeAt: { value: new THREE.Vector3() }, uThighDir: { value: new THREE.Vector3() }, uShinDir: { value: new THREE.Vector3() }, /** Length against thickness: both upper arms, then both forearms */ uReach: { value: new THREE.Vector4(1, 1, 1, 1) } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   /** The same for the mesh of one hanging garment. */
@@ -149,6 +157,7 @@ export class BodyShape {
   /** Works out which points belong to the torso from their bone weights. */
   prepare(mesh: string, g: THREE.BufferGeometry, bones: string[]) {
     const p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, out = new Float32Array(p.count * 3), whole = /^(skirt|belt|clasp|capelet)/.test(mesh), base = mesh === 'shorts', layer = OVER_LAYER[mesh] ?? 1;
+    this.uniforms.uLegBones.value.fromArray(['thighL', 'shinL', 'thighR', 'shinR'].map((n) => bones.indexOf(n)));
     this.uniforms.uArmBones.value.fromArray(['upperArmL', 'forearmL', 'upperArmR', 'forearmR'].map((n) => bones.indexOf(n)));
     const torso = new Set(TORSO.map((n) => bones.indexOf(n))), foot = new Set(bones.map((n, i) => (/^(foot|toe)/.test(n) ? i : -1)).filter((i) => i >= 0)), sm = THREE.MathUtils.smoothstep;
     for (let i = 0; i < p.count; i++) {
