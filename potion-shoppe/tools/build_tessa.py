@@ -224,7 +224,16 @@ def tint(m, c):
     m.c = np.tile(np.array(c, float), (len(m.v), 1)); return m
 
 # UV.x on cloth is a fold signal: the shader paints a crisp shadow where it passes one half.
-body = Mesh(B.copy(), np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]), W.copy()); body.relax(10, .5, smooth(.13, .22, B[:, 1]) * (1 - smooth(.66, .76, B[:, 1])) * (arm_[:NB] < .05)); B[:] = body.v; body.normals()
+body = Mesh(B.copy(), np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]), W.copy()); body.relax(10, .5, smooth(.13, .22, B[:, 1]) * (1 - smooth(.66, .76, B[:, 1])) * (arm_[:NB] < .05))
+# The chest is one plain, smooth form, as under a sports top: the base mesh's anatomical detail is replaced by the surface around it.
+body.normals()
+for sg in (1, -1):
+    c_ = np.array([sg * .0935, 1.1805, .0]); near_ = np.where((np.hypot(body.v[:, 0] - c_[0], body.v[:, 1] - c_[1]) < .05) & (body.v[:, 2] > .07) & (arm_[:NB] < .05))[0]
+    n_ = body.n[near_].mean(0); n_ /= np.linalg.norm(n_); a_ = np.cross([0, 1, 0], n_); a_ /= np.linalg.norm(a_); b_ = np.cross(n_, a_); o_ = body.v[near_[np.argmin(np.hypot(body.v[near_, 0] - c_[0], body.v[near_, 1] - c_[1]))]]
+    q_ = body.v[near_] - o_; u_, v_, h_ = q_ @ a_, q_ @ b_, q_ @ n_; r_ = np.hypot(u_, v_); Q_ = np.c_[np.ones(len(u_)), u_, v_, u_ ** 2, v_ ** 2, u_ * v_]; ring_ = (r_ > .019) & (r_ < .044)
+    k_ = np.linalg.lstsq(Q_[ring_], h_[ring_], rcond=None)[0]; print('chest', sg, len(near_), ring_.sum(), 'height removed mm', ((h_ - Q_ @ k_)[r_ < .02].max() * 1000).round(1))
+    body.v[near_] += n_ * ((Q_ @ k_ - h_) * (1 - smooth(.017, .030, r_)))[:, None]
+B[:] = body.v; body.normals()
 arm_w = lambda w: sum(w[:, i] for n, i in BI.items() if n[:-1] in ('upperArm', 'forearm', 'hand') or n[:3] in ('thu', 'ind', 'mid', 'rin', 'pin'))
 hand_w = lambda w: sum(w[:, i] for n, i in BI.items() if n[:4] == 'hand' or n[:3] in ('thu', 'ind', 'mid', 'rin', 'pin'))
 body_tree = None
@@ -273,7 +282,10 @@ out['bra'] = (bra, 'indigo')
 
 sh_ = body.copy(); sh_ = sh_.clip(np.minimum(np.minimum(1.03 - sh_.v[:, 1], sh_.v[:, 1] - .635), .4 - arm_w(sh_.w))); sh_ = halve(sh_); sh_ = sh_.clip(f_shorts(sh_.v, sh_.w)); sh_.normals()
 # Close-fitting, with a slightly raised band at the waist and each hem.
-sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.687, .691, sh_.v[:, 1]))).normals(); sh_.soft_normals(16)
+sh_ = offset(sh_, .0040 + .0016 * np.maximum(smooth(.972, .976, sh_.v[:, 1]), 1 - smooth(.687, .691, sh_.v[:, 1]))).normals()
+# The top edge is level and turns in to her waist, so the band never stands open.
+top_ = sh_.v[:, 1] > .9965; sh_.v[top_, 1] = 1.000; in_ = smooth(.988, 1.000, sh_.v[:, 1]); sh_.v[:, [0, 2]] -= sh_.n[:, [0, 2]] * (.0045 * in_)[:, None]
+sh_.normals(); sh_.soft_normals(16)
 out['shorts'] = (sh_, 'indigo')
 # A fuller version that only sets how much room the skirt and belt leave around the hips.
 bl = body.copy(); bl = bl.clip(f_shorts(bl.v, bl.w, 1.030, .660)); bl.normals()

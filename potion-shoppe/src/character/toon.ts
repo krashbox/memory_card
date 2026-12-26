@@ -155,9 +155,9 @@ function glslType(v: unknown): string {
 const outlineCache = new Map<string, THREE.ShaderMaterial | THREE.MeshBasicMaterial>();
 
 /** Inverted-hull ink outline with constant on-screen width. Works for skinned and static meshes. */
-export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer' | 'arms'> = {}, back = 1): THREE.Material {      // the line thins out toward the tip of a lock
+export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, cloth?: { fabric: Fabric; uniforms: Record<string, THREE.IUniform> }, body?: Record<string, THREE.IUniform>, soft: Pick<ToonOptions, 'drop' | 'cage' | 'nearer' | 'arms'> & { /** a color the line turns to, and how far */ ink?: THREE.IUniform<THREE.Vector4> } = {}, back = 1): THREE.Material {      // the line thins out toward the tip of a lock
   const key = new THREE.Color(color).getHexString() + scale;
-  const own = cloth || body || soft.drop || soft.cage, hit = own ? undefined : outlineCache.get(key);
+  const own = cloth || body || soft.drop || soft.cage || soft.ink, hit = own ? undefined : outlineCache.get(key);
   if (hit) return hit;
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, ...(soft.cage ? { polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 40 } : cloth || body ? { polygonOffset: true, polygonOffsetFactor: 2 * back, polygonOffsetUnits: 16 * back } : {}) });
   m.onBeforeCompile = (s) => {
@@ -186,8 +186,8 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale${soft.nearer ? ' * (1. - smoothstep(.72, .985, uv.y))' : ''} * 2. / uResolution * gl_Position.w;`);
   };
-  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER(soft.nearer!.top)); } };
-  m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + (soft.nearer ? soft.nearer.top ?? 1 : 0) + !!soft.arms + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
+  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.ink) { s.uniforms.uInk = soft.ink; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uInk;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uInk.rgb, uInk.a);\n#include <opaque_fragment>'); } if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER(soft.nearer!.top)); } };
+  m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + (soft.nearer ? soft.nearer.top ?? 1 : 0) + !!soft.arms + !!soft.ink + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
   if (!own) outlineCache.set(key, m);
   return m;
 }

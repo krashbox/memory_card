@@ -58,13 +58,16 @@ const FORMS = `
     vec3 gc = mix(vec3(.02, .25, .24), vec3(.46, .97, .74), clamp(sqrt(lum) * 1.05, 0., 1.)); gc = mix(gc, vec3(.70, 1., .88), smoothstep(.55, .95, gf));
     float bub = length(fract(vRest * vec3(17., 15., 17.) - vec3(0., uTime * .35, 0.)) - .5); gc += .16 * smoothstep(.20, .15, bub) - .10 * smoothstep(.13, .10, bub);
     gc += .55 * smoothstep(.93, .95, dot(gn, normalize(vec3(-.35, .6, .7)))); outgoingLight = mix(outgoingLight, gc, uGel * .92); }
-  if (uCrystal > .001) { vec3 cs = vec3(vRest.x + vRest.y * .62, vRest.y * .8 - vRest.x * .7, vRest.z + vRest.y * .2) * 13.; vec3 ci = floor(cs), cf = fract(cs); ci += step(1., cf.x + cf.y) * .37; vec3 ch = fract(sin(vec3(dot(ci, vec3(12.9, 78.2, 37.7)), dot(ci, vec3(39.3, 11.1, 83.1)), dot(ci, vec3(73.1, 52.2, 9.2)))) * 43758.5) - .5;
+  if (uCrystal > .001) { vec3 cs = vec3(vRest.x + vRest.y * .62, vRest.y * .8 - vRest.x * .7, vRest.z + vRest.y * .2 + .0385) * 13.; vec3 ci = floor(cs), cf = fract(cs); ci += step(1., cf.x + cf.y) * .37; vec3 ch = fract(sin(vec3(dot(ci, vec3(12.9, 78.2, 37.7)), dot(ci, vec3(39.3, 11.1, 83.1)), dot(ci, vec3(73.1, 52.2, 9.2)))) * 43758.5) - .5;
     vec3 cn = normalize(normalize(vToonN) + ch * .8); float cd = max(0., dot(cn, normalize(vec3(.35, .6, .72)))), lum = dot(outgoingLight, vec3(.3, .6, .1));
     vec3 cc = mix(vec3(.12, .27, .56), vec3(.72, .90, 1.), clamp(cd * .55 + lum * .55, 0., 1.)) + pow(cd, 16.) * .45; cc += .08 * vec3(sin(ch.x * 19. + vToonV.x * 9.), sin(ch.y * 19. + 2. + vToonV.y * 9.), sin(ch.z * 19. + 4.));
     cc += step(.965, fract(ch.x * 7. + uTime * .23)) * .55; outgoingLight = mix(outgoingLight, cc, uCrystal * SOLID); }
   if (uStone > .001) { float edge = uStone * 1.95 - .03 + sin(vRest.x * 37. + vRest.z * 23.) * .018 + sin(vRest.x * 91.) * .006, st = smoothstep(.004, -.004, vRest.y - edge), lum = dot(outgoingLight, vec3(.3, .6, .1));
     vec3 sq = vRest * 9. + vec3(sin(vRest.y * 21.), sin(vRest.z * 17. + vRest.x * 13.), sin(vRest.x * 19.)) * .55; float vein = abs(sin(sq.x * 1.7 + sq.y * 1.1 + sq.z * 1.9));
-    float sl = smoothstep(.05, .75, dot(normalize(vToonN), normalize(vec3(.35, .6, .72)))); vec3 mc = mix(vec3(.40, .41, .47), vec3(.92, .91, .88), sl) * (.72 + .34 * min(lum * 1.6, 1.)); mc *= mix(.70, 1., smoothstep(.0, .13, vein)) * mix(.88, 1., smoothstep(.0, .05, abs(sin(sq.y * 2.3 - sq.x * 1.4)))); mc = mix(mc, vec3(1., .96, .86), .5 * (1. - smoothstep(.0, .012, abs(vRest.y - edge))) * step(uStone, .97));
+    // Carved, not airbrushed: a shadow, a body tone and a light, with the folds, strands and eyes she is drawn with cut into it.
+    float sd = dot(normalize(vToonN), normalize(vec3(.35, .6, .72))), sw = max(fwidth(sd), .004), cut = clamp(dot(diffuseColor.rgb, vec3(.3, .6, .1)) / max(dot(BASE_TONE, vec3(.3, .6, .1)), 1e-3), .42, 1.12);
+    vec3 mc = mix(vec3(.36, .36, .43), vec3(.76, .75, .73), smoothstep(.16 - sw, .16 + sw, sd)); mc = mix(mc, vec3(.93, .92, .88), smoothstep(.74 - sw, .74 + sw, sd)) * mix(1., cut, .75);
+    float vw = fwidth(vein) + .004, v2 = abs(sin(sq.y * 2.3 - sq.x * 1.4)); mc *= mix(.80, 1., smoothstep(.030 - vw, .030 + vw, vein * (1. + .7 * sin(sq.x * 3.)))) * mix(.93, 1., smoothstep(.012, .012 + fwidth(v2) + .004, v2)); mc = mix(mc, vec3(1., .96, .86), .5 * (1. - smoothstep(.0, .012, abs(vRest.y - edge))) * step(uStone, .97));
     outgoingLight = mix(outgoingLight, mc, st); }`;
 
 let bytes: Promise<ArrayBuffer> | null = null;
@@ -81,6 +84,8 @@ export class Tessa {
   readonly hairColor = { value: new THREE.Color('#3444ac') };
   readonly glow = { value: 0 };
   /** Substance: 0..1 each. Stone climbs from the feet. */
+  /** What her outlines turn to along with the rest of her. */ private ink = { value: new THREE.Vector4() };
+  inked(stone: number, gel: number, crystal: number) { const k = Math.max(stone, gel, crystal), c = k === stone ? [.10, .10, .13] : k === gel ? [.01, .16, .15] : [.07, .13, .34]; this.ink.value.set(c[0], c[1], c[2], k * .9); }
   readonly form = { stone: { value: 0 }, gel: { value: 0 }, crystal: { value: 0 } };
   readonly wings = new Wings();
   /** Per-garment damage and tension, read by the cloth shaders. */
@@ -141,7 +146,7 @@ export class Tessa {
       this.group.add(mesh); this.meshes[name] = mesh;
       if (name === 'face') { const head = skeleton.bones.find((b) => b.name === 'head')!; mesh.onBeforeRender = () => head.matrixWorld.extractBasis(this.headX.value, scratch, this.headZ.value); }
       if (ink) {
-        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : this.under[name], arms: name === 'hair' ? this.arms : undefined }, name === 'skin_hands' ? .15 : 1));
+        const o = new THREE.SkinnedMesh(src.geometry, outlineMaterial(ink, inkScale ?? 1, cloth, shaped ? this.body.uniforms : undefined, { drop: this.drop[name], nearer: name === 'hair' ? this.nearer : this.under[name], arms: name === 'hair' ? this.arms : undefined, ink: this.ink }, name === 'skin_hands' ? .15 : 1));
         o.bind(skeleton, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false;
         this.group.add(o); this.outlines[name] = o;
       }
@@ -162,7 +167,7 @@ export class Tessa {
     const dress = g || mesh === 'earrings' ? 'if (uAltMix > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? uAlt : uAltBack, uAltMix);' : '';
     const pat = (this.pattern[mesh] = { kind: { value: 0 }, color: { value: new THREE.Color() }, count: { value: 1 } }), patUniforms: Record<string, THREE.IUniform> = fabric ? { uPat: pat.kind, uPatA: pat.color, uPatN: pat.count, uTrimW: this.trim.width, uTrimC: this.trim.color } : {};
     const patterned = fabric ? 'if (uPat > .5 && gl_FrontFacing) ' + (mesh === 'turtleneck' ? SLEEVE_PRINT : mesh === 'hat_cloth' ? hatStars(source) : 'diffuseColor.rgb = patterned(diffuseColor.rgb, uPat, uPatA, uPatN, vRest, around(vRest));') : '', edge = 'if (uTrimW > 0. && vToonUv.y > 1. - uTrimW) diffuseColor.rgb = mix(uTrimC, diffuseColor.rgb, uAltMix);';
-    const T = (o: ToonOptions) => toonMaterial({ nearer: this.under[mesh], ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : mesh === 'bra' ? 'transformed -= normal * uTuck * 1.6 * smoothstep(1.25, 1.31, position.y);' : o.displace, uniforms: { ...o.uniforms, ...(mesh === 'bra' ? { uTuck: this.tuck.torso } : {}), ...shineUniforms, ...clothUniforms, ...patUniforms, ...(mesh === 'skin_torso' ? { uRound: this.body.uniforms.uBallA } : {}), ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94') });
+    const T = (o: ToonOptions) => toonMaterial({ nearer: this.under[mesh], ...o, drop: this.drop[mesh], body: this.body.affects(mesh) ? this.body.uniforms : undefined, lib: fabric ? PATTERN_LIB + FOLD_LIB : undefined, fragment: patterned + dress + (o.fragment ?? '') + (FOLDS[mesh] ?? '') + (['face', 'hair', 'earrings'].includes(mesh) ? '' : SEAMS) + (mesh === 'skin_torso' ? ABS : ''), fabric, displace: tucked ? (mesh === 'skin_legs' ? TUCK_LEGS : TUCK) : mesh === 'bra' ? 'transformed -= normal * uTuck * 1.6 * smoothstep(1.25, 1.31, position.y);' : o.displace, uniforms: { ...o.uniforms, ...(mesh === 'bra' ? { uTuck: this.tuck.torso } : {}), ...shineUniforms, ...clothUniforms, ...patUniforms, ...(mesh === 'skin_torso' ? { uRound: this.body.uniforms.uBallA } : {}), ...(tucked ? { uTuck: tucked, uToes: this.toes, uShort: this.short } : {}) }, post: (o.post ?? '') + gloss + rim + FORMS.replace('SOLID', mesh === 'face' ? '.70' : '.94').replace('BASE_TONE', matName === 'fur' || mesh === 'hair' ? 'uHair' : 'diffuse') });
     const fresnel = 'float fres = 1. - abs(dot(normalize(vToonN), normalize(vToonV)));';
     const fold = 'diffuseColor.rgb *= mix(1., .78, smoothstep(.50, .50 + max(fwidth(vToonUv.x), .02), vToonUv.x)) * mix(1., .86, smoothstep(.86, .86 + max(fwidth(vToonUv.x), .02), vToonUv.x));';
     const trim = 'if (uGothic * uAltMix > 0. && vToonUv.y > .955) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .045), uAltMix);';

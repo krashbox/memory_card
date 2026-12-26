@@ -4,6 +4,12 @@ import { toonMaterial } from './toon';
 
 /** Her coat is a dustier, softer blue than the hair on her head, so the two stay apart. */
 const TONE = 'vec3 furTone(vec3 h) { float g = dot(h, vec3(.3, .5, .2)); return mix(h, vec3(g), .20) * vec3(1.34, 1.22, 1.) + vec3(.030, .032, .040); }';
+/** The coat turns to jelly, glass or stone with the rest of her. Only its shades carry over, so the drawn strands stay readable. */
+const FURFORMS = `if (uGel + uCrystal + uStone > .001) { vec3 fk = vec3(.3, .6, .1); float fl = clamp(dot(outgoingLight, fk) / max(dot(furTone(uHair), fk), 1e-3), 0., 1.25);
+  outgoingLight = mix(outgoingLight, mix(vec3(.03, .26, .24), vec3(.42, .93, .72), fl), uGel * .92);
+  vec3 fc = floor(vec3(vRest.x + vRest.y * .62, vRest.y * .8 - vRest.x * .7, vRest.z + vRest.y * .2) * 26.); float fh = fract(sin(dot(fc, vec3(12.9, 78.2, 37.7))) * 43758.5);
+  outgoingLight = mix(outgoingLight, mix(vec3(.13, .27, .56), vec3(.62, .82, .98), fl * (.62 + .5 * fh)) + vec3(.10, .02, .12) * (fract(fh * 7.3) - .4) + .30 * step(.90, fh) * step(.75, fl), uCrystal * .94);
+  float fe = uStone * 1.95 - .03 + sin(vRest.x * 37. + vRest.z * 23.) * .018 + sin(vRest.x * 91.) * .006; outgoingLight = mix(outgoingLight, mix(vec3(.30, .30, .35), vec3(.86, .85, .82), fl * .9), smoothstep(.004, -.004, vRest.y - fe) * step(.001, uStone)); }`;
 const SHELLS = 7, SKINS = ['skin_legs', 'skin_torso', 'skin_hands', 'skin_neck', 'bra', 'shorts'], STEPS = 7;
 /** When fur reaches a place, as a share of the full dose: shins and forearms first, the middle of her body last. */
 const reach = (name: string, x: number, y: number) => {
@@ -21,7 +27,7 @@ export class Fur {
   private wear = { value: new THREE.Vector3(0, 9, 0) };
   private amount = { value: 0 }; private long = { value: 0 }; private boots = { value: new THREE.Vector2() }; private tufts: THREE.SkinnedMesh[] = [];
   constructor(private tessa: Tessa, skeleton: THREE.Skeleton) {
-    const digits = new Set(skeleton.bones.flatMap((b, i) => (/finger|thumb|index|middle|ring|pinky|little|toe/i.test(b.name) ? [i] : []))), base = { uFur: this.amount, uLong: this.long, uBoots: this.boots, uWear: this.wear, uHair: tessa.hairColor, uGlow: tessa.glow };
+    const digits = new Set(skeleton.bones.flatMap((b, i) => (/finger|thumb|index|middle|ring|pinky|little|toe/i.test(b.name) ? [i] : []))), base = { uFur: this.amount, uLong: this.long, uBoots: this.boots, uWear: this.wear, uHair: tessa.hairColor, uGlow: tessa.glow, uGel: tessa.form.gel, uCrystal: tessa.form.crystal, uStone: tessa.form.stone };
     const place = (g: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.SkinnedMesh(g, mat); m.bind(skeleton, new THREE.Matrix4()); m.bindMode = 'detached'; m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
     for (const name of SKINS) {
       for (let k = 1; k <= SHELLS; k++) place(tessa.meshes[name].geometry, this.fuzz(name, k / SHELLS, base));
@@ -44,7 +50,7 @@ export class Fur {
         float tall = .55 + .45 * r2; vec3 f = fract(q) - .5 - (vec3(r2, r3, fract(r1 * 311.)) - .5) * .35; bool under = dense > .985 && uH < .30;      // a solid undercoat once it is thick
         if (!under && (uH > tall || length(f) > mix(mix(.34, .86, thick), mix(.10, .22, thick), uH / tall))) discard;
         float band = floor((under ? 0. : uH / tall) * 3.) / 3.; diffuseColor.rgb = furTone(uHair) * mix(.58, 1., step(.3, band)) * (.95 + .08 * step(.5, r3));`,
-      post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
+      post: FURFORMS + 'outgoingLight += uGlow * vec3(.10, .12, .16);',
     });
     const build = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { build(s, r); s.vertexShader = 'varying vec4 vFuzz;\n' + s.vertexShader; s.fragmentShader = 'varying vec4 vFuzz;\n' + s.fragmentShader; }; return m;
   }
@@ -91,7 +97,7 @@ export class Fur {
         diffuseColor.rgb = mix(diffuseColor.rgb, furTone(uHair) * 1.22 + .02, step(.88, vBlade.w) * smoothstep(.30, .36, bt) * (1. - smoothstep(.70, .76, bt)) * step(.5, sr));      // a glint on some tufts
         diffuseColor.rgb *= 1. - .24 * open * smoothstep(1. - sw * 1.4, 1. - sw * .4, sf) * smoothstep(.10, .30, bt);      // a fine line between strands
         diffuseColor.rgb *= mix(1., .55, smoothstep(1. - ew * 1.5, 1. - ew * .6, bx) * smoothstep(.30, .55, bt));`,
-      post: 'outgoingLight += uGlow * vec3(.10, .12, .16);',
+      post: FURFORMS + 'outgoingLight += uGlow * vec3(.10, .12, .16);',
     });
     const build = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { build(s, r); s.vertexShader = 'attribute vec4 aBlade; attribute vec2 aSeed; varying vec4 vBlade;\n' + s.vertexShader; s.fragmentShader = 'varying vec4 vBlade;\n' + s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); };
     return m;

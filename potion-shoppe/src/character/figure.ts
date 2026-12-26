@@ -44,7 +44,7 @@ export class Figure {
     tessa.hairColor.value.copy(paint(NATURAL_HAIR, shape.hairColor)); tessa.face.irisColor = '#' + paint(NATURAL_EYES, shape.eyeColor).getHexString(); tessa.face.browColor = '#' + tessa.hairColor.value.clone().multiplyScalar(.36).getHexString();
     tessa.fur.update(shape.fur);
     tessa.glow.value = Math.min(2.4, Math.sqrt(shape.glow) * .85) * (.92 + Math.sin(this.time * 1.8) * .08);
-    tessa.puff.value = Math.min(1.4, Math.max(0, Math.max(shape.legL, shape.legR) - 1) * 2); tessa.form.stone.value = shape.stone; tessa.form.gel.value = Math.sqrt(shape.gel); tessa.form.crystal.value = Math.sqrt(shape.crystal);
+    tessa.puff.value = Math.min(1.4, Math.max(0, Math.max(shape.legL, shape.legR) - 1) * 2); tessa.inked(shape.stone, Math.sqrt(shape.gel), Math.sqrt(shape.crystal)); tessa.form.stone.value = shape.stone; tessa.form.gel.value = Math.sqrt(shape.gel); tessa.form.crystal.value = Math.sqrt(shape.crystal);
   }
 }
 /** How solid the whole covered figure looks. She always fades as one, so nothing underneath can show through. */
