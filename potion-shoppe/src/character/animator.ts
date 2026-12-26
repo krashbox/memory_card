@@ -115,21 +115,29 @@ export class Animator {
     const lean = w.at * easy, tilt = lean * .072, dread = (d.dread ?? 0) * (1 - ball.blend), wince = (d.wince ?? 0) * (1 - ball.blend);
     rig.hipShift.x += lean * .030 * legs; rig.hipShift.y -= .0058 * easy * legs; rig.hipShift.z -= (dread * .016 + lean * lean * .004) * (1 - down_) * legs;
 
+    // -------------------------------------------------- while it is happening: a swelling middle tips her from foot to foot, growing muscle comes in surges she braces against
+    const c = this.change; if (dt > 1e-4) {
+      const speed = (now: number, was: number, full: number) => (dt > .2 ? 0 : clamp(Math.abs(now - was) / dt / full, 0, 1)); if (c.swell < 0) { c.swell = shape.inflate; c.brawn = shape.muscle; }
+      c.tipping = damp(c.tipping, speed(shape.inflate, c.swell, .22) * (shape.inflate > .15 ? 1 : 0), speed(shape.inflate, c.swell, .22) > c.tipping ? 5 : 1.1, dt); c.surging = damp(c.surging, speed(shape.muscle, c.brawn, .25), 4, dt); c.swell = shape.inflate; c.brawn = shape.muscle;
+    }
+    const ground = still * (1 - down_) * (1 - air), tipping = c.tipping * ground, rock = Math.sin(t * 3.7) * tipping, surge = Math.max(0, Math.sin(t * 5.2)) ** 2 * c.surging * still;
+    rig.hipShift.x += rock * .058 * legs; rig.hipShift.y -= (tipping * .010 + Math.abs(rock) * .008 + surge * .030 * (1 - down_)) * legs;
+
     // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
     const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead);
     const wantYaw = clamp(Math.atan2(local.x, Math.max(local.z, .15)), -.95, .95), wantPitch = clamp(Math.atan2(local.y, Math.hypot(local.x, local.z)), -.72, .6);
     this.yaw = damp(this.yaw, wantYaw, 5, dt); this.eyePitch = damp(this.eyePitch, wantPitch, 9, dt); this.pitch = damp(this.pitch, Math.max(wantPitch * .8, -.30), 5, dt);      // looking down is mostly done with the eyes, so the hat never covers her face
     const sip = W('sip') * d.tip, shy = W('cheeks');
     const E = (j: Joint, x: number, y: number, z: number) => j.q.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
-    const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06 + .62 * lo.sit - lean * .05, hipTilt + tilt);
+    const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06 + .62 * lo.sit - lean * .05, hipTilt + tilt - rock * .14);
     const curlUp = lo.knees * .20 + lo.crouch * .30 + lo.crossed * .07, side = lo.sit * .10;
-    const give = this.give.x; E(by.spine, curlUp - give - dread * .050 + wince * .085 + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05 - .20 * lo.sit, -hipTilt * .6 - tilt * .80 + Math.sin(t * 4.7) * .02 * wob);
-    E(by.waist, curlUp * .5, this.yaw * .05 - .20 * lo.sit, -hipTilt * .5 - tilt * .62 - side * .6); E(by.chest, curlUp * .6 + duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06 - .16 * lo.sit, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, wince * .05 - dread * .03, this.yaw * .03 + lean * .03, -tilt * .20);
+    const give = this.give.x; E(by.spine, curlUp - give - tipping * .045 + surge * .120 - dread * .050 + wince * .085 + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05 - .20 * lo.sit, -hipTilt * .6 - tilt * .80 + rock * .10 + Math.sin(t * 4.7) * .02 * wob);
+    E(by.waist, curlUp * .5, this.yaw * .05 - .20 * lo.sit, -hipTilt * .5 - tilt * .62 - side * .6); E(by.chest, curlUp * .6 + duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06 - .16 * lo.sit, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, wince * .05 - dread * .03 - surge * .17, this.yaw * .03 + lean * .03, -tilt * .20);
     const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
-    E(by.neck, -down * .40 - sip * .14 + shy * .06 - dread * .06 + wince * .05, this.yaw * .22, tilt * .30);
-    E(by.head, -curlUp * 1.5 + give * .5 - down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02 + dread * .10 + wince * .16, this.yaw * .36 + wince * Math.sin(t * 21) * .055, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07 + tilt * .5);
+    E(by.neck, -down * .40 - sip * .14 + shy * .06 - dread * .06 + wince * .05, this.yaw * .22, tilt * .30 + rock * .06);
+    E(by.head, -curlUp * 1.5 + give * .5 - down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02 + dread * .10 + wince * .16 + tipping * .09 + surge * .17, this.yaw * .36 + wince * Math.sin(t * 21) * .055, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07 + tilt * .5);
     by.hat.q.setFromAxisAngle(X, -Math.abs(this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
-    const tense = clamp(this.face.browSad, 0, 1) * .05; by.clavicleL.q.setFromAxisAngle(Z, -.02 + tense + shy * .10 + W('guard') * .08 + breathe * 3 + (dread * .5 + wince) * .17); by.clavicleR.q.setFromAxisAngle(Z, .02 - tense - shy * .10 - W('guard') * .08 - breathe * 3 - (dread * .5 + wince) * .17);
+    const tense = clamp(this.face.browSad, 0, 1) * .05; by.clavicleL.q.setFromAxisAngle(Z, -.02 + tense + shy * .10 + W('guard') * .08 + breathe * 3 + (dread * .5 + wince + surge * .8) * .17); by.clavicleR.q.setFromAxisAngle(Z, .02 - tense - shy * .10 - W('guard') * .08 - breathe * 3 - (dread * .5 + wince + surge * .8) * .17);
     rig.solve();
 
     // -------------------------------------------------- legs
@@ -172,6 +180,9 @@ export class Animator {
       }
       // Too round to fold her arms: they stick out and paddle.
       const stuck = Math.max(THREE.MathUtils.smoothstep(shape.inflate, .22, .60), Math.min(1, plump * 1.2)) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
+      // Arms out for balance, one up as the other goes down; and fists that close with each surge.
+      if (tipping > .01) { const up = (S === 'L' ? 1 : -1) * Math.sin(t * 3.7 + .5); g.p.y += (up * .24 + .03) * tipping * (l1 + l2) * 1.6; g.p.z += Math.cos(t * 3.7) * .03 * tipping * (S === 'L' ? 1 : -1); g.curl = lerp(g.curl, .06, tipping); }
+      if (surge > .01) { g.p.y -= .13 * surge; g.p.x += (S === 'L' ? 1 : -1) * .085 * surge; g.curl = lerp(g.curl, 1, surge); g.index = lerp(g.index, 1, surge); }
       if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
       // Arms longer than she is tall loop out to the sides, and her hands rest on the floor just outside her feet, where they can be seen.
       { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], B = by['forearm' + S], U = A.P.distanceTo(B.P), F = B.P.distanceTo(by['hand' + S].P), h = A.P.y, r = .035 + .03 * handSize(shape.hands) * limb[`arm${S}`] - lift, long = (U + F) / Math.max(h, .1), w = THREE.MathUtils.smoothstep(long, .95, 1.5) * (1 - stuck) * (1 - ball.blend) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
@@ -279,6 +290,7 @@ export class Animator {
   }
   private lo: Posture = upright(); low = 0;
   /** 0..1 while she bends down on her way to or from the floor. */ private passing = 0;
+  /** How fast she is swelling and gaining muscle right now, smoothed. */ private change = { swell: -1, brawn: 0, tipping: 0, surging: 0 };
   /** Which leg carries her: +1 her left, -1 her right. */ private weight = { side: 1, much: .8, at: .5, v: 0, next: 6, moving: 0 };
   /** How far her upper body gives under her own weight, on a spring. */ private give = { x: 0, dx: 0, y: 0, v: 0 };
   /** How far a long skirt has to cover crossed legs, 0 without one. */ get tented() { const t = this.tessa; return t.meshes.skirt_long.visible ? this.lo.crossed : 0; }

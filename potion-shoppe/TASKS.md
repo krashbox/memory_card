@@ -79,7 +79,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Standing, sipping, sitting closer.** Standing, she rests on one leg and changes over every few seconds: the hip rises, the other knee softens and the shoulders tip back. She shrinks from the bottle before a sip and shudders after it. When she is down on the floor the camera comes as close as the outer bottles allow.
 
-**Known rough spots.** On huge balloons the back of the crop top's neckline stands slightly away from her neck.
+**Changes she takes part in.** Swelling up tips her from foot to foot with her arms out for balance; growing muscle comes in surges, and she hunches and closes her fists at each one. The garden well steps aside when it would stand between her and the camera.
+
+**Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
