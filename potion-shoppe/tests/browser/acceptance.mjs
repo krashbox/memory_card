@@ -59,6 +59,8 @@ async function open(ctx) {
   await p.goto(url); await p.waitForFunction(() => document.body.dataset.ready, null, { timeout: 90000 }); await p.evaluate(probe); return p;
 }
 const step = (p, t, draw = false) => p.evaluate(([t, d]) => window.__shoppe.step(t, d), [t, draw]);
+/** Measurements are taken standing, not in the middle of a step. */
+const stand = (p) => p.evaluate(() => { window.__shoppe.animator.weight.next = Infinity; });
 const measure = (p) => p.evaluate(() => window.measure());
 const shot = async (p, name) => { await step(p, 1 / 30, true); await p.waitForTimeout(280); await p.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 86 }); };
 const slotOf = (p, id) => p.evaluate((id) => window.__shoppe.save.data.assignments.indexOf(id), id);
@@ -78,6 +80,10 @@ async function gameplay() {
   const names = await p.evaluate(() => document.body.innerText + [...document.querySelectorAll('[aria-label]')].map((e) => e.ariaLabel).join('|'));
   check('fresh save hides every potion name', NAMES.length === 57 && !NAMES.some((n) => names.includes(n.name)), `${NAMES.length} names`);
   check('all 12 bottles start as Unknown', await p.evaluate(() => [...document.querySelectorAll('#inventory button')].filter((b) => b.ariaLabel.startsWith('Unknown')).length) === 12);
+  { // Now and then she shifts her weight with a small step. One foot leaves the floor, never both.
+    await step(p, 3); await p.evaluate(() => { window.__shoppe.animator.weight.next = 0; }); let up = 0, both = 0;
+    for (let i = 0; i < 24; i++) { await step(p, 1 / 15); const m = await measure(p); up = Math.max(up, m.solesL, m.solesR); both = Math.max(both, Math.min(m.solesL, m.solesR)); if (!i) await stand(p); }
+    check('she shifts her weight with one small step at a time', up > .012 && up < .035 && both < .012, `${(up * 1000).toFixed(0)} mm, the other ${(both * 1000).toFixed(0)} mm`); }
   await step(p, 7); await shot(p, '1-baseline'); const base = await measure(p), door = await p.evaluate(() => window.door());
   check('baseline height is 5 ft 4 in barefoot', near(base.stand - .024, 1.6256, .012), `${(base.stand - .024).toFixed(3)} m measured on the mesh`);
 
@@ -116,7 +122,7 @@ async function gameplay() {
 }
 
 async function parts() {
-  const ctx = await browser.newContext({ viewport: { width: 1672, height: 941 } }), p = await open(ctx); await step(p, 7); const base = await measure(p); let r;
+  const ctx = await browser.newContext({ viewport: { width: 1672, height: 941 } }), p = await open(ctx); await stand(p); await step(p, 7); const base = await measure(p); let r;
   await p.evaluate(() => { const a = window.__shoppe.save.data.assignments; a.splice(0, a.length, '01', '02', '07', '09', '10', '11', '20', '27', '28', '29', '33', '46'); }); await drink(p, '01', DROP, 5); await drink(p, '02', DROP, 5);
   await p.click('#neutralizer'); await drink(p, '09', FULL, 10); r = await measure(p); await shot(p, '8-hands');
   check('Helping Hands enlarges only the hands', near(r.hand / base.hand, 2.5, .01) && near(r.forearm / base.forearm, 1, .01) && near(r.head / base.head, 1, .003), `hand ${(r.hand / base.hand).toFixed(2)}x, forearm ${(r.forearm / base.forearm).toFixed(2)}x`);

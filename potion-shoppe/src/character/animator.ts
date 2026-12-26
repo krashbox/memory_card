@@ -112,8 +112,8 @@ export class Animator {
     const w = this.weight, easy = still * (1 - down_) * (1 - air) * (1 - clamp(duck * 12, 0, 1)) * (1 - ball.blend) * clamp(1 - plump * 2 - fat * .5 - m * .35 - glass[1] * .4 - wob * 2, 0, 1) * clamp(2.2 - rise, 0, 1) * clamp(1 - Math.abs(limb.legL / limb.legR - 1) * 8, 0, 1);
     if (t > w.next) { w.side = w.side > 0 ? -1 : 1; w.much = .55 + Math.random() * .45; w.next = t + 5 + Math.random() * 6; }
     { const to = w.side * w.much, was = w.at; w.v += ((to - w.at) * 9 - w.v * 5.4) * Math.min(dt, .05); w.at += w.v * Math.min(dt, .05); if (dt > .2) { w.at = to; w.v = 0; } w.moving = damp(w.moving, clamp(Math.abs(w.at - was) / Math.max(dt, 1e-4) * .9, 0, 1), 10, dt); }
-    const lean = w.at * easy, tilt = lean * .098, dread = (d.dread ?? 0) * (1 - ball.blend), wince = (d.wince ?? 0) * (1 - ball.blend);
-    rig.hipShift.x += lean * .037 * legs; rig.hipShift.y -= .0074 * easy * legs; rig.hipShift.z -= (dread * .016 + lean * lean * .004) * (1 - down_) * legs;
+    const lean = w.at * easy, tilt = lean * .092, dread = (d.dread ?? 0) * (1 - ball.blend), wince = (d.wince ?? 0) * (1 - ball.blend);
+    rig.hipShift.x += lean * .037 * legs; rig.hipShift.y -= .0022 * easy * legs; rig.hipShift.z -= (dread * .016 + lean * lean * .004) * (1 - down_) * legs;
 
     // -------------------------------------------------- while it is happening: a swelling middle tips her from foot to foot, growing muscle comes in surges she braces against
     const c = this.change; if (dt > 1e-4) {
