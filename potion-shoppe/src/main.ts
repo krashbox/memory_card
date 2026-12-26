@@ -177,7 +177,7 @@ async function start() {
         case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
         case 'swallow': wish = {};
           save.recordSwallow(e.potion);
-          if (known && save.known === 1 && !nudged) { nudged = true; ui.notice('Eleven other bottles are still a mystery. Choose any of them to try it.', 5600); }
+          if (known && save.known === 1 && !nudged) { nudged = true; ui.notice('The other bottles are still a mystery. Choose any of them to try it.', 5600); }
           if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.slowKnown[0] : LINES.hush[0] }]);
           else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.doubleKnown[0] : LINES.hush[0] }]);
           else if (e.delayed > 0) play([{ after: .9, hold: 2.2, mood: 'suspicious', pose: 'think', look: 'self', line: LINES.hush[0] }, { after: 4.6, hold: 3, mood: 'nervous', pose: 'guard', look: 'side', line: LINES.late[1] }, { after: 9, hold: 3, mood: 'nervous', pose: 'guard', look: 'self', line: LINES.late[0] }]);
