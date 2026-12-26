@@ -34,14 +34,25 @@ const MUSCLES: Muscle[] = [
   { at: [.134, .372, -.022], size: [.050, .074, .048], out: .024 },   // calf
 ];
 /** Points on the ball follow her hips alone, so swinging arms and legs cannot pull it out of shape. */
-export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; } }\n#endif';
+export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; }' + `
+  // A long arm bends along its whole length: the straight line from shoulder to elbow to hand becomes the one curve that starts and ends with it.
+  // Each bone is moved by its own share, which puts the point on the curve whichever bone carries it, so the elbow stays smooth.
+  // The lengthening starts gradually below the shoulder, so the shoulder and what lies over it are not drawn out along the arm; the capelet is not drawn out at all.
+  vec3 bow = position.x > 0. ? uBowL : uBowR; float reach = position.x > 0. ? uReach.x : uReach.y;
+  if ((reach > 1.001 || dot(bow, bow) > 1e-7) && aBody.x < 1.5) {
+    float side = position.x > 0. ? 1. : -1.; vec3 aq = vec3(abs(position.x), position.yz), ad = vec3(.6797 * side, -.7331, .0181); vec2 pair = position.x > 0. ? uArmBones.xy : uArmBones.zw;
+    float at = dot(position - vec3(.1349 * side, 1.2836, .0206), ad), go = aBody.y > 1.7 || (aBody.y > 1.20 && aBody.y < 1.22) ? 0. : at * smoothstep(.0, .15, at), back = (at - go) * (1. - 1. / reach), ub = .5 - .5 * clamp(dot(aq - vec3(.2964, 1.1094, .0249), vec3(.1129, -.1254, .1408)) / .04830, -.6, 1.), ua = clamp((at - back) / .4752, 0., .8);
+    vec4 bu = vec4(bow * ua * ua, 0.), bf = vec4(bow * ub * ub, 0.);
+    #define BOW(M, I) if (abs(I - pair.x) < .5) M[3] += bu - M * vec4(ad * back, 0.); else if (abs(I - pair.y) < .5) M[3] += bf;
+    BOW(boneMatX, skinIndex.x) BOW(boneMatY, skinIndex.y) BOW(boneMatZ, skinIndex.z) BOW(boneMatW, skinIndex.w)
+  } }\n#endif`;
 /** Rest position of the ankle, seen from above. */
 const ANKLE_X = .154, ANKLE_Z = .024;
 const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join()})`;
 
 /** GLSL. `shapeBody` moves a rest-pose point and turns its normal to match. */
 export const BODY_LIB = `
-  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig;
+  attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec2 uReach; uniform vec3 uBowL; uniform vec3 uBowR;
   uniform float uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
   void shapeBody(inout vec3 p, inout vec3 n) {
@@ -63,6 +74,7 @@ export const BODY_LIB = `
     if (uBuild.y != 0. && !(strand && p.y > 1.38)) {      // weight settles round the middle first
       float k = uBuild.y, low = exp(-pow((p.y - .985) / .125, 2.)), f = k > 0. ? 1. + k * (.24 + .14 * exp(-pow((p.y - .930) / .140, 2.)) + .30 * exp(-pow((p.y - 1.055) / .070, 2.))) : 1. + k * (.10 + .05 * low); float side = smoothstep(-.04, .10, p.z);
       float low2 = k > 0. && abs(p.x) < .24 ? smoothstep(.52, .94, p.y) * (1. - smoothstep(1.00, 1.05, p.y)) : 0., on = max(torso, mix(.62, .95, side) * low2), belly = exp(-pow((p.y - 1.010) / (p.y > 1.010 ? .120 : .150), 2.)); p.x *= mix(1., f, max(torso, .58 * low2)); p.z *= mix(1., f, on);      // the waist fills in and the hips carry the width, down into the thighs
+      if (k > 0. && aBody.y > 1.43 && aBody.y < 1.45) { vec2 az = normalize(p.xz + 1e-5); p.xz -= az * mix(.004, .0135, side) * min(k * 1.5, 1.) * smoothstep(.93, 1.02, p.y); }      // her waist fills the room the belt left in the skirt
       if (k > 0.) { p += uJig.xyz * torso * low * min(k, 1.); p.z += on * k * .050 * belly * side; n = normalize(n + vec3(0., (p.y - 1.000) * (p.y > 1. ? 5. : 3.) * min(k, 2.) * belly * side * on, 0.)); }
     }
     if (uGlass.x + uGlass.y > 0. && !strand) {      // a full figure: chest, waist and hips
@@ -96,7 +108,7 @@ const OVER_LAYER: Record<string, number> = { bra: 1.21, shorts: 1.172, tights: 1
 const APART = ['face', 'ears', 'earrings', 'hat_cloth', 'hat_band', 'cat_tail', 'cat_ears', 'cat_ears_inner'];
 
 export class BodyShape {
-  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() } };
+  readonly uniforms = { uBallA: { value: new THREE.Vector3(0, .8, .55) }, uBallB: { value: new THREE.Vector2(.58, 0) }, uBuild: { value: new THREE.Vector2() }, uGlass: { value: new THREE.Vector2() }, /** Size of her feet */ uFoot: { value: 1 }, uJig: { value: new THREE.Vector4() }, /** How far each long arm leaves its elbow to run in one curve */ uBowL: { value: new THREE.Vector3() }, uBowR: { value: new THREE.Vector3() }, uArmBones: { value: new THREE.Vector4() }, /** Length of each upper arm against its thickness */ uReach: { value: new THREE.Vector2(1, 1) } };
   /** Casts the shadow of the changed shape rather than of the figure underneath. */
   readonly depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   /** The same for the mesh of one hanging garment. */
@@ -110,6 +122,7 @@ export class BodyShape {
   /** Works out which points belong to the torso from their bone weights. */
   prepare(mesh: string, g: THREE.BufferGeometry, bones: string[]) {
     const p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, out = new Float32Array(p.count * 3), whole = /^(skirt|belt|clasp|capelet)/.test(mesh), base = mesh === 'shorts', layer = OVER_LAYER[mesh] ?? 1;
+    this.uniforms.uArmBones.value.fromArray(['upperArmL', 'forearmL', 'upperArmR', 'forearmR'].map((n) => bones.indexOf(n)));
     const torso = new Set(TORSO.map((n) => bones.indexOf(n))), foot = new Set(bones.map((n, i) => (/^(foot|toe)/.test(n) ? i : -1)).filter((i) => i >= 0)), sm = THREE.MathUtils.smoothstep;
     for (let i = 0; i < p.count; i++) {
       let w = mesh === 'hair' ? 2 : whole ? 1 : 0; if (!w) for (let k = 0; k < 4; k++) if (torso.has(si.getComponent(i, k))) w += sw.getComponent(i, k);

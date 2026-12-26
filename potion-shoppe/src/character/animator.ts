@@ -69,7 +69,7 @@ export class Animator {
       const arm = limb[`arm${S}`], leg = limb[`leg${S}`], ph = S === 'L' ? 0 : 1.9;
       by['hand' + S].grow = handSize(shape.hands); by['foot' + S].grow = rise; by['thigh' + S].grow = leg; by['upperArm' + S].grow = arm;
       by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
-      const thin = .12 * Math.min(1, rub);
+      const thin = .12 * Math.min(1, rub) - .22 * THREE.MathUtils.smoothstep(shape.arms, 1.3, 3.2);
       by['upperArm' + S].girth = 1 + .25 * m + .95 * swell + 1.9 * plump - thin + (heft > 0 ? .36 : .14) * heft; by['forearm' + S].girth = 1 + .27 * m + .70 * swell + 1.6 * plump - thin + (heft > 0 ? .28 : .12) * heft; by['thigh' + S].girth = 1 + .17 * m + .80 * swell + .70 * plump + (heft > 0 ? .34 : .13) * heft; by['shin' + S].girth = 1 + .22 * m + .65 * swell + 1.15 * plump + (heft > 0 ? .26 : .12) * heft; by['clavicle' + S].girth = 1 + .20 * m;
       by['hand' + S].grow *= 1 + .12 * Math.min(m, 3) + .30 * plump; by['foot' + S].grow *= 1 + .16 * plump;
       // Arms sit on the shoulders of the ball, legs come out of the bottom of it.
@@ -144,10 +144,12 @@ export class Animator {
       if (stuck > 0) { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], paddle = Math.sin(t * 2.3 + (S === 'L' ? 0 : 1.3)) * .07, r = A.restLength * 2 * A.length * A.grow; g.p.lerp(A.P.clone().add(V(o * .86 * r, (-.20 + paddle) * r, .24 * r)), stuck); g.pole.lerp(V(0, -.5, -1), stuck); g.fingers.lerp(V(o, -.10 + paddle, .22), stuck); g.palm.lerp(V(0, -1, .2), stuck); g.curl = lerp(g.curl, .16, stuck); g.index = lerp(g.index, .10, stuck); }
       // Arms longer than she is tall: the elbows rest out to the sides and the forearms lie along the floor.
       { const o = S === 'L' ? 1 : -1, A = by['upperArm' + S], B = by['forearm' + S], U = A.P.distanceTo(B.P), F = B.P.distanceTo(by['hand' + S].P), h = A.P.y, r = .035 + .03 * handSize(shape.hands) * limb[`arm${S}`] - lift, long = (U + F) / Math.max(h, .1), w = THREE.MathUtils.smoothstep(long, .95, 1.5) * (1 - stuck) * (1 - ball.blend) * (S === 'R' ? 1 - W('sip') - W('hold') : 1);
-        if (w > 0) { const c = Math.min(lerp(.92, .42, THREE.MathUtils.smoothstep(long, 1.1, 3)), (h - r) / U), n = Math.sqrt(1 - c * c), E = V(o * n * .98, -c, -n * .18).multiplyScalar(U).add(A.P), drop = Math.min(F, Math.max(0, E.y - r)), run = Math.sqrt(F * F - drop * drop), to = V(-o * .94, 0, .34).normalize(), P = E.clone().addScaledVector(to, run).add(V(0, -drop, 0));
+        if (w > 0) { const c = Math.min(lerp(.92, .42, THREE.MathUtils.smoothstep(long, 1.1, 3)), (h - r) / U), n = Math.sqrt(1 - c * c), E = V(o * n * .98, -c, -n * .18).multiplyScalar(U).add(A.P), drop = Math.min(F, Math.max(0, E.y - r)), run = Math.sqrt(F * F - drop * drop), to = V(-o * .80, 0, .60).normalize(), P = E.clone().addScaledVector(to, run).add(V(0, -drop, 0));
           g.p.lerp(P, w); g.pole.lerp(E.sub(A.P.clone().add(P).multiplyScalar(.5)).normalize(), w); g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
       { const e = this.elbow[S], want = g.pole.clone().normalize(); if (e.lengthSq() < .5 || d.calm) e.copy(want); else e.lerp(want, 1 - Math.exp(-11 * dt)).normalize(); }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, this.elbow[S]);
+      const bow = this.tessa.body.uniforms[S === 'L' ? 'uBowL' : 'uBowR'].value;
+      { const A = by['upperArm' + S], B = by['forearm' + S], long = THREE.MathUtils.smoothstep(A.length / Math.max(A.girth, .5), 1.25, 2.4); this.tessa.body.uniforms.uReach.value.setComponent(S === 'L' ? 0 : 1, Math.max(1, A.length / A.girth)); bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); }
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
       H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {
@@ -155,7 +157,7 @@ export class Animator {
         j.q.setFromAxisAngle(H.curl, c * [.80, 1.0, .55][k]);
       }));
       // The capelet lifts with the upper arm but lags behind it.
-      const dir = V().copy(by['forearm' + S].P).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13 + .25 * f); dir.normalize();   // cloth never folds across the chest
+      const dir = V().copy(by['forearm' + S].P).addScaledVector(bow, .25).sub(by['upperArm' + S].P).applyQuaternion(by.upperChest.R.clone().invert()); dir.z *= .5; const out = S === 'L' ? 1 : -1; dir.x = out * Math.max(out * dir.x, .13 + .25 * f); dir.normalize();   // cloth never folds across the chest
       this.capeLift[S] = damp(this.capeLift[S], this.relaxed[S].angleTo(dir), 8, dt);
       by['cape' + S].q.slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(this.relaxed[S], dir), .46);
     }

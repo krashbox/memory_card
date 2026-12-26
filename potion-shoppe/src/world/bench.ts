@@ -29,7 +29,10 @@ class Potter {
 
 /** What stands along the shop front, seen when you look past her from behind. Built facing +z with the wall at z = 0. */
 export function bench(wood: THREE.Material, ink: LineMaterial, windowX: number, halfWidth: number, shell: Block[]) {
-  const c = new Carpenter(true), books = new Carpenter(), p = new Potter(), r = rng(23), g = new THREE.Group(), pick = () => CLOTH[Math.floor(r() * CLOTH.length)];
+  const r = rng(23), all: Block[] = [], done: THREE.Group[] = []; let c = new Carpenter(true), books = new Carpenter(), p = new Potter(), g = new THREE.Group();
+  /** Finishes one group of furniture and starts the next. Each can be taken away by itself. */
+  const finish = () => { all.push(...c.blocks); g.add(c.build(wood, ink, shell), p.build()); if (books.blocks.length) g.add(books.build(wood, ink, [...shell, ...c.blocks], true)); done.push(g); c = new Carpenter(true); books = new Carpenter(); p = new Potter(); g = new THREE.Group(); };
+  const pick = () => CLOTH[Math.floor(r() * CLOTH.length)];
   const shade = radial('rgba(60,20,8,.62)', 'rgba(60,20,8,0)'), under = (x: number, z: number, w: number, d: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false })); m.position.set(x, .007, z); m.renderOrder = 1; g.add(m); };
   /** A row of books standing between two points, the last one leaning. */
   const row = (x0: number, x1: number, y: number, z: number, room: number) => {
@@ -67,10 +70,17 @@ export function bench(wood: THREE.Material, ink: LineMaterial, windowX: number, 
   bush(1.29, on, sz, .8, 13);
   for (const [i, x] of [-.92, -.62, .52, .86].entries()) { const y = sy - .035, z = .165, sage = i % 2 ? '#7f9a6a' : '#6f8f3f'; for (let k = 0; k < 7; k++) { const a = (k - 3) * .13; p.rod([x - a * .02, y, z], [x + Math.sin(a) * .262, y - .258, z + ((k * 3) % 5 - 2) * .010], .0032, '#7c7a3c', 5); for (let m = 0; m < 5; m++) p.leaf(x + Math.sin(a) * (.12 + m * .034), y - .115 - m * .034, z + ((k * 3) % 5 - 2) * .010, m * 1.7 + k, 2.6, .030 - m * .002, (m + k) % 3 ? sage : '#94ad62'); } p.turn([[.016, -.045], [.019, -.040], [.019, -.030], [.016, -.025]], '#c4935a', x, y, z, false); }
 
+  // A pot on each window sill.
+  bush(windowX + .42, 1.005, .07, .95, 15); bush(-windowX - .40, 1.005, .07, .85, 14);
+
+  finish();
+
   // Corner on the right: a tall case of books.
   { const w = halfWidth - windowX - 1.12, x = halfWidth - .05 - w / 2, d = .34, H = 2.16, z = .01 + d / 2, ys = [.14, .56, .97, 1.37, 1.75]; for (const s of [-1, 1]) c.board(x + s * (w / 2 - .03), H / 2, z, .06, H, d, WOOD, 'y'); c.board(x, H / 2, .02, w - .1, H - .06, .02, DARK, 'y'); c.board(x, H + .01, z + .01, w + .06, .06, d + .05, RAIL); c.board(x, .05, z + .004, w, .10, d, RAIL);
     ys.forEach((y, i) => { c.board(x, y - .02, z, w - .12, .035, d - .02, RAIL); const a = x - w / 2 + .075, b = x + w / 2 - .075, up = (ys[i + 1] ?? H - .02) - y - .06; if (i === 1) { row(a, a + (b - a) * .55, y, z, up); jar(b - .25, y, z + .02, 1.1, '#5d7f8a', '#a4703c'); jar(b - .08, y, z + .02, 1.0, '#b08a3a', '#8a5a30'); } else if (i === 3) { pile(a + .14, y, z, 3, .1); row(a + .34, b, y, z, up); } else row(a, i === 4 ? b - .16 : b, y, z, up); });
     under(x, z + .05, w * 1.35, d * 2.4); }
+
+  finish();
 
   // Corner on the left: a barrel, a crate and the broom.
   { const x = -halfWidth + .50, z = .42, body = [[.215, 0], [.262, .16], [.285, .36], [.262, .56], [.215, .72]], at = new THREE.SplineCurve(body.map(([a, b]) => new THREE.Vector2(a, b))).getPoints(12); p.turn(body, '#8f5a34', x, .01, z); p.turn([[0, .70], [.212, .70], [.216, .725]], '#7a4a2c', x, .01, z, false); for (const y of [.10, .24, .48, .62]) { const q = at.reduce((m, v) => (Math.abs(v.y - y) < Math.abs(m.y - y) ? v : m)); p.add(new THREE.CylinderGeometry(q.x + .006, q.x + .006, .036, 32, 1, true), '#4b4450', new THREE.Matrix4().makeTranslation(x, .01 + y, z)); }
@@ -78,9 +88,35 @@ export function bench(wood: THREE.Material, ink: LineMaterial, windowX: number, 
     const X = x + .72, s = .44; c.board(X, .035, .30, s, .03, s - .06, DARK); for (const q of [-1, 1]) for (let i = 0; i < 3; i++) { c.board(X, .09 + i * .125, .30 + q * (s / 2 - .02), s, .105, .022, WOOD, 'x'); c.board(X + q * (s / 2 - .012), .09 + i * .125, .30, .022, .105, s - .07, DARK, 'z'); } for (const q of [-1, 1]) for (const t of [-1, 1]) c.board(X + q * (s / 2 - .035), .21, .30 + t * (s / 2 - .042), .035, .40, .035, RAIL, 'y');
     for (let i = 0; i < 9; i++) p.add(new THREE.SphereGeometry(.062, 14, 10).scale(1, .92, 1), ['#b93a30', '#c9583a', '#c9a13a'][i % 3], new THREE.Matrix4().makeTranslation(X + ((i % 3) - 1) * .118, .345 + (i % 2) * .014, .30 + (Math.floor(i / 3) - 1) * .108)); under(X, .32, .75, .70);
     const bx = X + .46; p.rod([bx, .34, .16], [bx - .07, 1.36, .035], .014, '#a4703c'); p.add(new THREE.CylinderGeometry(.030, .105, .34, 18), '#c99a4e', new THREE.Matrix4().makeRotationZ(.06).setPosition(bx + .008, .185, .175)); for (const y of [.27, .30]) p.add(new THREE.TorusGeometry(.050 - (y - .27) * .4, .006, 6, 20).rotateX(Math.PI / 2), '#7d2f3a', new THREE.Matrix4().makeTranslation(bx + .004, y, .172)); }
+  finish();
+  return { group: done[0], corners: [done[1], done[2]], blocks: all };
+}
 
-  // A pot on each window sill.
-  bush(windowX + .42, 1.005, .07, .95, 15); bush(-windowX - .40, 1.005, .07, .85, 14);
+/** Along the long side wall: a settle with cushions under the moon chart, and a tall clock. Built facing +z with the wall at z = 0. */
+export function nook(wood: THREE.Material, ink: LineMaterial, seatX: number, clockX: number, shell: Block[]) {
+  const c = new Carpenter(true), p = new Potter(), g = new THREE.Group();
+  const shade = radial('rgba(60,20,8,.62)', 'rgba(60,20,8,0)'), under = (x: number, z: number, w: number, d: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false })); m.position.set(x, .004, z); g.add(m); };
+  const soft = (w: number, h: number, d: number, color: string, at: number[], turn: number[] = [0, 0, 0], puff = .42, draw = .055) => {
+    // Two puffed sheets sewn together: full in the middle, thin at the seam, the sides drawn in between the corners.
+    const sheet = (k: number) => { const q = new THREE.PlaneGeometry(2, 2, 16, 16).rotateX(-k * Math.PI / 2), a = q.attributes.position; for (let i = 0; i < a.count; i++) { const u = a.getX(i), v = a.getZ(i), U = 1 - u * u, V = 1 - v * v; a.setXYZ(i, u * w / 2 * (1 - draw * V), k * h / 2 * (.10 + .90 * (U * V) ** puff), v * d / 2 * (1 - draw * U)); } q.computeVertexNormals(); return q; };
+    const b = mergeGeometries([sheet(1), sheet(-1)]); p.add(b, color, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0], turn[1], turn[2], 'YXZ')).setPosition(at[0], at[1], at[2])); };
 
-  g.add(c.build(wood, ink, shell), books.build(wood, ink, [...shell, ...c.blocks], true), p.build()); return { group: g, blocks: c.blocks };
+  { // The settle: a chest seat with two lids, a panelled back and turned-up arms.
+    const x = seatX, W = 1.62, D = .50, z = .03 + D / 2; c.board(x, .045, z, W, .09, D, RAIL).board(x, .235, z - .012, W - .06, .30, D - .05, DARK).board(x, .405, z + .012, W + .02, .045, D + .03, RAIL);
+    for (let i = 0; i < 3; i++) c.board(x + (i - 1) * .505, .240, z + D / 2 - .034, .45, .215, .03, WOOD, 'x');
+    c.board(x, .70, .045, W - .08, .56, .03, DARK, 'y'); for (let i = 0; i < 5; i++) c.board(x + (i - 2) * .305, .70, .066, .255, .47, .024, WOOD, 'y'); c.board(x, 1.00, .062, W + .03, .075, .085, RAIL);
+    for (const s of [-1, 1]) { const ax = x + s * (W / 2 - .02); c.board(ax, .55, .052, .065, .95, .07, RAIL, 'y').board(ax, .54, z + D / 2 - .035, .065, .29, .065, RAIL, 'y').board(ax, .705, z + .004, .085, .045, D - .01, RAIL, 'z').board(ax, .52, z - .02, .025, .19, D - .16, DARK, 'z'); }
+    soft(W - .14, .095, D - .085, '#8c3440', [x, .468, z + .012], [0, 0, 0], .16, .008); soft(.42, .17, .38, '#2f4a78', [x - .50, .665, .185], [1.24, .10, .05]); soft(.38, .16, .35, '#c08a35', [x + .50, .650, .195], [1.18, -.16, -.07]);
+    under(x, z + .06, W * 1.2, D * 2.2); }
+
+  { // The clock: a long case with a door, a square hood and a round face.
+    const x = clockX, z = .19; c.board(x, .06, z, .50, .12, .34, RAIL).board(x, .27, z - .005, .44, .32, .30, DARK, 'y').board(x, .445, z, .47, .04, .325, RAIL).board(x, .95, z - .015, .335, .98, .245, WOOD, 'y').board(x, .95, z + .112, .235, .84, .022, DARK, 'y').board(x, .95, z + .126, .165, .75, .014, WOOD, 'y');
+    c.board(x, 1.455, z, .46, .045, .32, RAIL).board(x, 1.71, z - .01, .41, .47, .275, DARK, 'y').board(x, 1.965, z, .50, .055, .345, RAIL).board(x, 2.025, z - .005, .36, .07, .27, WOOD);
+    const gold = '#dca03a', front = z + .1285, disc = (r: number, d: number, color: string, at: number, y = 1.71, dx = 0) => p.add(new THREE.CylinderGeometry(r, r, d, 40).rotateX(Math.PI / 2), color, new THREE.Matrix4().makeTranslation(x + dx, y, front + at));
+    disc(.172, .020, gold, .008); disc(.152, .012, '#f3e6c6', .016); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, l = i % 3 ? .020 : .034; p.add(new THREE.BoxGeometry(i % 3 ? .007 : .011, l, .004), '#4a2a1c', new THREE.Matrix4().makeRotationZ(-a).setPosition(x + Math.sin(a) * (.138 - l / 2), 1.71 + Math.cos(a) * (.138 - l / 2), front + .023)); }
+    for (const [a, l, w, d] of [[-.95, .078, .013, .027], [1.10, .112, .009, .031]]) p.add(new THREE.BoxGeometry(w, l, .004).translate(0, l * .40, 0), '#2a2440', new THREE.Matrix4().makeRotationZ(-a).setPosition(x, 1.71, front + d)); disc(.013, .010, gold, .034); disc(.014, .02, gold, .012, .97, .098);
+    for (const s of [-1, 0, 1]) p.turn([[0, 0], [.018, 0], [.012, .014], [.026, .040], [.016, .066], [.005, .080], [0, .092]], gold, x + s * .19, s ? 1.992 : 2.06, z + (s ? .10 : 0));
+    under(x, z + .05, .80, .75); }
+
+  g.add(c.build(wood, ink, shell), p.build()); return { group: g, blocks: c.blocks };
 }

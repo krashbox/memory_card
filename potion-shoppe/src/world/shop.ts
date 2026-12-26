@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Ball } from '../character/soft';
 import { Rubble, type Part } from './rubble';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { bench } from './bench';
+import { bench, nook } from './bench';
 import { LANDMARKS, rng } from '../sim/simulation';
 import { BOTTLE_DESIGNS, Bottle, type BottleDesign } from './bottles';
 import type { Body } from 'cannon-es';
@@ -60,10 +60,12 @@ export class Shop {
   readonly inks: LineMaterial[] = [this.ink];
   private back = new Section((c) => c.z < WALL_Z + .62);
   private front = new Section((c) => c.z > FRONT_Z - .2);
+  /** The bookcase and the barrel stand where the camera passes in the front corners. */
+  private corners = ([-1, 1] as const).map((s) => new Section((c) => c.z > FRONT_Z - .2 || (c.x * s > 3.9 && c.z > .9)));
   private apron = new Section((c) => c.z <= FRONT_Z - .2);
   private sides = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3));
   private tops = ([-1, 1] as const).map((s) => new Section((c) => c.x * s > HALF_W - .3 || (c.above && !c.roofGone && c.y > LANDMARKS.beam - .45)));
-  private sections = [this.back, this.front, this.apron, ...this.sides, ...this.tops];
+  private sections = [this.back, this.front, this.apron, ...this.corners, ...this.sides, ...this.tops];
   private bottles = new THREE.Group(); private rackShadows: THREE.Object3D[] = [];
   readonly ring: THREE.Mesh;
   private wood = makeTimber();
@@ -143,10 +145,13 @@ export class Shop {
       g.add(c.build(this.wood, this.ink)); g.position.copy(at); g.rotation.y = turn; to.add(g); return g;
     };
     const zc = (FRONT_Z + WALL_Z) / 2;
-    wall(depth, '#f7ead9', [], this.sides[0].group, new THREE.Vector3(-HALF_W, 0, zc), Math.PI / 2);
+    // The left wall is turned a quarter: along it runs from the shop front to the back of the room, and out from it is towards her.
+    const seat = nook(this.wood, this.ink, -.5, 1.02, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
+    wall(depth, '#f7ead9', [], this.sides[0].group, new THREE.Vector3(-HALF_W, 0, zc), Math.PI / 2, seat.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(a.z - HALF_W, a.y, zc - b.x), b: new THREE.Vector3(b.z - HALF_W, b.y, zc - a.x) }))).add(seat.group);
     wall(depth, '#e9d3bd', [{ x: -.1, w: 1.9 }], this.sides[1].group, new THREE.Vector3(HALF_W, 0, zc), -Math.PI / 2);
     const kit = bench(this.wood, this.ink, 2.75, HALF_W, [this.shell[0], { a: new THREE.Vector3(-9, 0, -1), b: new THREE.Vector3(9, 9, -.001) }]);
     wall(HALF_W * 2, '#efdac4', [{ x: -2.75, w: 1.7 }, { x: 2.75, w: 1.7 }], this.front.group, new THREE.Vector3(0, 0, FRONT_Z), Math.PI, kit.blocks.map(({ a, b }) => ({ a: new THREE.Vector3(-b.x, a.y, FRONT_Z - b.z), b: new THREE.Vector3(-a.x, b.y, FRONT_Z - a.z) }))).add(kit.group);
+    kit.corners.forEach((g, i) => { g.position.z = FRONT_Z; g.rotation.y = Math.PI; this.corners[i].group.add(g); });
     // One framed print on the long blank wall.
     const art = new THREE.Group(), f = new Carpenter(); f.board(0, .48, 0, 1.5, .07, .05, TONE.rail).board(0, -.48, 0, 1.5, .07, .05, TONE.rail).board(-.72, 0, 0, .07, .9, .05, TONE.rail).board(.72, 0, 0, .07, .9, .05, TONE.rail); art.add(f.build(this.wood, this.ink), new THREE.Mesh(new THREE.PlaneGeometry(1.4, .92), new THREE.MeshBasicMaterial({ map: moonChart() })));
     art.position.set(-HALF_W + .04, 1.85, zc + .5); art.rotation.y = Math.PI / 2; this.sides[0].group.add(art);
