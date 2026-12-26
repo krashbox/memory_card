@@ -7,14 +7,14 @@ import { SOLE, Tessa } from './character/tessa';
 import { toonGlobals } from './character/toon';
 import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
-import { ballOf, footSize, handSize } from './sim/ball';
+import { ballOf, footSize, handSize, headOn } from './sim/ball';
 import { touches } from './sim/brews';
 import { DIALS, capture, surprise, type Tuning } from './sim/sandbox';
 import { BODY_LIB, BODY_SKIN } from './character/body';
 import { Tethers } from './character/tethers';
 import { outfitById, type OutfitId } from './sim/outfits';
 import { PER_SHELF, SCENE_KEY, SaveFile, type Store } from './sim/save';
-import { DRINK_LENGTH, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Shape } from './sim/simulation';
+import { DRINK_LENGTH, HEAD_SPAN, LANDMARKS, SWALLOW_AT, Simulation, formatHeight, type Shape } from './sim/simulation';
 import { Interface } from './ui/ui';
 import { BOTTLE_DESIGNS, Bottle } from './world/bottles';
 import { cracks, radial } from './world/paint';
@@ -266,7 +266,7 @@ async function start() {
     // One broken piece is cut loose per frame, so several giving way at once never stalls the picture.
     const loose = shedding.shift(); if (loose && sim.garments[loose].broken && tessa.visibleGarments[loose]) debris.shed(tessa, loose, S, V(0, .9 * S + lift, 0));
     const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape), toes: sim.garments[g].toes }])) as Wardrobe;
-    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove, behind: sim.damage.roof ? 1e3 : -WALL_Z * room - .1, beside: sim.damage.roof ? 1e3 : HALF_W * room - .1 }); rootM.copy(her.root); const solid3 = tessa.soft.world(); debris.update(dt, solid3);
+    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove, wingroom: sim.damage.roof ? 1e3 : Math.min(roomAbove, (LANDMARKS.ceiling + .5) * room - lift - bob), behind: sim.damage.roof ? 1e3 : -WALL_Z * room - .1, beside: sim.damage.roof ? 1e3 : HALF_W * room - .1 }); rootM.copy(her.root); const solid3 = tessa.soft.world(); debris.update(dt, solid3);
     updateTwin(dt, shape, wardrobe);
     aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.copy(stage.toward).multiplyScalar(-.45 * S).setY(eye - .55 * S * (turn > .5 ? -1 : 1)); aura.scale.set(2.5 * S * Math.max(1, Math.sqrt(shape.glow)), 2.9 * S * Math.max(1, Math.sqrt(shape.glow)), 1);
 
@@ -286,8 +286,8 @@ async function start() {
 
     { const b = ballOf(shape.inflate), by = tessa.rig.by, at = (j: string, x = 0, y = 0, z = 0) => tessa.rig.point(by[j], V(x, y, z)).applyMatrix4(tessa.rig.root), w = b.wide * .8, h = b.middle - by.hips.rest.y - b.tall * .35;
       tethers.update(turn > .5 ? 0 : shape.plump, S * Math.max(1, b.wide / .5), [at('handL'), at('handR'), at('hips', w * .8, h, -w * .5), at('hips', -w * .8, h, -w * .5), at('hips', w * .45, h, w * .8), at('hips', -w * .45, h, w * .8)]); }
-      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.265 * tessa.rig.by.hat.length * shape.head + SOLE * footSize(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)));
-    const J = tessa.rig.by, spread = Math.max(animator.low > .5 ? Math.max(Math.abs(J.footL.P.x), Math.abs(J.footR.P.x)) + .28 : 0, shape.arms * Math.max(shape.armL, shape.armR) > 1.5 ? Math.max(Math.abs(J.handL.P.x), Math.abs(J.handR.P.x), Math.abs(J.forearmL.P.x + tessa.body.uniforms.uBowL.value.x * .25), Math.abs(J.forearmR.P.x + tessa.body.uniforms.uBowR.value.x * .25)) + .16 : 0) * S, wingTop = shape.wings > .1 ? Math.min(J.upperChest.bone.matrixWorld.elements[13] + (tessa.wings.top + .05) * S, roomAbove + lift + .1) : 0;
+      const head = sim.height(shape) - sunk * S + lift, hatTop = Math.max(turn > .02 ? footing + .1 * S : 0, head + (.265 * tessa.rig.by.hat.length * shape.head * headOn(shape.inflate) + HEAD_SPAN * shape.head * (headOn(shape.inflate) - 1) + SOLE * footSize(shape.feet)) * S * (1 + .16 * Math.min(1, shape.spring)));
+    const J = tessa.rig.by, spread = Math.max(animator.low > .5 ? Math.max(Math.abs(J.footL.P.x), Math.abs(J.footR.P.x)) + .28 : 0, shape.arms * Math.max(shape.armL, shape.armR) > 1.5 ? Math.max(Math.abs(J.handL.P.x), Math.abs(J.handR.P.x), Math.abs(J.forearmL.P.x + animator.bend.L.x * .25), Math.abs(J.forearmR.P.x + animator.bend.R.x * .25)) + .16 : 0) * S, wingTop = shape.wings > .1 ? Math.min(J.upperChest.bone.matrixWorld.elements[13] + (tessa.wings.top + .05) * S, roomAbove + lift + .1) : 0;
     shop.update(dt, sim.damage, solid3, calm());
     if (shop.ring.visible) { const p = calm() ? 1 : 1 + Math.sin(clock * 2.6) * .025; shop.ring.scale.setScalar(p); }
     const fade = clamp(1 - lift * 1.1 / S, .25, 1); contact.scale.set((.72 + (footSize(shape.feet) - 1) * .16) * S, 1, (.52 + (footSize(shape.feet) - 1) * .30) * S); contact.position.z = .06 * S; contact.material.opacity = fade * solidity(shape) * (1 - turn); contact.scale.z /= 1 + 5 * shape.flat;

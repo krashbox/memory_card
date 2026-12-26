@@ -17,7 +17,7 @@ export const BASE_HEIGHT = 1.6256;          // metres, 5 ft 4 in barefoot
 export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.216;
 export const FT = 0.3048;
 /** Wings this many times their usual size push out the beam, the ceiling and the roof. */
-const WINGS = { beam: 8.2, ceiling: 8.8, roof: 9.6 };
+const WINGS = { beam: 8.2, ceiling: 9.1, roof: 9.3 };
 export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 13 * FT, peak: 20 * FT };
 
 /**

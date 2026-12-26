@@ -10,6 +10,8 @@ export const footSize = (feet: number) => (feet > 4 ? 4 * Math.pow(feet / 4, .28
 export const handSize = (hands: number) => (hands > 4 ? 4 * Math.pow(hands / 4, .6) : hands);
 /** Muscle that goes on growing, but more slowly after the first bottle. */
 export const brawn = (muscle: number) => (muscle > 1 ? Math.pow(muscle, .62) : muscle);
+/** Past five bottles of balloon her head grows a little with the ball, so her face can still be read on top of it. */
+export const headOn = (inflate: number) => Math.pow(Math.max(1, inflate / 5), .42);
 export function ballOf(inflate: number): Ball {
   const f = Math.min(1, inflate), t = Math.min(1, f / .5), blend = t * t * (3 - 2 * t), more = Math.pow(Math.max(1, inflate), .6);
   const wide = (.17 + .43 * f) * more, tall = (.30 + .25 * f) * more, middle = NECK_Y - tall * .985;

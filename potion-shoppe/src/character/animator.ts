@@ -7,9 +7,10 @@ import type { Shape } from '../sim/simulation';
 import { LOW, hipsIn, upright, type Low, type Posture, type Stance } from '../sim/stance';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-import { ballOf, brawn, footSize, handSize } from '../sim/ball';
+import { ballOf, brawn, footSize, handSize, headOn } from '../sim/ball';
 const { damp, clamp, lerp } = THREE.MathUtils;
 const X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
+const m3 = new THREE.Matrix3();
 
 interface ArmGoal { p: THREE.Vector3; pole: THREE.Vector3; fingers: THREE.Vector3; palm: THREE.Vector3; curl: number; index: number }
 export interface Direction {
@@ -40,6 +41,7 @@ export class Animator {
   private hands: Record<'L' | 'R', { f0: THREE.Vector3; n0: THREE.Vector3; inv: THREE.Quaternion; curl: THREE.Vector3; fingers: Joint[][] }>;
   private relaxed: Record<'L' | 'R', THREE.Vector3>;
 
+  /** How far each long arm leaves its elbow, in her own units. */ readonly bend = { L: new THREE.Vector3(), R: new THREE.Vector3() };
   constructor(private tessa: Tessa) {
     const by = tessa.rig.by, mk = (S: 'L' | 'R') => {
       const h = by['hand' + S].rest, f0 = by['middle1' + S].rest.clone().sub(h).normalize();
@@ -79,7 +81,7 @@ export class Animator {
       a.shift.set(o * (.036 * m + .036 * fat), .004 * m, 0); a.shift.lerp(V(o * ball.wide * .80 - a.rest.x, ball.middle + ball.tall * .50 - a.rest.y, 0), ball.blend); h.shift.set(o * (ball.blend * ball.wide * .10 + .075 * plump + .008 * m + .026 * fat + .010 * glass[1]), -ball.raise - .05 * plump, 0);
     }
     by.hips.girth = 1 + .13 * m * (1 - ball.blend);      // the ball hangs from this bone and already has its full size
-    by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
+    by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; { const H = shape.head * headOn(shape.inflate); by.head.grow = H; by.neck.girth *= headOn(shape.inflate); by.head.shift.y = .055 * (H - 1); } by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
     this.tessa.body.uniforms.uBallA.value.set(ball.blend, ball.middle, ball.tall); this.tessa.body.uniforms.uBallB.value.set(ball.wide, 0); this.tessa.body.uniforms.uBuild.value.set(shape.muscle <= 1 ? 1.35 * m : 1.35 + .85 * (1 - Math.exp(1 - shape.muscle)), heft); this.tessa.body.uniforms.uFoot.value = Math.max(1, rise); this.tessa.body.uniforms.uGlass.value.set(glass[0], glass[1]); this.tessa.gloss.value = Math.min(1, plump * 1.5);
     const cat = Math.max(shape.cat, .001); by.tail1.grow = cat;
     this.tessa.setCat(shape.cat > .01);
@@ -153,10 +155,12 @@ export class Animator {
           const side = out.addScaledVector(t, -out.dot(t)).normalize(), low = Math.max(r + .10, (h + r) / 2 - .32 * l1), c = clamp((low - h - side.y * l1) / t.y, -.6 * l1, .6 * l1); B.length *= lerp(1, clamp(Math.sqrt(Math.max(l1 * l1 + D * D - 2 * D * c, .01)) / l2, .8, 1.3), w * THREE.MathUtils.smoothstep(shape.arms, 2, 4));
          
           g.fingers.lerp(to.clone().add(V(0, -.12, 0)), w); g.palm.lerp(V(0, -1, .1), w); g.curl = lerp(g.curl, .16, w); g.index = lerp(g.index, .10, w); } }
+      // Hanging hands stop at the floor: the wrist stays a hand's length above it and the elbow goes out instead.
+      { const f = g.fingers.clone().normalize(), need = .03 + .185 * handSize(shape.hands) * limb[`arm${S}`] * Math.max(0, -f.y) - lift, d = need - g.p.y; if (d > 0) { g.p.y = need; g.pole.lerp(V(S === 'L' ? 1 : -1, 0, -.4), THREE.MathUtils.smoothstep(d, 0, .15)); } }
       { const e = this.elbow[S], want = g.pole.clone().normalize(); if (e.lengthSq() < .5 || d.calm) e.copy(want); else e.lerp(want, 1 - Math.exp(-11 * dt)).normalize(); }
       rig.ik(by['upperArm' + S], by['forearm' + S], by['hand' + S], g.p, this.elbow[S]);
       const bow = this.tessa.body.uniforms[S === 'L' ? 'uBowL' : 'uBowR'].value;
-      { const A = by['upperArm' + S], B = by['forearm' + S], long = Math.max(THREE.MathUtils.smoothstep(A.length, 1.25, 2.4), ball.blend); { const u = this.tessa.body.uniforms.uReach.value, k = S === 'L' ? 0 : 1; u.setComponent(k, Math.max(1, A.length / A.girth)); u.setComponent(k + 2, Math.max(1, B.length / B.girth)); } bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); }
+      { const A = by['upperArm' + S], B = by['forearm' + S], long = Math.max(THREE.MathUtils.smoothstep(A.length, 1.25, 2.4), ball.blend); { const u = this.tessa.body.uniforms.uReach.value, k = S === 'L' ? 0 : 1; u.setComponent(k, Math.max(1, A.length / A.girth)); u.setComponent(k + 2, Math.max(1, B.length / B.girth)); } bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); (this.bend[S]).copy(bow); bow.applyMatrix3(m3.setFromMatrix4(rig.root)); }      // the bones carry her size and any squashing, so the bend has to as well
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
       rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
       H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {
@@ -172,7 +176,7 @@ export class Animator {
     // -------------------------------------------------- hair, hat, tail: secondary motion
     rig.solve();
     this.lastHead.copy(by.head.P);
-    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift), piled = Math.max(0, shape.hair / growHair - 1) * .22, short = clamp((by.hairB1.P.y + lift) * .92 / (.62 * shape.head), .12, 1);      // a giant head does not drag its hair along the floor
+    const headRel = by.head.R.clone().invert(), growHair = this.hairStretch(shape, lift), piled = Math.max(0, shape.hair / growHair - 1) * .22, short = clamp((by.hairB1.P.y + lift) * .92 / (.62 * shape.head * headOn(shape.inflate)), .12, 1);      // a giant head does not drag its hair along the floor
     for (const nm of ['hairB', 'hairL', 'hairR']) for (let k = 1; k <= 4; k++) {
       const j = by[nm + k]; j.length = (k < 3 ? 1 : growHair) * (k > 1 ? short : 1); j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07 + piled;   // only the free-hanging part lengthens, then it thickens
       const w = (k - 1) * still, ph = nm === 'hairB' ? 0 : nm === 'hairL' ? 1.4 : 2.7;
