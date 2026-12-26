@@ -34,7 +34,7 @@ const MUSCLES: Muscle[] = [
   { at: [.134, .372, -.022], size: [.050, .074, .048], out: .024 },   // calf
 ];
 /** Points on the ball follow her hips alone, so swinging arms and legs cannot pull it out of shape. */
-export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; }' + `
+export const BODY_SKIN = '\n#ifdef USE_SKINNING\n{ float bw = ballShare(position) * step(aBody.x, 1.5); if (bw > 0.) { mat4 hipsM = getBoneMatrix(0.); boneMatX += (hipsM - boneMatX) * bw; boneMatY += (hipsM - boneMatY) * bw; boneMatZ += (hipsM - boneMatZ) * bw; boneMatW += (hipsM - boneMatW) * bw; }' + `
   // A long arm bends along its whole length: the straight line from shoulder to elbow to hand becomes the one curve that starts and ends with it.
   // Each bone is moved by its own share, which puts the point on the curve whichever bone carries it, so the elbow stays smooth.
   // The lengthening starts gradually below the shoulder, so the shoulder and what lies over it are not drawn out along the arm; the capelet is not drawn out at all.
@@ -58,6 +58,11 @@ export const BODY_LIB = `
   attribute vec3 aBody; uniform vec3 uBallA; uniform vec2 uBallB; uniform vec2 uBuild; uniform vec2 uGlass; uniform vec4 uJig; uniform vec4 uArmBones; uniform vec4 uReach; uniform vec3 uBowL; uniform vec3 uBowR;
   uniform float uFoot;
   void muscle(inout float o, inout vec3 g, vec3 p, vec3 c, vec3 s, float k) { vec3 d = (p - c) / s; float e = k * exp(-dot(d, d)); o += e; g -= 2. * e * d / s; }
+  // How much of a point belongs to the ball. The shorts roll onto it from the waistband down, so each hem stays on its leg until the ball already surrounds it.
+  float ballShare(vec3 q) {
+    float w = uBallA.x * clamp(aBody.z, 0., 1.); if (w <= 0. || aBody.x > 1.5 || aBody.y > 1.33 || q.y > 1.02 || abs(q.x) > .30) return w;
+    float ripe = smoothstep(.60, .95, uBallA.x), last = smoothstep(.46, .56, ripe), edge = mix(.80 - .05 * min(1., ripe * 2.), .54, last); return w * smoothstep(edge, edge + mix(.21, .10, max(last, ripe)), q.y);      // the hems go last, and quickly
+  }
   void shapeBody(inout vec3 p, inout vec3 n) {
     float restY = p.y;
     if (aBody.z < 0. && uFoot > 1.001) {      // a big foot keeps its shape; above it the ankle and shin thicken to meet it, instead of a thin leg stuck in a huge ankle
@@ -71,7 +76,7 @@ export const BODY_LIB = `
       float hem = aBody.y > 1.20 && aBody.y < 1.22 ? smoothstep(1.175, 1.135, p.y) * smoothstep(.20, .16, abs(p.x)) : aBody.y > 1.165 && aBody.y < 1.18 ? smoothstep(.955, .985, p.y) : 0.; vec3 ow = hem > 0. ? normalize(mix(n, normalize(vec3(p.x, 0., p.z - .035)), hem)) : n;
       vec3 sk = p - ow * (aBody.y - 1.) * .040, q = vec3(abs(sk.x), sk.yz), m = vec3(p.x < 0. ? -1. : 1., 1., 1.), g = vec3(0.); float o = 0.;
       ${MUSCLES.map((m) => `muscle(o, g, q, ${v3(m.at)}, ${v3(m.size)} * wide, ${m.out.toFixed(4)});`).join('\n      ')}
-      float dim = 1. - uBallA.x * max(clamp(aBody.z, 0., 1.), .74);      // air rounds the muscles out, on her limbs as well
+      float dim = 1. - max(ballShare(p), uBallA.x * .74);      // air rounds the muscles out, on her limbs as well
       o *= uBuild.x * dim; g *= uBuild.x * dim * m; p += ow * (o + min(aBody.y - 1., .5) * .42 * o); if (hem > 0. && p.y < 1.03) p.xz -= ow.xz * hem * uBuild.x * .0030; n = normalize(n - (g - n * dot(g, n)));
     }
     float torso = min(aBody.x, 1.); bool strand = aBody.x > 1.5;
@@ -97,10 +102,11 @@ export const BODY_LIB = `
       vec3 d = vec3(abs(p.x) - .062, p.y - 1.212, p.z - .085) / vec3(.066, .062, .085); float e = torso * uGlass.x * exp(-dot(d, d)); p.z += .042 * e * over; p.x += sign(p.x) * .010 * e * smoothstep(0., .04, abs(p.x));
       n = normalize(n + torso * uGlass.x * exp(-dot(d, d)) * vec3(sign(p.x) * d.x * .55 * smoothstep(0., .04, abs(p.x)), d.y * .75, .15));
     }
-    float w = uBallA.x * clamp(aBody.z, 0., 1.);
+    float ripe = smoothstep(.60, .95, uBallA.x), w = ballShare(vec3(p.x, restY, p.z));
     if (uBallA.x > 0. && aBody.x < .5 && restY > .30 && restY < .95 && abs(p.x) < .26) {      // legs lead into the underside of the ball instead of running up its outside
       vec3 s2 = vec3(uBallB.x, uBallA.z, uBallB.x * .95), d2 = (p - vec3(0., uBallA.y, -.01)) / s2; float lid = -sqrt(max(0., 1. - min(d2.y * d2.y, 1.))), flat_ = length(d2.xz), room = max(.45, .80 * -lid), k2 = uBallA.x * smoothstep(-.10, .06, restY - (uBallA.y - uBallA.z)) * (1. - w);
-      if (d2.y > -1. && flat_ > room) p.xz = mix(p.xz, vec2(0., -.01) + d2.xz / flat_ * room * s2.xz, k2);
+      if (ripe > 0. && aBody.y < 1.17) { vec2 c = vec2(p.x < 0. ? -.092 : .092, .030); p.xz = c + (p.xz - c) * (1. - .16 * smoothstep(0., .25, ripe) * smoothstep(.64, .72, restY)); }      // the tops of her legs stay inside the shorts while those roll up
+      if (d2.y > -1. && flat_ > room) p.xz = mix(p.xz, vec2(0., -.01) + d2.xz / flat_ * room * s2.xz, k2 * ripe);
     }
     if (w <= 0.) return;
     vec3 middle = vec3(0., uBallA.y, -.01), size = vec3(uBallB.x, uBallA.z, uBallB.x * .95);
@@ -113,7 +119,13 @@ export const BODY_LIB = `
     // A skirt does not close underneath: it drops from where the ball starts to turn under.
     float lie = aBody.y > 1.165 && aBody.y < 1.18 ? mix(.25, 1., smoothstep(.995, .93, restY)) : aBody.y > 1.20 && aBody.y < 1.22 ? mix(1., .40, smoothstep(1.22, 1.30, restY)) + .50 * smoothstep(1.31, 1.345, restY) : 1.;      // waistband and straps press in close
     vec3 on = middle + d * size * (1. + .07 * lie * min(aBody.y - 1., .5)); if (fall > 0.) { on.xz *= 1. - .35 * fall; on.y -= fall; d = normalize(vec3(az.x, -.10, az.y)); }
-    p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), smoothstep(0., .62, w))); p += uJig.xyz * w * (.55 + .45 * d.y);
+    if (aBody.y > 1.33 && aBody.y < 1.66 && restY < 1.) {      // never narrower than her hips and thighs, which keep their own shape until the ball surrounds them
+      float hold = smoothstep(1., .93, restY), away = length(on.xz - middle.xz); on.xz = middle.xz + (on.xz - middle.xz) * mix(1., max(1., (length(p.xz - middle.xz) + .020 + .040 * (1. - ripe)) / max(away, 1e-4)), hold); }
+    p = mix(p, on, w); n = normalize(mix(n, normalize(d / size), smoothstep(0., .62, w)));
+    if (ripe < 1. && aBody.y > 1.33 && aBody.y < 1.66 && restY < 1.08) {      // the same where the skirt has slid down over her hips
+      vec2 q = p.xz - vec2(0., .030); float len = max(length(q), 1e-4), more = (aBody.y - 1.34) * .10; vec2 e = abs(q) / len / (vec2(.212, .180) + more); e *= e; e *= e;
+      float need = pow(e.x + e.y, -.25) + .014; p.xz += q / len * max(0., need - len) * .62 * smoothstep(1.00, .86, p.y) * smoothstep(.10, .50, uBallA.x) * (1. - ripe);      // part of the way, so overlapping flaps stay apart
+    } p += uJig.xyz * w * (.55 + .45 * d.y);
   }`;
 
 const TORSO = ['hips', 'spine', 'waist', 'chest', 'upperChest', 'clavicleL', 'clavicleR', 'capeL', 'capeR'];
