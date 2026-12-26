@@ -139,7 +139,7 @@ async function start() {
   const atCauldron = (e: PointerEvent) => { if (!shop.shelvesShown) return false; ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); return ray.intersectObject(shop.cauldron.hit, false).length > 0; };
   const slotAt = (e: PointerEvent) => { if (!shop.shelvesShown) return undefined; ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ptr, stage.camera); const i = ray.intersectObjects(shop.slots.filter((s) => s.filled).map((s) => s.hit), false)[0]?.object.userData.slot as number | undefined; return i === undefined ? undefined : ui.page * PER_SHELF + i; };
   // One finger turns the camera, two pinch to zoom and slide the view, and a press that stays put picks a bottle.
-  const fingers = new Map<number, { x: number; y: number }>(); let hold: { id: number; x: number; y: number; px: number; py: number; t: number; moved: boolean } | null = null, pinching = false;
+  let lookedAround = false; const fingers = new Map<number, { x: number; y: number }>(); let hold: { id: number; x: number; y: number; px: number; py: number; t: number; moved: boolean } | null = null, pinching = false;
   const grip = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / innerWidth - 1, y: 1 - (a.y + b.y) / innerHeight, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || fingers.size > 1) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId);
@@ -148,10 +148,10 @@ async function start() {
   });
   canvas.addEventListener('pointermove', (e) => {
     const f = fingers.get(e.pointerId); if (!f) { if (e.pointerType === 'mouse' && !fingers.size) canvas.classList.toggle('pick', slotAt(e) !== undefined || atCauldron(e)); return; }
-    if (pinching) { if (fingers.size < 2) return; const a = grip(); f.x = e.clientX; f.y = e.clientY; const b = grip(); stage.pinch(b.d / a.d, a.x, a.y, b.x - a.x, b.y - a.y); return; }
+    if (pinching) { lookedAround = true; if (fingers.size < 2) return; const a = grip(); f.x = e.clientX; f.y = e.clientY; const b = grip(); stage.pinch(b.d / a.d, a.x, a.y, b.x - a.x, b.y - a.y); return; }
     f.x = e.clientX; f.y = e.clientY; if (e.pointerId !== hold?.id) return;
     if (!hold.moved) { if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 8) return; hold.moved = true; stage.grab(); canvas.classList.add('turning'); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp; return; }
-    const span = Math.min(innerWidth, 900) * Math.sqrt(Math.max(1, stage.zoom)); stage.drag(-(e.clientX - hold.px) / span * Math.PI * 1.15, (e.clientY - hold.py) / Math.min(innerHeight, 700) * 1.1, (e.timeStamp - hold.t) / 1000); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp;
+    lookedAround = true; const span = Math.min(innerWidth, 900) * Math.sqrt(Math.max(1, stage.zoom)); stage.drag(-(e.clientX - hold.px) / span * Math.PI * 1.15, (e.clientY - hold.py) / Math.min(innerHeight, 700) * 1.1, (e.timeStamp - hold.t) / 1000); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp;
   });
   const letGo = (e: PointerEvent) => {
     if (!fingers.delete(e.pointerId)) return;
@@ -161,7 +161,7 @@ async function start() {
   };
   canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
   // Trackpad pinches arrive as a wheel with Ctrl held, in much smaller steps.
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); const step = clamp(e.deltaY * (e.deltaMode ? 30 : 1) * (e.ctrlKey ? .010 : .0016), -.5, .5); stage.pinch(Math.exp(-step), e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); lookedAround = true; const step = clamp(e.deltaY * (e.deltaMode ? 30 : 1) * (e.ctrlKey ? .010 : .0016), -.5, .5); stage.pinch(Math.exp(-step), e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }, { passive: false });
   for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault());      // Safari's own page zoom
   const pickSlot = (s: number) => (document.querySelectorAll('#inventory button')[s % PER_SHELF] as HTMLButtonElement).click();
 
@@ -180,7 +180,7 @@ async function start() {
           wobble = ['01', '02', '03', '04', '05', '07', '08', '10', '11', '13', '15', '16', '21', '26', '36'].includes(e.potion) ? 1 : .4; play(onOnset(e.potion, { ...ctx, height: sim.height(shape) * (e.potion === '01' ? 1 + e.dose : 1) })); break;
         case 'observed':
           if (save.discover(e.potion, e.dose)) {
-            sound.play('chime'); firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); const more = save.unlock();
+            sound.play('chime'); firstSeen.add(e.uid); ui.notice(`New journal entry: ${byId[e.potion].name}`); if (save.known === 1 && !lookedAround) ui.notice(matchMedia('(pointer: coarse)').matches ? 'Swipe to walk around Tessa. Pinch to come closer.' : 'Drag to walk around Tessa. Scroll to come closer.', 5600); const more = save.unlock();
             if (more) { sound.play('shelf', { delay: .45 }); photograph(); stockPage(); ui.notice(`${more} new bottles have turned up. Shelf ${ui.ownPages} is open.${save.known === 35 ? ' You can now drink concentrated doses.' : ''}`, 5200); quip(LINES.shelf[0], 'curious', 'clasp', 'shelf'); }
             ui.refresh();
           }

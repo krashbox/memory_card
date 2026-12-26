@@ -81,6 +81,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Changes she takes part in.** Swelling up tips her from foot to foot with her arms out for balance; growing muscle comes in surges, and she hunches and closes her fists at each one. The garden well steps aside when it would stand between her and the camera.
 
+**Played as a newcomer on a phone-sized screen.** After the first discovery a one-time note says how to turn the camera and come closer, unless the player already has. Long potion names fit their boxes on the brewing page. While her feet grow she lifts one after the other, and a growing head sways on her neck.
+
 **Known rough spots.** With legs three times as long, her knees reach past the hem of a long skirt when she sits cross-legged.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
