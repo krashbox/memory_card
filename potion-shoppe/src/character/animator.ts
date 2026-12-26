@@ -263,7 +263,7 @@ export class Animator {
     const by = this.tessa.rig.by, s = S === 'L' ? 1 : -1, hip = by['thigh' + S].P, y = .052 * by['shin' + S].girth, F = footSize(shape.feet), sole = by.footL.rest.y * F;
     switch (p) {
       case 'sit': return S === 'L' ? { p: V(hip.x + .50 * L, y, hip.z - .06 * L), pole: V(.62, .22, .9) } : { p: V(hip.x + .56 * L, y, hip.z + .14 * L), pole: V(.42, .30, 1) };
-      case 'crossed': return { p: V(-s * (.13 - .05 * this.tented) * L, y + (S === 'L' ? .055 : 0), hip.z + ((S === 'L' ? .24 : .32) - .05 * this.tented) * L), pole: V(s, .30, .55) };
+      case 'crossed': return { p: V(-s * (.13 - .05 * this.tented - .17 * this.tented * clamp(footSize(shape.feet) - 1, 0, 1.4)) * L, y + (S === 'L' ? .055 : 0), hip.z + ((S === 'L' ? .24 : .32) - .05 * this.tented) * L), pole: V(s, .30, .55) };
       case 'knees': return { p: V(s * .065 * Math.max(1, F * .8), sole, hip.z + .33 * L), pole: V(s * .04, 1, .35) };
       case 'kneel': { const at = .058 * by['shin' + S].girth, A = by['shin' + S].rest.distanceTo(by['thigh' + S].rest) * L, B = by['foot' + S].rest.distanceTo(by['shin' + S].rest) * L; return { p: V(s * .066, at, hip.z + Math.sqrt(Math.max(.01, A * A - (hip.y - at) ** 2)) - B), pole: V(-s * .03, -.35, 1) }; }
       case 'crouch': return { p: V(s * .072 * Math.max(1, F * .8), sole, hip.z + .10 * L), pole: V(s * .02 - .22, .3, 1) };
