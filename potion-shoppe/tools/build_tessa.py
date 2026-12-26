@@ -486,6 +486,8 @@ tr = offset(tr, .0022 + smooth(.175, .230, y) * (.0180 + .0035 * smooth(.95, 1.0
 st_ = cKDTree(sh_.v); ti_ = np.where(y > .70)[0]
 for _ in range(4):      # stays outside the shorts everywhere
     d_, i_ = st_.query(tr.v[ti_], k=4); gap = ((tr.v[ti_][:, None] - sh_.v[i_]) * sh_.n[i_]).sum(2); f_ = np.zeros((len(tr.v), 1)); f_[ti_, 0] = np.where(d_[:, 0] < .05, np.clip(.010 - gap.min(1), 0, .006), 0); tr.v += f_ * tr.n; tr.relax(1, .3, smooth(.70, .74, tr.v[:, 1]) * (1 - smooth(1.0, 1.03, tr.v[:, 1]))); tr.normals()
+# gathered in under the belt, so that the waistband never shows through it
+tt_ = np.arctan2(tr.v[:, 0], tr.v[:, 2]); rr_ = np.hypot(tr.v[:, 0], tr.v[:, 2]); ty_ = tr.v[:, 1]; most = beltR(tt_, np.maximum(ty_, 1.026)) + .0215; ks_ = smooth(.996, 1.020, ty_) * (rr_ > most); tr.v[:, [0, 2]] = np.stack([np.sin(tt_), np.cos(tt_)], 1) * (rr_ + (most - rr_) * ks_)[:, None]; tr.normals()
 crease = np.exp(-((an_ + .1) / .10) ** 2) * smooth(.24, .3, y) * (1 - smooth(.72, .80, y)); tr.uv = np.stack([np.clip(rumple * -1, 0, 1) * .62 + .0 * crease, np.clip((1.046 - y) / .95, 0, .94)], 1)
 out['trousers'] = (tr, 'cloth')
 

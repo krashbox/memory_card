@@ -43,7 +43,7 @@ export const FABRICS: Record<string, Fabric> = {
     fray: .012,
     hole: `${side} float h = gap(m, vec3(.115, .481, .097), vec3(.050, .034, .07) * k * s); h = max(h, gap(m, vec3(.113, .641, .123), vec3(.032, .045, .06) * max(0., k - .25) * 1.33 * (1.75 - s)));
       float out_ = mix(.150, .086, smoothstep(.05, .75, p.y)); if (m.x > out_ && p.y < .78) h = max(h, slit((.10 + .62 * k * s - p.y) / (.62 * k + .001), p.z - .025, .034 * k)); h = max(h, gap(m, vec3(.149, .276, -.034), vec3(.036, .070, .05) * k));`,
-    displace: 'transformed.y += uTaut * .020 * smoothstep(.35, .10, position.y);', crease: [.10, .80, .06],
+    displace: 'transformed.y += uTaut * .020 * smoothstep(.35, .10, position.y);', crease: [.185, .50, .045],
   },
   skirt: {
     fray: .013,

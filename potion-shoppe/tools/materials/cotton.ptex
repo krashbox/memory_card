@@ -1,0 +1,97 @@
+{
+ "type": "graph",
+ "name": "cotton",
+ "label": "Graph",
+ "node_position": {
+  "x": 0,
+  "y": 0
+ },
+ "parameters": {},
+ "nodes": [
+  {
+   "name": "Material",
+   "type": "material",
+   "node_position": {
+    "x": 900,
+    "y": 0
+   },
+   "parameters": {
+    "albedo_color": {
+     "a": 1,
+     "b": 1,
+     "g": 1,
+     "r": 1,
+     "type": "Color"
+    },
+    "ao_light_affect": 1,
+    "depth_scale": 1,
+    "emission_energy": 1,
+    "metallic": 0,
+    "normal_scale": 1,
+    "resolution": 1,
+    "roughness": 1,
+    "size": 10,
+    "subsurf_scatter_strength": 0
+   }
+  },
+  {
+   "name": "weave",
+   "type": "weave",
+   "node_position": {
+    "x": 0,
+    "y": 0
+   },
+   "parameters": {
+    "columns": 36,
+    "rows": 36,
+    "width": 0.86
+   }
+  },
+  {
+   "name": "slub",
+   "type": "noise_anisotropic",
+   "node_position": {
+    "x": 220,
+    "y": 90
+   },
+   "parameters": {
+    "scale_x": 10,
+    "scale_y": 128,
+    "smoothness": 1,
+    "interpolation": 1
+   }
+  },
+  {
+   "name": "out",
+   "type": "blend",
+   "node_position": {
+    "x": 440,
+    "y": 180
+   },
+   "parameters": {
+    "blend_type": 0,
+    "amount": 0.42
+   }
+  }
+ ],
+ "connections": [
+  {
+   "from": "slub",
+   "from_port": 0,
+   "to": "out",
+   "to_port": 0
+  },
+  {
+   "from": "weave",
+   "from_port": 0,
+   "to": "out",
+   "to_port": 1
+  },
+  {
+   "from": "out",
+   "from_port": 0,
+   "to": "Material",
+   "to_port": 0
+  }
+ ]
+}

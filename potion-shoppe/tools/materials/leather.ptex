@@ -1,0 +1,140 @@
+{
+ "type": "graph",
+ "name": "leather",
+ "label": "Graph",
+ "node_position": {
+  "x": 0,
+  "y": 0
+ },
+ "parameters": {},
+ "nodes": [
+  {
+   "name": "Material",
+   "type": "material",
+   "node_position": {
+    "x": 900,
+    "y": 0
+   },
+   "parameters": {
+    "albedo_color": {
+     "a": 1,
+     "b": 1,
+     "g": 1,
+     "r": 1,
+     "type": "Color"
+    },
+    "ao_light_affect": 1,
+    "depth_scale": 1,
+    "emission_energy": 1,
+    "metallic": 0,
+    "normal_scale": 1,
+    "resolution": 1,
+    "roughness": 1,
+    "size": 10,
+    "subsurf_scatter_strength": 0
+   }
+  },
+  {
+   "name": "cells",
+   "type": "voronoi",
+   "node_position": {
+    "x": 0,
+    "y": 0
+   },
+   "parameters": {
+    "scale_x": 26,
+    "scale_y": 26,
+    "stretch_x": 1,
+    "stretch_y": 1,
+    "intensity": 0.9,
+    "randomness": 0.85
+   }
+  },
+  {
+   "name": "creases",
+   "type": "voronoi",
+   "node_position": {
+    "x": 220,
+    "y": 90
+   },
+   "parameters": {
+    "scale_x": 9,
+    "scale_y": 9,
+    "stretch_x": 1,
+    "stretch_y": 0.7,
+    "intensity": 1.1,
+    "randomness": 1
+   }
+  },
+  {
+   "name": "both",
+   "type": "blend",
+   "node_position": {
+    "x": 440,
+    "y": 180
+   },
+   "parameters": {
+    "blend_type": 0,
+    "amount": 0.35
+   }
+  },
+  {
+   "name": "wear",
+   "type": "perlin",
+   "node_position": {
+    "x": 660,
+    "y": 0
+   },
+   "parameters": {
+    "scale_x": 6,
+    "scale_y": 6,
+    "iterations": 3,
+    "persistence": 0.5
+   }
+  },
+  {
+   "name": "out",
+   "type": "blend",
+   "node_position": {
+    "x": 880,
+    "y": 90
+   },
+   "parameters": {
+    "blend_type": 0,
+    "amount": 0.22
+   }
+  }
+ ],
+ "connections": [
+  {
+   "from": "creases",
+   "from_port": 1,
+   "to": "both",
+   "to_port": 0
+  },
+  {
+   "from": "cells",
+   "from_port": 1,
+   "to": "both",
+   "to_port": 1
+  },
+  {
+   "from": "wear",
+   "from_port": 0,
+   "to": "out",
+   "to_port": 0
+  },
+  {
+   "from": "both",
+   "from_port": 0,
+   "to": "out",
+   "to_port": 1
+  },
+  {
+   "from": "out",
+   "from_port": 0,
+   "to": "Material",
+   "to_port": 0
+  }
+ ]
+}

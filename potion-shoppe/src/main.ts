@@ -234,7 +234,7 @@ async function start() {
     const due = queue.filter((b) => b.at <= clock); queue = queue.filter((b) => b.at > clock);
     for (const b of due) {
       const left = b.line ? voice.left : 0; if (!b.only) beat = { ...b, until: clock + b.hold }; if (!b.line) continue;
-      if (left > .05 && left < 1.1 && !b.only) { queue.push({ ...b, at: clock + left + .12, only: true }); continue; }   // she finishes what she was saying before she goes on
+      if (left > .05 && left < (b.mood === 'panicked' ? .35 : 2.6) && !b.only) { queue.push({ ...b, at: clock + left + .12, only: true }); continue; }   // she finishes what she was saying before she goes on, unless she is startled
       saidAt = clock; const long = voice.say(b.line, shape.scale, shape.tempo); ui.say(b.line, long); talkUntil = clock + (long || Math.min(2.4, .5 + b.line.length * .045));
     }
     dir.voice = voice.update(dt, shape.scale, shape.tempo); if (beat && beat.until < clock) beat = null;

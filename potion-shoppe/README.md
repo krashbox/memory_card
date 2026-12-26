@@ -40,6 +40,8 @@ Twelve potions are on the shelves at first. More arrive at 10, 20 and 35 discove
 
 Sound effects are made in code and start after the first tap or key press; `M` or the menu turns them off. Three little stings (a secret combination, a new shelf, a new brew) were designed with [jsfxr](https://github.com/chr15m/jsfxr).
 
+**Cloth.** The faint weave and leather grain on her clothes come from three materials in `tools/materials`, made with [Material Maker](https://github.com/RodZill4/material-maker). `tools/cloth.py` explains how to export and repack them.
+
 **Her voice.** Every line Tessa can say was recorded in advance with [Kokoro](https://github.com/hexgrad/kokoro) (Apache 2.0, voice `af_heart`), so nothing is generated or sent anywhere while you play. Her mouth follows the recording, and her voice gets lower and slower as she grows, higher and quicker as she shrinks. The menu turns it off. After changing any of her lines, run `python tools/voice.py`; it records only what is new, and a unit test fails if a line has no recording.
 
 Keyboard: arrows choose a bottle, `Page Up` and `Page Down` change shelves, `Q` `E` `W` `S` move the camera and `C` returns it, `[` `]` change the dose, `D` drinks, `N` neutralizes, `J` opens the journal, `B` opens the cauldron, `X` opens the sandbox, `+` and `-` zoom. The menu has a height readout, reduced motion, a bottle list, mending, room restoration and a scene reset.
