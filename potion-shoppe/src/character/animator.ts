@@ -71,12 +71,15 @@ export class Animator {
       by['thigh' + S].length = by['shin' + S].length = legs; by['upperArm' + S].length = by['forearm' + S].length = shape.arms * (1 + rub * (.22 + .20 * Math.sin(t * 3.3 + ph) * still));
       const thin = .12 * Math.min(1, rub) - .22 * THREE.MathUtils.smoothstep(shape.arms, 1.3, 3.2);
       by['upperArm' + S].girth = 1 + .25 * m + .95 * swell + 1.9 * plump - thin + (heft > 0 ? .36 : .14) * heft; by['forearm' + S].girth = 1 + .27 * m + .70 * swell + 1.6 * plump - thin + (heft > 0 ? .28 : .12) * heft; by['thigh' + S].girth = 1 + .17 * m + .80 * swell + .70 * plump + .13 * Math.min(0, heft); by['shin' + S].girth = 1 + .22 * m + .65 * swell + 1.15 * plump + .12 * Math.min(0, heft); by['clavicle' + S].girth = 1 + .20 * m;
+      // Past the first bottle her arms grow with the ball, in the proportions they have on it then; only thicker, they would fold up into boxes. Her hands grow a little less.
+      const whole = Math.pow(Math.max(1, shape.inflate), .6); if (whole > 1) { const over = .95 * (swell - 1), A = by['upperArm' + S], B = by['forearm' + S]; A.grow *= whole; A.girth -= over; B.girth -= over * .70 / .95; by['hand' + S].grow *= Math.pow(whole, -.35); }
       by['hand' + S].grow *= 1 + .12 * Math.min(m, 3) + .30 * plump; by['foot' + S].grow *= 1 + .16 * plump;
       // Arms sit on the shoulders of the ball, legs come out of the bottom of it.
       const o = S === 'L' ? 1 : -1, a = by['upperArm' + S], h = by['thigh' + S];
       a.shift.set(o * (.036 * m + .036 * fat), .004 * m, 0); a.shift.lerp(V(o * ball.wide * .80 - a.rest.x, ball.middle + ball.tall * .50 - a.rest.y, 0), ball.blend); h.shift.set(o * (ball.blend * ball.wide * .10 + .075 * plump + .008 * m + .026 * fat + .010 * glass[1]), -ball.raise - .05 * plump, 0);
     }
-    by.hips.girth = 1 + .13 * m; by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
+    by.hips.girth = 1 + .13 * m * (1 - ball.blend);      // the ball hangs from this bone and already has its full size
+    by.spine.girth = 1 + .10 * m; by.waist.girth = 1 + .10 * m; by.chest.girth = 1 + .21 * m; by.upperChest.girth = 1 + .23 * m; by.neck.girth = 1 + .22 * m + .12 * f + .16 * heft; by.head.grow = shape.head; by.head.shift.y = .055 * (shape.head - 1); by.tail1.shift.z = -ball.blend * Math.max(0, ball.wide - .13);
     this.tessa.body.uniforms.uBallA.value.set(ball.blend, ball.middle, ball.tall); this.tessa.body.uniforms.uBallB.value.set(ball.wide, 0); this.tessa.body.uniforms.uBuild.value.set(shape.muscle <= 1 ? 1.35 * m : 1.35 + .85 * (1 - Math.exp(1 - shape.muscle)), heft); this.tessa.body.uniforms.uFoot.value = Math.max(1, rise); this.tessa.body.uniforms.uGlass.value.set(glass[0], glass[1]); this.tessa.gloss.value = Math.min(1, plump * 1.5);
     const cat = Math.max(shape.cat, .001); by.tail1.grow = cat;
     this.tessa.setCat(shape.cat > .01);

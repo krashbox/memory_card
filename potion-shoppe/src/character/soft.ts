@@ -15,10 +15,10 @@ export class Carry {
   /** Gravity as she feels it, less the ordinary pull the resting pose already allows for. */
   readonly pull = V(); /** 0 upright, 1 upside down */ over = 0;
   /** Big things swing slowly. */ pace = 1; /** The frame jumped, so points should start afresh. */ jumped = true;
-  readonly q = new THREE.Quaternion(); readonly qi = new THREE.Quaternion(); readonly at = V(); size = 1;
+  readonly q = new THREE.Quaternion(); readonly qi = new THREE.Quaternion(); readonly at = V(); size = 1; /** How the whole figure is squashed. Everything here is worked out on the round figure and squashed again when drawn. */ readonly squash = V(1, 1, 1);
   private pq = new THREE.Quaternion(); private pat = V(); private psize = 0;
   begin(root: THREE.Matrix4, size: number) {
-    this.pq.copy(this.q); this.pat.copy(this.at); this.psize = this.size; root.decompose(this.at, this.q, V()); this.size = size; this.qi.copy(this.q).invert();
+    this.pq.copy(this.q); this.pat.copy(this.at); this.psize = this.size; root.decompose(this.at, this.q, this.squash); this.squash.divideScalar(size); this.size = size; this.qi.copy(this.q).invert();
     const g = DOWN.clone().applyQuaternion(this.qi); this.pull.copy(g).sub(DOWN).multiplyScalar(9.8); this.over = clamp((1 + g.y) / 2, 0, 1); this.pace = clamp(Math.pow(size, -.4), .30, 1.7);
     this.jumped = this.first || this.at.distanceTo(this.pat) > .8 * size || Math.abs(Math.log(size / this.psize)) > .5; this.first = false;
   }
@@ -50,7 +50,7 @@ class Strand {
 
 const COLS = 24, ROWS = 8, LAP = [7, 16], OUT = V(0, .7, .7), v0 = V();
 /** GLSL that keeps loose things on top of her arms. */
-export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC;
+export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC; uniform vec3 uArmThin, uArmAt;
   // How far cloth at p must move outward to lie on top of her arms, falling away from them like a tent.
   float armLift(vec3 p) {
     if (uArmC.w <= 0.) return 0.; vec3 n = normalize(p - uArmC.xyz); float h = -uArmC.w;
@@ -60,7 +60,9 @@ export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC;
     }
     return h;
   }
-  vec3 armOver(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * max(armLift(p), 0.) : vec3(0.); }
+  vec3 armRound(vec3 p) { return uArmAt + (p - uArmAt) * uArmThin; }      // however flat or squashed she is, distances to her arms are measured on the round figure
+  vec3 armPush(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * max(armLift(p), 0.) : vec3(0.); }
+  vec3 armOver(vec3 q) { return armPush(armRound(q)) / uArmThin; }
 `;
 /** GLSL shared by the cloth, its outline and its shadow. */
 export const DROP_LIB = `
@@ -68,7 +70,7 @@ export const DROP_LIB = `
 ${ARM_LIB}
   void armTurn(vec3 p, inout vec3 n) {
     if (uArmC.w <= 0.) return; float e = .006 * uArmC.w; vec3 a = normalize(cross(abs(n.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n)), b = cross(n, a);
-    vec3 q = p + armOver(p), qa = p + a * e; qa += armOver(qa) - q; vec3 qb = p + b * e; qb += armOver(qb) - q; vec3 m = cross(qa, qb); if (dot(m, m) > 1e-20) n = normalize(mix(n, normalize(m), .8));
+    p = armRound(p); vec3 q = p + armPush(p), qa = p + a * e; qa += armPush(qa) - q; vec3 qb = p + b * e; qb += armPush(qb) - q; vec3 m = cross(qa, qb); if (dot(m, m) > 1e-20) n = normalize(mix(n, normalize(m), .8));
   }
   vec3 dropAt(vec2 q) { return texture2D(uDrop, vec2(q.x, (clamp(q.y, 0., 1.) * ${ROWS - 1}. + .5) / ${ROWS}.)).xyz; }
   void dropTurn(inout vec3 n) {
@@ -103,12 +105,12 @@ class Drape {
       for (let i = 0; i < lp.count; i++) l.set([turn(lp.getX(i), lp.getZ(i)), 1, Math.min(1, Math.hypot(lp.getX(i), lp.getZ(i)) / (far * .8))], i * 3); lining.geometry.setAttribute('aDrop', new THREE.BufferAttribute(l, 3));
     }
     this.map = new THREE.DataTexture(this.data, COLS, ROWS, THREE.RGBAFormat, THREE.HalfFloatType); this.map.wrapS = THREE.RepeatWrapping; this.map.magFilter = this.map.minFilter = THREE.LinearFilter; this.map.needsUpdate = true;
-    this.uniforms = { uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
+    this.uniforms = { uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uArmThin: { value: V(1, 1, 1) }, uArmAt: { value: V() }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
   }
   /** `ease` fades the simulation out where a potion has given the cloth a shape of its own. */
   update(dt: number, c: Carry, balls: Ball[], floor: number, ease: number, calm: boolean) {
     const k = DRAPES[this.name], on = this.mesh.visible && ease > .01; this.uniforms.uDropK.value.x = on ? ease * c.size : 0; if (!on) { this.p.length = 0; return; }
-    const T = this.nodes.map((i, n) => this.mesh.getVertexPosition(i, this.T[n] ??= V()).sub(c.at).applyQuaternion(c.qi).divideScalar(c.size)), fresh = c.jumped || !this.p.length;
+    const T = this.nodes.map((i, n) => this.mesh.getVertexPosition(i, this.T[n] ??= V()).sub(c.at).applyQuaternion(c.qi).divideScalar(c.size).divide(c.squash)), fresh = c.jumped || !this.p.length;
     T.forEach((t, i) => (this.skin[i] ??= V()).copy(t));
     if (this.lap > .01 && !k.open) for (let r = k.pinned; r < ROWS; r++) { const a = this.skin[r * COLS + LAP[0]], b = this.skin[r * COLS + LAP[1]]; for (let q = LAP[0] + 1; q < LAP[1]; q++) { const f = (q - LAP[0]) / (LAP[1] - LAP[0]), t = T[r * COLS + q]; v0.lerpVectors(a, b, f).addScaledVector(OUT, .10 * a.distanceTo(b) * Math.sin(f * Math.PI)); if (this.name === 'skirt_long') { t.lerp(v0, this.lap); continue; } v0.sub(t); const sunk = v0.dot(OUT); if (sunk > 0) t.addScaledVector(OUT, sunk * this.lap); } }
     if (fresh) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else this.p.forEach((p, i) => { c.over_(p); c.over_(this.o[i]); });
@@ -127,7 +129,7 @@ class Drape {
         const f = (Math.floor(i / COLS) - k.pinned + 1) / (ROWS - k.pinned), most = f * lerp(k.stray, k.strayOver, c.over); v.copy(p[i]).sub(T[i]); if (v.length() > most) p[i].copy(T[i]).add(v.setLength(most)); if (p[i].y < floor) p[i].y = Math.min(floor, T[i].y);
       }
     }
-    const H = THREE.DataUtils.toHalfFloat; for (let i = 0; i < p.length; i++) { v.copy(p[i]).sub(this.skin[i]).applyQuaternion(c.q); this.data[i * 4] = H(v.x); this.data[i * 4 + 1] = H(v.y); this.data[i * 4 + 2] = H(v.z); } this.map.needsUpdate = true;
+    const H = THREE.DataUtils.toHalfFloat; for (let i = 0; i < p.length; i++) { v.copy(p[i]).sub(this.skin[i]).multiply(c.squash).applyQuaternion(c.q); this.data[i * 4] = H(v.x); this.data[i * 4 + 1] = H(v.y); this.data[i * 4 + 2] = H(v.z); } this.map.needsUpdate = true;
   }
 }
 
@@ -150,7 +152,7 @@ export class Soft {
     const by = tessa.rig.by, chain = (n: string, k: number) => Array.from({ length: k }, (_, i) => by[n + (i + 1)]);
     this.hair = ['hairB', 'hairL', 'hairR'].map((n) => new Strand(chain(n, 4), 2, [13, 5], .06)); this.tail = new Strand(chain('tail', 6), 2, [12, 6], .5);
     this.drapes = Object.entries(DRAPES).map(([n, d]) => new Drape(n, tessa.meshes[n], d.lining ? tessa.meshes[d.lining] : undefined));
-    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], d.uniforms); { const { uArmA, uArmB, uArmC } = this.drapes[0].uniforms; Object.assign(tessa.arms, { uArmA, uArmB, uArmC, uArmHair: { value: 1 } }); }
+    for (const d of this.drapes) for (const n of [d.name, DRAPES[d.name].lining]) if (n) Object.assign(tessa.drop[n], d.uniforms); { const { uArmA, uArmB, uArmC, uArmThin, uArmAt } = this.drapes[0].uniforms; Object.assign(tessa.arms, { uArmA, uArmB, uArmC, uArmThin, uArmAt, uArmHair: { value: 1 } }); }
   }
   /** Balls that stand in for her body, in her own frame: for hair and cloth to rest on, and for the room to bump into. */
   private body(scaleBall: number, middle: number) {
@@ -165,7 +167,7 @@ export class Soft {
   }
   /** Before the bones are written: hair, tail and wobble. */
   strands(dt: number, root: THREE.Matrix4, size: number, lift: number, ball: { wide: number; middle: number; blend: number }, soft: number, calm: boolean) {
-    this.carry.begin(root, size); { const m = this.tessa.meshes, u = this.tessa.body.uniforms, press = size * (.008 + .012 * u.uBuild.value.x + .03 * u.uBallA.value.x); this.tessa.under.bra.value = m.turtleneck.visible ? 0 : press; { const { by: J } = this.tessa.rig, odd = Math.abs(J.thighL.U / J.thighR.U - 1); this.tessa.under.skirt.value = size * .05 * THREE.MathUtils.smoothstep(odd, .02, .3); } this.tessa.under.shorts.value = m.turtleneck.visible || m.skirt.visible || m.skirt_long.visible || m.trousers.visible ? 0 : press; const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * size; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
+    this.carry.begin(root, size); { const e = root.elements, thin = Math.min(size, Math.hypot(e[8], e[9], e[10])), m = this.tessa.meshes, u = this.tessa.body.uniforms, press = thin * (.008 + .012 * u.uBuild.value.x + .03 * u.uBallA.value.x); this.tessa.under.bra.value = m.turtleneck.visible ? 0 : press; { const { by: J } = this.tessa.rig, odd = Math.abs(J.thighL.U / J.thighR.U - 1); this.tessa.under.skirt.value = thin * .05 * THREE.MathUtils.smoothstep(odd, .02, .3); } this.tessa.under.shorts.value = m.turtleneck.visible || m.skirt.visible || m.skirt_long.visible || m.trousers.visible ? 0 : press; const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * thin; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
     for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
@@ -175,7 +177,7 @@ export class Soft {
   private sleeves(ease: number) {
     const big = this.tessa.body.uniforms.uBuild.value.x; this.tessa.arms.uArmHair.value = Math.max(this.tessa.meshes.capelet.visible ? 1 : 0, big);      // hair also has to clear strong shoulders
     const { by } = this.tessa.rig, c = this.carry, u = this.drapes[0].uniforms, out = (p: THREE.Vector3) => p.multiplyScalar(c.size).applyQuaternion(c.q).add(c.at);
-    const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0);
+    const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0); u.uArmThin.value.set(1 / c.squash.x, 1 / c.squash.y, 1 / c.squash.z); u.uArmAt.value.copy(c.at);
     (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
       put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058 + .030 * big, .056 + .012 * big); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056 + .014 * big, .046 + .010 * big); });
   }

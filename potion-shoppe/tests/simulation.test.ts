@@ -254,6 +254,7 @@ describe('clothes answer every change of shape', () => {
     const round = after('19', 1).garments; for (const g of ['capelet', 'belt', 'turtleneck', 'skirt', 'tights', 'bootL', 'bootR'] as const) expect(round[g].broken, g).toBe(true); expect(round.hat.tear).toBe(0);
     const once = after('14', 1).garments; expect(once.turtleneck.tear).toBeGreaterThan(.4); expect(once.turtleneck.broken).toBe(false); expect(once.bootL.tear).toBeGreaterThan(0); const twice = after('14', 2).garments; for (const g of ['turtleneck', 'skirt', 'tights', 'bootL'] as const) expect(twice[g].broken, g).toBe(true);
   });
+  it('wings wider than the shop push the roof off, smaller ones do not', () => { expect(after('34', 6).damage.roof).toBe(false); const s = after('34', 12); expect(s.damage).toEqual({ beam: true, ceiling: true, roof: true }); expect(s.lift()).toBeGreaterThan(3.5); });
   it('wings tear the back of her knit', () => { const g = after('34', 1).garments; expect(g.turtleneck.tear).toBeGreaterThan(.2); expect(g.turtleneck.broken).toBe(false); });
   it('her feet never rise past her legs, however many bottles', () => { let last = 0; for (let n = 1; n <= 6; n++) { const s = after('10', n), up = s.height() - 1.6256; expect(up).toBeGreaterThan(last); last = up; } expect(last).toBeLessThan(1.6256); });
 });

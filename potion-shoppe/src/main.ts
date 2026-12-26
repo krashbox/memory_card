@@ -213,7 +213,7 @@ async function start() {
   const dir: Direction = { pose: 'rest', mood: 'neutral', look: V(0, 1.4, 5), talking: false, tip: 0, wobble: 0, calm: false, duck: 0 };
   const holdPos = V(), holdQ = new THREE.Quaternion(), rootM = new THREE.Matrix4(); let talkUntil = 0, lastW = 0, lastH = 0;
 
-  let firm = 0;
+  let firm = 0, risen = 0;
   function frame(dt: number, draw = true) {
     clock += dt; { const d = stage.yaw - lastYaw; lastYaw = stage.yaw; walked += Math.atan2(Math.sin(d), Math.cos(d)); sim.observe(walked, Math.cos(stage.yaw) < -.2); } sim.advance(dt); handleEvents(); if (clock > keptAt + 4) keepScene();
     if (cooking && clock >= cooking.at && !sim.drinking) {
@@ -225,6 +225,7 @@ async function start() {
       const k = calm() ? 1 : smoothstep(clock - recover.at, 0, .55);
       if (k >= 1) recover = null; else { shape = { ...exact, hairColor: recover.from.hairColor, eyeColor: recover.from.eyeColor, colorMix: recover.from.colorMix * (1 - k) }; for (const c of MULTIPLIED) shape[c] = recover.from[c] * Math.pow(exact[c] / recover.from[c], k); for (const c of ADDED) shape[c] = recover.from[c] * (1 - k); shape.outfit = recover.from.outfit; shape.outfitMix = recover.from.outfitMix * (1 - k); lift = recover.lift * (1 - k); }
     }
+    risen = recover || lift <= risen ? lift : risen + (lift - risen) * (1 - Math.exp(-4 * dt)); lift = risen;      // when what held her down breaks, she floats up rather than jumping there
     { const size = shape.scale, fill = shape.inflate + shape.plump + shape.heft * .6 + shape.muscle * .5; if (dt > .001) { sound.update(dt, size, heard ? Math.log2(size / heard.size) / dt : 0, heard ? (fill - heard.fill) / dt : 0, shop.cauldron.busy ? 1 : 0); heard = { size, fill }; } }
     const S = shape.scale, bob = lift > 0 ? Math.sin(clock * 1.5) * Math.min(.035 * S, lift * .4) * (calm() ? .3 : 1) : 0;
 
@@ -299,8 +300,8 @@ async function start() {
     const dockTop = document.getElementById('controls')!.getBoundingClientRect().top, inv = document.getElementById('inventory')!, portrait = h >= w;
     inv.classList.toggle('auto', w / h < 1.62);      // narrower than this, the outer bottles leave the frame
     const tray = inv.classList.contains('auto') || inv.classList.contains('open'), floorLine = ui.tuning && portrait ? document.getElementById('sandbox')!.getBoundingClientRect().top : tray ? inv.getBoundingClientRect().top : dockTop;
-    const above = turn > .02 ? 0 : Math.max(0, lift - 2.2 * (head - lift));      // follow her up once the floor is far below
-    stage.update(calm() ? dt * .6 : dt, w / h, Math.max(hatTop, wingTop) + bob - above, Math.max(spread, (.10 + .11 * footSize(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * handSize(shape.hands) * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? Math.max(.52, tessa.wings.wide * 1.04 * (1 + .55 * tessa.wings.fore / (tessa.wings.fore + 8 / S))) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above, fore);
+    const above = turn > .02 ? 0 : Math.max(0, Math.min(lift - 2.2 * (head - lift), shape.wings > .1 ? J.upperChest.bone.matrixWorld.elements[13] - (tessa.wings.low + .2) * S : Infinity));      // follow her up once the floor is far below
+    stage.update(calm() ? dt * .6 : dt, w / h, Math.max(hatTop, wingTop) + bob - above, Math.max(spread, (.10 + .11 * footSize(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * handSize(shape.hands) * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 * Math.pow(Math.max(1, shape.inflate), .6) : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? Math.max(.52, tessa.wings.wide * 1.06 + tessa.wings.fore * w / h / 4.6) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : .072, above, fore);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
     firm += ((sim.damage.roof ? 1 : 0) - firm) * (1 - Math.exp(-2 * dt)); shop.shadow(firm); sun.shadow.radius = 9 - 7 * firm;
     shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null, sim.height(shape)); ui.turned(stage.turned); ui.pose(sim.stance, sim.ducking);

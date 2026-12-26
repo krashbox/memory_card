@@ -32,7 +32,7 @@ export class Figure {
     const { tessa, animator } = this, S = shape.scale, pace = shape.tempo * (1 - .88 * smoothstep(shape.stone, .35, 1)), step = dt * pace; this.time += step;
     const k = this.stretch(shape, dir.calm), mid = .8 * S, up = lerp(place.lift + mid, place.footing - mid, place.turn);
     this.root.makeTranslation(place.x, up, 0).multiply(new THREE.Matrix4().makeRotationZ(place.turn * Math.PI)).multiply(new THREE.Matrix4().makeTranslation(0, -mid, 0)).scale(k.multiplyScalar(S));
-    tessa.rig.root.copy(this.root); tessa.dress(wardrobe, shape.outfit, shape.outfitMix);
+    tessa.thin.value = 1 + 24 * shape.flat; tessa.rig.root.copy(this.root); tessa.dress(wardrobe, shape.outfit, shape.outfitMix);
     animator.update(step, shape, place.turn > .02 ? 0 : place.lift / S, dir); animator.fitHat(place.headroom / S);
     const ball = ballOf(shape.inflate), jig = tessa.soft.jelly.at;
     tessa.soft.strands(step, this.root, S, place.lift / S, ball, Math.max(ball.blend * (1 + shape.inflate * .3), shape.plump, shape.heft, shape.gel), dir.calm);

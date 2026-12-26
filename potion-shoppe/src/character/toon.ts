@@ -48,6 +48,8 @@ export interface ToonOptions {
   nearer?: THREE.IUniform & { /** rest height where it fades out */ top?: number };
   /** Uniforms of her arms, for hair that must stay on top of a sleeve or a lifted capelet. */
   arms?: Record<string, THREE.IUniform>;
+  /** How many times thinner than herself she is, front to back. */
+  thin?: THREE.IUniform<number>;
   /** The mesh carries its rest pose in `aRest`, because its own positions have been moved. */
   rest?: boolean;
 }
@@ -59,7 +61,7 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
   if (cage) vs = vs.replace('#include <common>', `#include <common>\nuniform vec3 uCageSize;\n${CAGE_LIB}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${normals ? 'transformed = cageP;' : '{ vec3 cn = vec3(0., 1., 0.); cage(transformed, cn); }'}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 cageP; cage(cageP, objectNormal);');
   return vs;
 }
-const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) transformed += normalize(transformed - uArmC.xyz) * min(uArmHair, 1.) * clamp(.013 * uArmC.w + .72 * armLift(transformed), 0., (.08 + .04 * max(0., uArmHair - 1.)) * uArmC.w) * smoothstep(1.435, 1.36, position.y);');
+const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) { vec3 ap = armRound(transformed), am = normalize(ap - uArmC.xyz) * min(uArmHair, 1.) * clamp(.013 * uArmC.w + .72 * armLift(ap), 0., (.08 + .04 * max(0., uArmHair - 1.)) * uArmC.w) * smoothstep(1.435, 1.36, position.y); transformed += am / uArmThin; }');
 const NEARER = (top = 1.435) => '\n{ float nk = uNearer * smoothstep(' + top.toFixed(3) + ', ' + (top - .05).toFixed(3) + ', position.y); vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
@@ -98,9 +100,9 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
     color: o.color, side: o.side ?? THREE.FrontSide, vertexColors: o.vertexColors ?? false,
   });
   const back = { value: new THREE.Color(o.back ?? o.color) };
-  const bias = { value: o.bias ?? 0 };
+  const bias = { value: o.bias ?? 0 }, thin = o.thin ?? { value: 1 };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, o.uniforms, o.body, o.drop, o.cage, { uBack: back, uBias: bias, uTime: toonGlobals.uTime });
+    Object.assign(s.uniforms, o.uniforms, o.body, o.drop, o.cage, { uBack: back, uBias: bias, uTime: toonGlobals.uTime, uThin: thin });
     const decl = Object.entries(o.uniforms ?? {}).map(([k, u]) => `uniform ${glslType(u.value)} ${k};`).join('\n'), move = (o.fabric?.displace ?? '') + (o.displace ?? '');
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vToonUv; varying vec3 vToonN; varying vec3 vToonV; varying vec3 vRest;\n${o.rest ? 'attribute vec3 aRest;' : ''}\n${move || o.after ? decl : ''}\n${o.fabric?.displace ? FABRIC_LIB : ''}\n${o.body ? BODY_LIB : ''}`)
@@ -109,6 +111,8 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = ${o.rest ? 'aRest' : 'position'}; ${o.body ? 'transformed = shapedP;' : move}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvToonN = normalize(normalMatrix * objectNormal); vToonV = -mvPosition.xyz;\n#ifdef TOON_UV\nvToonUv = uv;\n#else\nvToonUv = vec2(0.);\n#endif');
     s.vertexShader = soften(s.vertexShader, o.drop, o.cage);
+    // Pressed flat as paper she is still drawn as if round: her light and shadow stay where they were.
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uThin;').replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\n#ifdef USE_SKINNING\nobjectNormal.z *= uThin;\n#endif');
     if (o.nearer) { s.uniforms.uNearer = o.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace('#include <project_vertex>', '#include <project_vertex>' + NEARER(o.nearer.top)); }
     if (o.arms) { Object.assign(s.uniforms, o.arms); s.vertexShader = overArms(s.vertexShader); }
     s.fragmentShader = s.fragmentShader

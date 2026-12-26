@@ -37,7 +37,7 @@ export class Fur {
   }
   private fuzz(name: string, h: number, base: Record<string, THREE.IUniform>) {
     const m = toonMaterial({
-      color: '#ffffff', lib: TONE, shade: [.62, .62, .76], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], uniforms: { ...base, uH: { value: h } },
+      color: '#ffffff', lib: TONE, shade: [.62, .62, .76], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], thin: this.tessa.thin, uniforms: { ...base, uH: { value: h } },
       after: `{ // On the balloon the skin is stretched many times over, so there the hairs are spaced along the ball, not along her resting skin.
         vec3 on = (shapedP - vec3(0., uBallA.y, -.01)) / vec3(uBallB.x, uBallA.z, uBallB.x * .95); float bw = uBallA.x * clamp(aBody.z, 0., 1.) * step(aBody.x, 1.5); vFuzz = vec4(mix(position, normalize(on + 1e-4) * .56 * exp2(floor(log2(max(uBallB.x, .3) / .56) + .5)), smoothstep(.0, .6, bw)), bw);
         vec3 lie = objectNormal + vec3(0., -1.15, 0.) * uH * (.35 + .65 * uH); float thin = ${name === 'skin_hands' ? '.30' : name === 'skin_neck' ? '.55' : '1. - .55 * smoothstep(.16, .04, position.y)'}; shapedP += lie * (.010 + .012 * min(uFur, .5)) * uH * thin; }`,
@@ -79,7 +79,7 @@ export class Fur {
   }
   private coat(name: string, base: Record<string, THREE.IUniform>) {
     const m = toonMaterial({
-      color: '#ffffff', lib: TONE, side: THREE.DoubleSide, shade: [.60, .60, .74], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], uniforms: base,
+      color: '#ffffff', lib: TONE, side: THREE.DoubleSide, shade: [.60, .60, .74], body: this.tessa.body.uniforms, nearer: this.tessa.under[name], thin: this.tessa.thin, uniforms: base,
       // Lies down the limb, lifting off the skin in the middle; wind it a little so no two neighbours match.
       after: `{ float t = aBlade.y, ripe = smoothstep(aBlade.z, aBlade.z + .22, uFur); bool arm = abs(position.x) > .17 && position.y > .9;
         if (uWear.x > .5 && position.y > 1.02 && (abs(position.x) < .165 || uWear.z > .5) || position.y > uWear.y + (aSeed.x - .8) * .10 && position.y < 1.05 && abs(position.x) < .22) ripe = 0.;

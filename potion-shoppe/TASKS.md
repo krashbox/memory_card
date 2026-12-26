@@ -63,7 +63,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Tried and dropped.** Skipping the countryside while it is out of sight: it is only 3 to 4% of the triangles.
 
-**Known rough spots.** Muscle, balloon and hands still cut into each other at the largest doses; wings past about 12 doses run off the screen.
+**Largest doses.** On a balloon of several bottles her arms grow with the ball and run smoothly out of it, with muscle or without, and her head stays above it. Fairy wings beat again (a comment had swallowed that line), are framed by true perspective, and past about nine doses push out the beam, ceiling and roof, so she flies clear with both pairs upright. She floats up when a ceiling breaks instead of jumping. Paper Thin, Springwater and Paper Lantern: cape, hair and light are worked out on the round figure, so layers no longer cut through each other when she is flat or squashed. The shorts stay on her legs until the ball is wide enough to take them in. All 24 brews were looked at with the game's own camera.
+
+**Known rough spots.** On the very largest balloons (about 30 bottles) her head is tiny and her arms are plain cones.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 

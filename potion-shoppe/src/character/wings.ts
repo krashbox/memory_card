@@ -6,7 +6,7 @@ export class Wings {
   private pairs: { hinge: THREE.Group; side: 1 | -1; lower: boolean }[] = [];
   private rims: { upper: number[][]; lower: number[][] } = { upper: [], lower: [] };
   private spread = { upper: 0, lower: 0 }; private last = 0; private beat = 0;
-  /** How far the top pair rises above her shoulder blades, in the units of her chest. */ top = 0;
+  /** How far the top pair rises above her shoulder blades, in the units of her chest. */ top = 0; /** How far the lower pair hangs below them. */ low = 0;
   /** Half the width of both pairs as seen from the front, in the same units, and how far their tips come forward. */ wide = 0; fore = 0;
   private uniforms = { uTime: { value: 0 }, uFade: { value: 0 } };
 
@@ -47,11 +47,12 @@ export class Wings {
   update(time: number, bone: THREE.Matrix4, size: number, above = 1e3, below = 1e3, behind = 1e3, beside = 1e3) {
     this.group.visible = size > .01; if (!this.group.visible) return;
     this.uniforms.uTime.value = time; this.uniforms.uFade.value = Math.min(1, size * 2);
-    const k = size * 1.05, dt = Math.max(0, time - this.last), ease = 1 - Math.exp(-5 * dt), lo = Math.acos(Math.min(1, beside / (.64 * k))), hi = Math.min(.82, Math.asin(Math.min(1, Math.max(.05, behind) / (.68 * k)))) / .82, round = Math.min(1, lo / .2), sweep = hi * .42 * (1 - round) - (Math.min(1.05, lo) + .12) * round, beat = hi * (1 - .6 * round);      // too wide for the shop: they curve forward around her, where it is open this.last = time; this.beat += dt * 20 / Math.max(1, size) ** .7;
-    this.spread.upper += (this.fit('upper', Math.max(0, above - .06) / k, 1) - this.spread.upper) * ease; this.spread.lower += (this.fit('lower', Math.max(0, below - .06) / k, .45) - this.spread.lower) * ease; this.top = this.reach('upper', this.spread.upper) * k + .04;
+    const k = size * 1.05, dt = Math.max(0, time - this.last), ease = 1 - Math.exp(-5 * dt), lo = Math.acos(Math.min(1, beside / (.64 * k))), hi = Math.min(.82, Math.asin(Math.min(1, Math.max(.05, behind) / (.68 * k)))) / .82, round = Math.min(1, lo / .2), sweep = hi * .42 * (1 - round) - (Math.min(1.05, lo) + .12) * round, beat = hi * (1 - .6 * round);      // too wide for the shop: they curve forward around her, where it is open
+    this.last = time; this.beat += dt * 20 / Math.max(1, size) ** .7;
+    this.spread.upper += (this.fit('upper', Math.max(0, above - .06) / k, 1) - this.spread.upper) * ease; this.spread.lower += (this.fit('lower', Math.max(0, below - .06) / k, .45) - this.spread.lower) * ease; this.top = this.reach('upper', this.spread.upper) * k + .04; this.low = this.reach('lower', this.spread.lower) * k + .04;
     const span = Math.max(this.width('upper', this.spread.upper), this.width('lower', this.spread.lower)) * k; this.wide = span * Math.cos(sweep); this.fore = Math.max(0, -span * Math.sin(sweep));
     const flap = Math.sin(this.beat) * .30 + Math.sin(time * 1.7) * .10;
-    for (const w of this.pairs) { w.hinge.rotation.set(0, w.side * (sweep + beat * flap * (w.lower ? .7 : 1)), w.side * (w.lower ? this.spread.lower : -this.spread.upper), 'YZX'); w.hinge.position.set(w.side * .018, w.lower ? -.02 : .02, 0); }
+    for (const w of this.pairs) { w.hinge.rotation.set(0, w.side * (sweep + beat * flap * (w.lower ? .7 : 1)), w.side * (w.lower ? this.spread.lower : -this.spread.upper), 'YZX'); { const near = 1 / Math.max(1, size); w.hinge.position.set(w.side * .018 * near, (w.lower ? -.02 : .02) * near, 0); }; }
     this.group.matrix.copy(bone).multiply(new THREE.Matrix4().makeTranslation(0, .02, -.165)).multiply(new THREE.Matrix4().makeScale(k, k, k)); this.group.matrixWorldNeedsUpdate = true;
   }
 }

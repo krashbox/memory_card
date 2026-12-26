@@ -16,6 +16,8 @@ export const BASE_HEIGHT = 1.6256;          // metres, 5 ft 4 in barefoot
 /** Share of standing height between hip joint and ankle, and below the ankle, and from chin to crown (measured on the rig). Her head grows up from the chin. */
 export const LEG_SPAN = 0.759, ANKLE = 0.070, HEAD_SPAN = 0.216;
 export const FT = 0.3048;
+/** Wings this many times their usual size push out the beam, the ceiling and the roof. */
+const WINGS = { beam: 8.2, ceiling: 8.8, roof: 9.6 };
 export const LANDMARKS = { door: 7 * FT, rack: 8 * FT, beam: 11 * FT, ceiling: 13 * FT, peak: 20 * FT };
 
 /**
@@ -440,7 +442,7 @@ export class Simulation {
     return Math.max(0, Math.min(free, LANDMARKS.ceiling * s.room - this.height(s) - .32 * s.scale));
   }
   private freeLift(s: Shape): number {
-    const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) : 0;
+    const fly = s.wings > .1 && s.buoyancy > -.5 && s.stone < .8 ? s.wings * (this.combos.has('fairy') ? .62 : .24) + (this.damage.roof ? .45 * Math.max(0, s.wings - WINGS.roof) : 0) : 0;      // under the open sky they carry her clear of the walls
     return Math.max(0, s.buoyancy - .30) * .55 * Math.max(.4, Math.min(s.scale, 1.6)) + fly * Math.max(.5, Math.min(s.scale, 2));
   }
   crownHeight(s = this.shape()): number { return this.height(s) - (s.gravity > .4 ? 0 : this.sunk(s) * s.scale) + this.lift(s); }
@@ -480,6 +482,8 @@ export class Simulation {
     const top = s.gravity > .4 ? this.height(s) + .34 * s.scale : s.buoyancy > 4 ? this.height(s) + this.freeLift(s) : this.crownHeight(s), k = s.room;      // enough lift takes the roof with her
     const hit = (part: 'beam' | 'ceiling' | 'roof', at: number) => { if (top > at * k && !this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); } };
     hit('beam', LANDMARKS.beam); hit('ceiling', LANDMARKS.ceiling); hit('roof', LANDMARKS.peak - .9);
+    // Wings too wide for the shop push up through it.
+    if (s.wings > 0) for (const part of ['beam', 'ceiling', 'roof'] as const) if (s.wings * s.scale > WINGS[part] * k && !this.damage[part]) { this.damage[part] = true; this.events.push({ type: 'damage', part }); }
     if (this.damage.ceiling) this.breachHeight = Math.max(this.breachHeight, top / k);
   }
 
