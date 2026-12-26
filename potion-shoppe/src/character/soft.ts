@@ -4,7 +4,7 @@ import type { Tessa } from './tessa';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { lerp, clamp } = THREE.MathUtils;
 /** A ball that loose things cannot enter. Positions are in the world unless a caller says otherwise. */
-export interface Ball { c: THREE.Vector3; r: number; /** part of her lap */ lap?: boolean }
+export interface Ball { c: THREE.Vector3; r: number; /** part of her lap */ lap?: boolean; /** Pushes hair out even where its pose would pass through. */ hard?: boolean }
 const STEP = 1 / 90, DOWN = V(0, -1, 0);
 
 /**
@@ -33,7 +33,7 @@ class Strand {
   constructor(private joints: Joint[], private pins: number, private stiff: [number, number], private limp: number) {}
   update(rig: Rig, dt: number, c: Carry, balls: Ball[], floor: number, calm: boolean) {
     const J = this.joints, n = J.length, T = J.map((j) => j.P.clone()); T.push(rig.point(J[n - 1], J[n - 1].dir.clone().multiplyScalar(J[n - 1].restLength)));
-    const R = J.map((j) => j.R.clone()), len = T.slice(1).map((t, i) => t.distanceTo(T[i])), clear = balls.map((b) => T.map((t) => Math.min(b.r, t.distanceTo(b.c) * .98)));
+    const R = J.map((j) => j.R.clone()), len = T.slice(1).map((t, i) => t.distanceTo(T[i])), clear = balls.map((b) => T.map((t) => (b.hard ? b.r : Math.min(b.r, t.distanceTo(b.c) * .98))));
     if (c.jumped || !this.p.length) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else for (let i = 0; i <= n; i++) { c.over_(this.p[i]); c.over_(this.o[i]); }
     const steps = Math.min(8, Math.ceil(dt / STEP)), h = steps ? Math.min(dt / steps, STEP) * c.pace : 0, v = V(), a = V();
     for (let s = 0; s < steps; s++) for (let i = 0; i <= n; i++) {
@@ -203,7 +203,9 @@ export class Soft {
       this.tessa.under.tights.value = this.tessa.under.skin_legs.value = -.07 * thin * this.crossed * Math.max(1, this.tessa.rig.by.thighL.U, this.tessa.rig.by.thighR.U);
       for (const n of ['skirt_lining', 'skirt_long_lining']) (m[n].material as THREE.Material).visible = this.tessa.low < .4 && (n === 'skirt_lining' || this.tessa.cloth.skirt.tear.value < .03);      // folded, it would only tangle with the skirt; and a slit in a long one should show her legs, not this cap
       const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * thin; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
-    for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
+    const over = this.balls.slice(0, 4), wide = this.balls[this.balls.length - 1].r;
+    if (wide > .3 && this.balls.length) for (const S of ['L', 'R'] as const) { const A = rig.by['upperArm' + S], F = rig.by['forearm' + S]; for (const t of [0, .2, .4, .6, .8]) over.push({ c: A.P.clone().lerp(F.P, t), r: lerp(.105, .062, t) * A.U * A.girth, hard: true }); }      // on the ball her arms stand straight out, and her locks lie over them
+    for (const s of this.hair) s.update(rig, dt, this.carry, over, this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
     this.jelly.update(dt, this.carry, rig.by.hips.P, soft, calm);
   }
   /** After the bones are written: capelet and skirts. */

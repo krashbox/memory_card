@@ -73,7 +73,7 @@ async function start() {
   const ONSET: Partial<Record<string, Effect>> = { buoyancy: 'whoosh', gravity: 'whoosh', spring: 'boing', rubber: 'boing', stone: 'stone', crystal: 'crystal', glow: 'crystal', wings: 'flutter', fur: 'rustle', hair: 'rustle', cat: 'pop', double: 'pop', gel: 'splash', flat: 'page', fade: 'warp', tempo: 'warp', room: 'warp' };
 
   /** Where the sandbox dials were put, until something else changes her. */
-  let wish: Tuning = {}, remarked = -9;
+  let wish: Tuning = {}, remarked = -9, nudged = false;
   const remark = () => { if (clock < remarked + 3.5 || sim.drinking) return; remarked = clock; const s = { ...sim.shape(), ...wish } as Shape, m = onLinger(s, sim.height(s), pick); if (m) play([{ ...m, after: .35 }]); };
   const ui = new Interface(save, {
     pose(p) { const why = sim.pose(p); if (!why) { recover = null; idleAt = clock + 5; play([{ after: 0, hold: .1, mood: 'curious', pose: 'rest', look: 'player', line: '' }]); } return why; },
@@ -177,6 +177,7 @@ async function start() {
         case 'drinkStart': sound.play('cork', { delay: .72 }); sound.play('gulp', { delay: SWALLOW_AT - .35, size: shape.scale }); queue = []; beat = null; ui.hush(); if (touches(byId[e.potion].effect).includes('double')) fetchTwin(); break;
         case 'swallow': wish = {};
           save.recordSwallow(e.potion);
+          if (known && save.known === 1 && !nudged) { nudged = true; ui.notice('Eleven other bottles are still a mystery. Choose any of them to try it.', 5600); }
           if (byId[e.potion].effect.kind === 'delayNext') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.slowKnown[0] : LINES.hush[0] }]);
           else if (e.potion === '44') play([{ after: 1, hold: 3, mood: 'suspicious', pose: 'think', look: 'self', line: known ? LINES.doubleKnown[0] : LINES.hush[0] }]);
           else if (e.delayed > 0) play([{ after: .9, hold: 2.2, mood: 'suspicious', pose: 'think', look: 'self', line: LINES.hush[0] }, { after: 4.6, hold: 3, mood: 'nervous', pose: 'guard', look: 'side', line: LINES.late[1] }, { after: 9, hold: 3, mood: 'nervous', pose: 'guard', look: 'self', line: LINES.late[0] }]);

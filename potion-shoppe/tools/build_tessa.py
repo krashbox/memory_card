@@ -100,7 +100,7 @@ HAIR_Y = [CHIN + .03, CHIN - .06, CHIN - .15, CHIN - .24, CHIN - .33]
 for nm, x, z in (('hairB', 0, Z0 - .10), ('hairL', .10, Z0 - .01), ('hairR', -.10, Z0 - .01)):
     for k in range(4):
         bone('%s%d' % (nm, k + 1), 'head' if k == 0 else '%s%d' % (nm, k), [x, HAIR_Y[k], z], [x, HAIR_Y[k + 1], z])
-TAIL = np.array([[0, .985, -.105], [.052, .918, -.172], [.135, .872, -.218], [.232, .874, -.240], [.312, .934, -.244], [.352, 1.026, -.240], [.408, 1.108, -.236]])      # one S to her left: down, round, and up to a tip that turns away
+TAIL = np.array([[0, .985, -.105], [.052, .920, -.172], [.136, .876, -.230], [.236, .874, -.276], [.328, .922, -.304], [.384, 1.004, -.310], [.450, 1.082, -.296]])      # one S behind her and to her left, so it is a round curve from the side as well
 for k in range(6): bone('tail%d' % (k + 1), 'hips' if k == 0 else 'tail%d' % k, TAIL[k], TAIL[k + 1])
 bone('catEarL', 'hat', [.080, CHIN + .150, Z0], [.115, CHIN + .27, Z0]); bone('catEarR', 'hat', [-.080, CHIN + .150, Z0], [-.115, CHIN + .27, Z0])
 BI = {b[0]: i for i, b in enumerate(bones)}
@@ -127,6 +127,13 @@ for S, sg in (('L', 1), ('R', -1)):
     for p0, p1, bn, ks in ((a_, b_, 'thigh', [1.0, 1.06, 1.08, 1.04]), (b_, c_, 'shin', [1.04, 1.15, 1.10, 1.0])):
         d_ = p1 - p0; t_ = np.clip(((B - p0) @ d_) / (d_ @ d_), 0, 1); foot_ = p0 + t_[:, None] * d_; k_ = 1 + (PchipInterpolator([0, .35, .65, 1], ks)(t_) - 1) * W[:, BI[bn + S]]; low_ = B[:, 1] < .80
         B[:] = np.where(low_[:, None], foot_ + (B - foot_) * k_[:, None], B)
+
+# a round heel: the square corner between its back and the floor is drawn in to a quarter circle
+for S, sg in (('L', 1), ('R', -1)):
+    ank = jp('foot.' + S); f_ = np.where((np.sign(B[:, 0]) == sg) & (B[:, 1] < .09))[0]; way = (jp('toe2-1.' + S) - ank) * [1, 0, 1]; way /= np.linalg.norm(way)
+    out = B[f_] @ way; y0, b0, r = B[f_, 1].min(), out.min(), .048; a_ = np.maximum(r - (out - b0), 0) / r; h_ = np.maximum(r - (B[f_, 1] - y0), 0) / r
+    k_ = np.where((a_ > 0) & (h_ > 0), 1 - np.maximum(a_, h_) / np.maximum(np.hypot(a_, h_), 1e-9), 0)
+    B[f_] += (way * (a_ * k_ * r)[:, None]) + np.array([0, 1, 0]) * (h_ * k_ * r)[:, None]
 
 # ------------------------------------------------------------------ mesh helpers
 class Mesh:

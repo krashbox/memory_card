@@ -95,7 +95,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Sliders, side and back views, fallen slabs.** Every sandbox slider dragged to both ends at phone size (47 shots). "Reset her" now puts the sliders back at once; before, they showed the old numbers. Very large feet stay above the panel on a phone. The row of tabs fades out where it runs on. Six changes seen from the side and from behind in two outfits: locks of hair no longer come through her arms on the ball. A slab still standing 3.5 s after a collapse lets go of whatever props it up and falls toward the middle of the room (0 of 46 left standing, in ten collapses; it was 2 or 3). Only a slab that is really standing keeps the pile awake, so it is still within 15 s.
 
-**Known rough spots.** Never tried on a real phone. The heel of a very large foot is a little square seen from the side.
+**Heel, tail, fields, first minutes.** The heel is a quarter circle instead of a square corner (`tools/build_tessa.py`), so a very large foot looks right from the side; the front is as it was. The cat tail bends in one S that reads from the front, side and back. On the ball, her front locks rest on her outstretched arms (`hard` balls in `src/character/soft.ts`), also with long arms. The ploughed fields on the hill are nearer the greens around them. Ten pairs of potions looked at from the front and side. Journal, achievements, brewing and menu opened and closed at phone size, both ways up. Drinking the only known bottle again points a new player to the other eleven, once.
+
+**Known rough spots.** Never tried on a real phone. 
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 
