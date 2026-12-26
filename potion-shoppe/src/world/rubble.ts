@@ -55,9 +55,14 @@ export class Rubble {
   }
   /** Pieces between the camera and her shrink away, and come back once the view has moved on. All in the shop's metres. */
   clearView(eye: THREE.Vector3, her: THREE.Vector3, tall: number, dt: number, calm: boolean) {
-    const line = new THREE.Vector3().subVectors(her, eye), far = line.length(); line.divideScalar(far || 1); const d = new THREE.Vector3();
+    const line = new THREE.Vector3().subVectors(her, eye), far = line.length(); line.divideScalar(far || 1); const d = new THREE.Vector3(), axis = new THREE.Vector3();
     for (const c of this.chunks) {
-      d.copy(c.mesh.position).sub(eye); const half = c.size.length() * .5, t = d.dot(line), off = Math.sqrt(Math.max(0, d.lengthSq() - t * t)), near = 1 - t / far, block = d.length() < half + .55 || (t > -half && near > .22 && off < half * .75 + tall * .36 * near ** .5 * (t / far));
+      // A long plank is tried all along its length, or one with its middle out of the way would still lie across the picture.
+      const { x, y, z } = c.size, long = Math.max(x, y, z), thin = Math.sqrt(Math.max(0, x * x + y * y + z * z - long * long)) * .5, n = Math.min(7, 1 + 2 * Math.ceil(long / Math.max(thin * 4, .3))); axis.set(+(x === long), +(x !== long && y === long), +(x !== long && y !== long)).applyQuaternion(c.mesh.quaternion);
+      let block = false; for (let i = 0; i < n && !block; i++) {
+        d.copy(c.mesh.position).addScaledVector(axis, (i / Math.max(1, n - 1) - .5) * long).sub(eye); const t = d.dot(line), off = Math.sqrt(Math.max(0, d.lengthSq() - t * t)), near = 1 - t / far;
+        block = d.length() < thin + Math.max(.60, Math.min(1.6, far * .30)) || (t > 0 && near > .22 && off < thin + tall * .36 * near ** .5 * (t / far));
+      }
       const want = block ? 0 : 1; c.seen = calm ? want : THREE.MathUtils.clamp(c.seen + Math.sign(want - c.seen) * dt * 5, 0, 1); c.mesh.visible = c.seen > .01; c.mesh.scale.setScalar(Math.max(.01, c.seen));
     }
   }

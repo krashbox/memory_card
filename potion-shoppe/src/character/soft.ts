@@ -35,14 +35,18 @@ class Strand {
     const J = this.joints, n = J.length, T = J.map((j) => j.P.clone()); T.push(rig.point(J[n - 1], J[n - 1].dir.clone().multiplyScalar(J[n - 1].restLength)));
     const R = J.map((j) => j.R.clone()), len = T.slice(1).map((t, i) => t.distanceTo(T[i])), clear = balls.map((b) => T.map((t) => Math.min(b.r, t.distanceTo(b.c) * .98)));
     if (c.jumped || !this.p.length) { this.p = T.map((t) => t.clone()); this.o = T.map((t) => t.clone()); } else for (let i = 0; i <= n; i++) { c.over_(this.p[i]); c.over_(this.o[i]); }
-    const steps = Math.min(8, Math.ceil(dt / STEP)), h = steps ? Math.min(dt / steps, STEP) * c.pace : 0, v = V();
+    const steps = Math.min(8, Math.ceil(dt / STEP)), h = steps ? Math.min(dt / steps, STEP) * c.pace : 0, v = V(), a = V();
     for (let s = 0; s < steps; s++) for (let i = 0; i <= n; i++) {
       const p = this.p[i], o = this.o[i]; if (i < this.pins) { p.copy(T[i]); o.copy(p); continue; }
       const f = (i - this.pins + 1) / (n + 1 - this.pins), w = lerp(this.stiff[0], this.stiff[1], f) * (calm ? 1.6 : 1), k = w * w * lerp(1, this.limp, c.over);
       v.copy(p).sub(o).multiplyScalar(Math.exp(-(calm ? 2 : .75) * w * h)).clampLength(0, .12); o.copy(p); p.add(v).addScaledVector(T[i], k * h * h).addScaledVector(o, -k * h * h).addScaledVector(c.pull, h * h);
       balls.forEach((b, q) => { const d = p.distanceTo(b.c), r = clear[q][i]; if (d < r && d > 1e-6) p.sub(b.c).multiplyScalar(r / d).add(b.c); });
       if (p.y < floor + .004) p.y = floor + .004;
-      p.sub(this.p[i - 1]); p.multiplyScalar(len[i - 1] / Math.max(p.length(), 1e-6)).add(this.p[i - 1]);
+      p.sub(this.p[i - 1]);
+      // A lock swings out by so much and no more, a little further at each joint. Without this it folds back on itself when she drops.
+      const most = lerp(.18 + .62 * f, Math.PI, c.over), L = Math.max(p.length(), 1e-6); a.subVectors(T[i], T[i - 1]).normalize(); const along = p.dot(a) / L;
+      if (along < Math.cos(most)) { p.addScaledVector(a, -along * L); if (p.lengthSq() < 1e-10) p.set(0, 0, 1e-3); p.setLength(Math.sin(most)).addScaledVector(a, Math.cos(most)); }
+      p.multiplyScalar(len[i - 1] / Math.max(p.length(), 1e-6)).add(this.p[i - 1]);
     }
     for (let i = this.pins - 1; i < n; i++) { const a = T[i + 1].clone().sub(T[i]).normalize(), b = this.p[i + 1].clone().sub(this.p[i]).normalize(); if (i >= 0 && a.lengthSq() > .5 && b.lengthSq() > .5) rig.orient(J[i], new THREE.Quaternion().setFromUnitVectors(a, b).multiply(R[i])); }
   }
@@ -66,19 +70,30 @@ export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC; uniform vec3 uAr
 `;
 /** GLSL shared by the cloth, its outline and its shadow. */
 export const DROP_LIB = `
-  attribute vec3 aDrop; uniform sampler2D uDrop; uniform vec3 uDropK;
+  attribute vec3 aDrop; uniform sampler2D uDrop; uniform vec3 uDropK; uniform sampler2D uSheet; uniform vec4 uSheetAt; uniform float uSheetK;
 ${ARM_LIB}
   void armTurn(vec3 p, inout vec3 n) {
     if (uArmC.w <= 0.) return; float e = .006 * uArmC.w; vec3 a = normalize(cross(abs(n.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n)), b = cross(n, a);
     p = armRound(p); vec3 q = p + armPush(p), qa = p + a * e; qa += armPush(qa) - q; vec3 qb = p + b * e; qb += armPush(qb) - q; vec3 m = cross(qa, qb); if (dot(m, m) > 1e-20) n = normalize(mix(n, normalize(m), .8));
   }
   vec3 dropAt(vec2 q) { return texture2D(uDrop, vec2(q.x, (clamp(q.y, 0., 1.) * ${ROWS - 1}. + .5) / ${ROWS}.)).xyz; }
-  void dropTurn(inout vec3 n) {
+  // Across her lap one vertex follows the left thigh and the next the right, so nudging them would tear the front into a peak. There the net itself is the cloth, as a smooth sheet through its knots.
+  float sheetK() { return uSheetK <= 0. ? 0. : uSheetK * aDrop.z * (1. - smoothstep(.17, .23, abs(aDrop.x - .5))) * smoothstep(1., 2., aDrop.y * ${ROWS - 1}.); }
+  vec3 sheetAt(vec2 q, out vec3 du, out vec3 dv) {
+    vec2 g = vec2(q.x * ${COLS}. - .5, clamp(q.y, 0., 1.) * ${ROWS - 1}.), i = floor(g), f = g - i;
+    vec4 wx = vec4(((2. - f.x) * f.x - 1.) * f.x, (3. * f.x - 5.) * f.x * f.x + 2., ((4. - 3. * f.x) * f.x + 1.) * f.x, (f.x - 1.) * f.x * f.x) * .5, wy = vec4(((2. - f.y) * f.y - 1.) * f.y, (3. * f.y - 5.) * f.y * f.y + 2., ((4. - 3. * f.y) * f.y + 1.) * f.y, (f.y - 1.) * f.y * f.y) * .5;
+    vec4 ex = vec4((4. - 3. * f.x) * f.x - 1., (9. * f.x - 10.) * f.x, (8. - 9. * f.x) * f.x + 1., (3. * f.x - 2.) * f.x) * .5, ey = vec4((4. - 3. * f.y) * f.y - 1., (9. * f.y - 10.) * f.y, (8. - 9. * f.y) * f.y + 1., (3. * f.y - 2.) * f.y) * .5;
+    vec3 p = vec3(0.); du = vec3(0.); dv = vec3(0.);
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) { vec3 t = texelFetch(uSheet, ivec2((int(i.x) + c - 1 + ${COLS}) % ${COLS}, clamp(int(i.y) + r - 1, 0, ${ROWS - 1})), 0).xyz; p += t * wx[c] * wy[r]; du += t * ex[c] * wy[r]; dv += t * wx[c] * ey[r]; }
+    return p;
+  }
+  void dropTurn(inout vec3 n) { float sk = sheetK();
     vec3 up = abs(n.y) > .98 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), a = normalize(cross(up, n)), b = cross(n, a);
     vec3 du = dropAt(aDrop.xy + vec2(${(1 / COLS).toFixed(5)}, 0.)) - dropAt(aDrop.xy - vec2(${(1 / COLS).toFixed(5)}, 0.)), dv = dropAt(aDrop.xy - vec2(0., .1)) - dropAt(aDrop.xy + vec2(0., .1));
     n = normalize(n - aDrop.z * sign(uDropK.x) * (a * clamp(dot(du, n) / uDropK.y, -.6, .6) + b * clamp(dot(dv, n) / uDropK.z, -.6, .6)));
+    if (sk > 0.) { vec3 su, sv; sheetAt(aDrop.xy, su, sv); vec3 m = cross(sv, su); if (dot(m, m) > 1e-16) n = normalize(mix(n, normalize(m), sk)); }
   }`;
-export const DROP_MOVE = '\ntransformed += dropAt(aDrop.xy) * aDrop.z * uDropK.x; transformed += armOver(transformed) * aDrop.z;';
+export const DROP_MOVE = '\ntransformed += dropAt(aDrop.xy) * aDrop.z * uDropK.x; { float sk = sheetK(); if (sk > 0.) { vec3 su, sv; transformed = mix(transformed, uSheetAt.xyz + sheetAt(aDrop.xy, su, sv) * uSheetAt.w, sk); } } transformed += armOver(transformed) * aDrop.z;';
 
 /** How each hanging garment behaves: rows that stay put, stiffness from top to hem, and how far it may stray. */
 const DRAPES: Record<string, { pinned: number; stiff: [number, number]; limp: number; stray: number; strayOver: number; open: boolean; lining?: string }> = {
@@ -91,7 +106,7 @@ class Drape {
   readonly uniforms: Record<string, THREE.IUniform>;
   private nodes: number[] = []; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private T: THREE.Vector3[] = [];
   /** Seated: the front of the skirt lies across her lap instead of sinking between her legs. */ lap = 0; private skin: THREE.Vector3[] = []; /** Cross-legged: it covers her shins and feet as well. */ crossed = 0;
-  private data = new Uint16Array(COLS * ROWS * 4); private map: THREE.DataTexture;
+  private data = new Uint16Array(COLS * ROWS * 4); private map: THREE.DataTexture; private sheet = new Uint16Array(COLS * ROWS * 4); private net: THREE.DataTexture;
   constructor(readonly name: string, private mesh: THREE.SkinnedMesh, lining?: THREE.SkinnedMesh) {
     const g = mesh.geometry, pos = g.attributes.position, uv = g.attributes.uv, turn = (x: number, z: number) => Math.atan2(x, z) / (2 * Math.PI) + .5, out = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) out.set([turn(pos.getX(i), pos.getZ(i)), uv.getY(i), 1], i * 3); g.setAttribute('aDrop', new THREE.BufferAttribute(out, 3));
@@ -105,7 +120,8 @@ class Drape {
       for (let i = 0; i < lp.count; i++) l.set([turn(lp.getX(i), lp.getZ(i)), 1, Math.min(1, Math.hypot(lp.getX(i), lp.getZ(i)) / (far * .8))], i * 3); lining.geometry.setAttribute('aDrop', new THREE.BufferAttribute(l, 3));
     }
     this.map = new THREE.DataTexture(this.data, COLS, ROWS, THREE.RGBAFormat, THREE.HalfFloatType); this.map.wrapS = THREE.RepeatWrapping; this.map.magFilter = this.map.minFilter = THREE.LinearFilter; this.map.needsUpdate = true;
-    this.uniforms = { uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uArmThin: { value: V(1, 1, 1) }, uArmAt: { value: V() }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
+    this.net = new THREE.DataTexture(this.sheet, COLS, ROWS, THREE.RGBAFormat, THREE.HalfFloatType); this.net.needsUpdate = true;
+    this.uniforms = { uSheet: { value: this.net }, uSheetAt: { value: new THREE.Vector4() }, uSheetK: { value: 0 }, uArmA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uArmC: { value: new THREE.Vector4(0, 0, 0, 0) }, uArmThin: { value: V(1, 1, 1) }, uArmAt: { value: V() }, uDrop: { value: this.map }, uDropK: { value: V(0, 2 * Math.PI * radius * 2 / COLS, (top - low) * .2) } };
   }
   /** `ease` fades the simulation out where a potion has given the cloth a shape of its own. */
   update(dt: number, c: Carry, balls: Ball[], floor: number, ease: number, calm: boolean) {
@@ -131,6 +147,7 @@ class Drape {
       }
     }
     const H = THREE.DataUtils.toHalfFloat; for (let i = 0; i < p.length; i++) { v.copy(p[i]).sub(this.skin[i]).multiply(c.squash).applyQuaternion(c.q); this.data[i * 4] = H(v.x); this.data[i * 4 + 1] = H(v.y); this.data[i * 4 + 2] = H(v.z); } this.map.needsUpdate = true;
+    const flat = k.open || this.name !== 'skirt_long' ? 0 : this.lap * ease; this.uniforms.uSheetK.value = flat; if (flat > 0) { this.uniforms.uSheetAt.value.set(c.at.x, c.at.y, c.at.z, c.size); for (let i = 0; i < p.length; i++) { v.copy(p[i]).multiply(c.squash).applyQuaternion(c.q); this.sheet[i * 4] = H(v.x); this.sheet[i * 4 + 1] = H(v.y); this.sheet[i * 4 + 2] = H(v.z); } this.net.needsUpdate = true; }
   }
 }
 
@@ -161,7 +178,7 @@ export class Soft {
     const add = (n: string, x: number, y: number, z: number, r: number) => { const j = by[n]; B.push({ c: rig.point(j, V(x, y, z)), r: r * j.U * j.girth }); };
     add('head', 0, .10, -.005, .098); add('upperChest', 0, .02, -.005, .120); add('chest', 0, .02, 0, .118); add('hips', 0, .01, -.005, .130);
     for (const S of ['L', 'R'] as const) {
-      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? low > 0 ? [.12, .3, .5, .7, .88] : [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: (lerp(r0, r1, t) + (a === 'thigh' ? .020 * low : 0)) * A.U * A.girth, lap: a === 'thigh' }); }      // folded, her thighs carry the skirt
+      for (const [a, b, r0, r1] of [['thigh', 'shin', .078, .056], ['shin', 'foot', .054, .042], ['upperArm', 'forearm', .042, .036], ['forearm', 'hand', .034, .028]] as const) { const A = by[a + S], E = by[b + S]; for (const t of a === 'thigh' ? low > 0 ? [.12, .3, .5, .7, .88] : [.12, .5, .88] : [.3, .75]) B.push({ c: A.P.clone().lerp(E.P, t), r: (lerp(r0, r1, t) + (a === 'thigh' ? (this.tessa.meshes.skirt_long.visible ? .034 : .020) * low : 0)) * A.U * A.girth, lap: a === 'thigh' }); }      // folded, her thighs carry the skirt
       if (this.crossed > .01) { const A = by['shin' + S], E = by['foot' + S]; for (const t of [0, .2, .4, .6, .8]) B.push({ c: A.P.clone().lerp(E.P, t), r: lerp(.090, .085, t) * this.crossed * A.U * A.girth, lap: true }); for (const z of [-.02, .04, .10, .16]) { add('foot' + S, 0, -.035, z, .100 * this.crossed); B[B.length - 1].lap = true; } }
       add('foot' + S, 0, -.03, .06, .045); const h = by['hand' + S]; B.push({ c: rig.point(h, h.dir.clone().multiplyScalar(.07)), r: .05 * h.U });
     }
@@ -170,7 +187,7 @@ export class Soft {
   /** Before the bones are written: hair, tail and wobble. */
   strands(dt: number, root: THREE.Matrix4, size: number, lift: number, ball: { wide: number; middle: number; blend: number }, soft: number, calm: boolean) {
     this.carry.begin(root, size); { const e = root.elements, thin = Math.min(size, Math.hypot(e[8], e[9], e[10])), m = this.tessa.meshes, u = this.tessa.body.uniforms, press = thin * (.008 + .012 * u.uBuild.value.x + .03 * u.uBallA.value.x); this.tessa.under.bra.value = m.turtleneck.visible ? 0 : press; { const { by: J } = this.tessa.rig, odd = Math.abs(J.thighL.U / J.thighR.U - 1); this.tessa.under.skirt.value = thin * .05 * THREE.MathUtils.smoothstep(odd, .02, .3); } this.tessa.under.shorts.value = m.skirt.visible || m.skirt_long.visible || m.trousers.visible ? -.025 * thin * this.tessa.low : m.turtleneck.visible ? 0 : press;      // folded at the hips, a skirt or trousers lie tight on them
-      this.tessa.under.tights.value = this.tessa.under.skin_legs.value = -.07 * thin * this.crossed;
+      this.tessa.under.tights.value = this.tessa.under.skin_legs.value = -.07 * thin * this.crossed * Math.max(1, this.tessa.rig.by.thighL.U, this.tessa.rig.by.thighR.U);
       for (const n of ['skirt_lining', 'skirt_long_lining']) (m[n].material as THREE.Material).visible = this.tessa.low < .4;      // folded, it would only tangle with the skirt
       const { by } = this.tessa.rig, up = Math.max(by.forearmL.P.y - by.upperArmL.P.y, by.forearmR.P.y - by.upperArmR.P.y); this.tessa.nearer.value = (.024 + .06 * THREE.MathUtils.smoothstep(up, 0, .16)) * thin; } this.floor = -lift; const { rig } = this.tessa; this.body(ball.blend * ball.wide, ball.middle);
     for (const s of this.hair) s.update(rig, dt, this.carry, this.balls.slice(0, 4), this.carry.over > .1 ? -99 : this.floor, calm); if (this.tessa.meshes.cat_tail.visible) this.tail.update(rig, dt, this.carry, [], this.carry.over > .1 ? -99 : this.floor, calm);
