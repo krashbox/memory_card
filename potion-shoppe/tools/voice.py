@@ -10,8 +10,8 @@ import argparse, hashlib, json, pathlib, re, subprocess
 import numpy as np, soundfile as sf
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ap = argparse.ArgumentParser(); ap.add_argument('--voice', default='af_heart:.6+jf_alpha:.4'); ap.add_argument('--speed', type=float, default=.93); ap.add_argument('--pause', type=float, default=.26)
-ap.add_argument('--light', type=float, default=1.08, help='1.06 makes the resonance of her voice 6%% shorter, so lighter'); ap.add_argument('--pitch', type=float, default=1.1)
+ap = argparse.ArgumentParser(); ap.add_argument('--voice', default='af_heart'); ap.add_argument('--speed', type=float, default=.93); ap.add_argument('--pause', type=float, default=.26)
+ap.add_argument('--light', type=float, default=1.09, help='1.06 makes the resonance of her voice 6%% shorter, so lighter'); ap.add_argument('--pitch', type=float, default=1.24)
 ap.add_argument('--cache', default=str(ROOT / 'node_modules/.voice')); ap.add_argument('--only'); ap.add_argument('--rate', default='40k'); A = ap.parse_args()
 RATE, STEP = 24000, 1 / 20
 cache = pathlib.Path(A.cache); cache.mkdir(parents=True, exist_ok=True)

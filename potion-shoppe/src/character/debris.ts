@@ -72,7 +72,7 @@ export class Debris {
       if (p.at.position.y < floor) {
         p.at.position.y = floor; const slow = Math.exp(-9 * dt); p.v.x *= slow; p.v.z *= slow; p.w.multiplyScalar(slow); p.v.y = p.metal && p.v.y < -.8 ? -p.v.y * .42 : 0;
         // A buckle or brooch that has done bouncing falls over onto its face or its back.
-        if (p.metal && p.v.y === 0) { const q = p.turn.rotation, half = Math.PI / 2; p.lie = THREE.MathUtils.damp(p.lie, 1, 11, dt); q.x = THREE.MathUtils.damp(q.x, Math.round((q.x - half) / Math.PI) * Math.PI + half, 11, dt); q.y = THREE.MathUtils.damp(q.y, Math.round(q.y / Math.PI) * Math.PI, 11, dt); }
+        if (p.metal && p.v.y === 0) { const q = p.turn.rotation, half = Math.PI / 2; p.lie = THREE.MathUtils.damp(p.lie, 1, 7, dt); q.x = THREE.MathUtils.damp(q.x, Math.round((q.x - half) / Math.PI) * Math.PI + half, 7, dt); q.y = THREE.MathUtils.damp(q.y, Math.round(q.y / Math.PI) * Math.PI, 7, dt); }
         p.squash = THREE.MathUtils.damp(p.squash, flat, 7, dt); if ((!p.metal || p.lie > .995) && p.squash - flat < .005 && p.v.length() < .02 && (shrink === null || p.size === shrink)) p.rest = true;
       }
       p.at.scale.set(p.size * (1 + (1 - p.squash) * .12), p.size * p.squash, p.size * (1 + (1 - p.squash) * .12));
