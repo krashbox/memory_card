@@ -45,7 +45,7 @@ export interface ToonOptions {
   /** GLSL functions for `fragment` to call. */
   lib?: string;
   /** Draws below the collar as if this many metres nearer, so hair lying on the capelet is never cut by it. Below 0 it draws the hips and seat further off, so the cloth over them wins. */
-  nearer?: THREE.IUniform & { /** rest height where it fades out */ top?: number };
+  nearer?: THREE.IUniform & { /** rest height where it fades out; below 0 it is for the forearms instead, with an amount for each */ top?: number; arms?: THREE.IUniform<THREE.Vector2> };
   /** Uniforms of her arms, for hair that must stay on top of a sleeve or a lifted capelet. */
   arms?: Record<string, THREE.IUniform>;
   /** How many times thinner than herself she is, front to back. */
@@ -63,7 +63,9 @@ export function soften(vs: string, drop?: unknown, cage?: unknown, normals = tru
 }
 const overArms = (vs: string) => vs.replace('#include <common>', '#include <common>\n' + ARM_LIB + 'uniform float uArmHair;').replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (uArmHair * uArmC.w > 0.) { vec3 ap = armRound(transformed), am = normalize(ap - uArmC.xyz) * min(uArmHair, 1.) * clamp(.013 * uArmC.w + .72 * armLift(ap), 0., (.08 + .04 * max(0., uArmHair - 1.)) * uArmC.w) * smoothstep(1.435, 1.36, position.y); transformed += am / uArmThin; }');
 /** `top` 0 is for legs: only the knees move. */
-const NEARER = (top = 1.435) => '\n{ float nk = uNearer * ' + (top ? 'smoothstep(' + top.toFixed(3) + ', ' + (top - .05).toFixed(3) + ', position.y); if (uNearer < 0.) nk *= smoothstep(.69, .76, position.y);' : 'smoothstep(.30, .38, position.y) * smoothstep(.70, .60, position.y);') + ' vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
+/** The forearms, by side: x her left, y her right. Hands move less, or one behind her head would show through it. */
+const FOREARM = '(position.x > 0. ? uForearm.x : uForearm.y) * (smoothstep(.29, .345, abs(position.x)) - .45 * smoothstep(.17, .21, abs(position.x)) * smoothstep(.32, .29, abs(position.x))) * mix(.6, 1., smoothstep(.485, .45, abs(position.x)));';
+const NEARER = (top = 1.435) => '\n{ float nk = ' + (top < 0 ? FOREARM : 'uNearer * ') + (top < 0 ? '' : top ? 'smoothstep(' + top.toFixed(3) + ', ' + (top - .05).toFixed(3) + ', position.y); if (uNearer < 0.) nk *= smoothstep(.69, .76, position.y);' : 'smoothstep(.30, .38, position.y) * smoothstep(.70, .60, position.y);') + ' vec4 nq = projectionMatrix * vec4(mvPosition.xyz * (1. - min(nk / max(length(mvPosition.xyz), 1e-4), .2)), 1.); gl_Position.z = nq.z / nq.w * gl_Position.w; }';
 /** Moves the point and its normal together, before three.js skins the normal. */
 const shaped = (move: string) => `\nvec3 shapedP; { vec3 transformed = position; ${move} shapedP = transformed; } shapeBody(shapedP, objectNormal);`;
 
@@ -114,7 +116,7 @@ export function toonMaterial(o: ToonOptions): THREE.MeshToonMaterial {
     s.vertexShader = soften(s.vertexShader, o.drop, o.cage);
     // Pressed flat as paper she is still drawn as if round: her light and shadow stay where they were.
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uThin;').replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\n#ifdef USE_SKINNING\nobjectNormal.z *= uThin;\n#endif');
-    if (o.nearer) { s.uniforms.uNearer = o.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace('#include <project_vertex>', '#include <project_vertex>' + NEARER(o.nearer.top)); }
+    if (o.nearer) { s.uniforms.uNearer = o.nearer; if (o.nearer.arms) s.uniforms.uForearm = o.nearer.arms; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer; uniform vec2 uForearm;').replace('#include <project_vertex>', '#include <project_vertex>' + NEARER(o.nearer.top)); }
     if (o.arms) { Object.assign(s.uniforms, o.arms); s.vertexShader = overArms(s.vertexShader); }
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -192,7 +194,7 @@ export function outlineMaterial(color: THREE.ColorRepresentation, scale = 1, clo
         cn = cn / max( length( cn ), 1e-5 );
         gl_Position.xy += cn * uOutlinePx * uScale${soft.nearer && soft.nearer.top !== 0 ? ' * (1. - smoothstep(.72, .985, uv.y))' : ''} * 2. / uResolution * gl_Position.w;`);
   };
-  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.ink) { s.uniforms.uInk = soft.ink; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uInk;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uInk.rgb, uInk.a);\n#include <opaque_fragment>'); } if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER(soft.nearer!.top)); } };
+  const base = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { base(s, r); s.vertexShader = soften(s.vertexShader, soft.drop, soft.cage); if (soft.ink) { s.uniforms.uInk = soft.ink; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uInk;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uInk.rgb, uInk.a);\n#include <opaque_fragment>'); } if (soft.arms) { Object.assign(s.uniforms, soft.arms); s.vertexShader = overArms(s.vertexShader); } if (soft.nearer) { s.uniforms.uNearer = soft.nearer; if (soft.nearer.arms) s.uniforms.uForearm = soft.nearer.arms; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNearer; uniform vec2 uForearm;').replace(/(gl_Position\.xy \+= cn[^\n]*;)/, '$1' + NEARER(soft.nearer!.top)); } };
   m.customProgramCacheKey = () => 'outline' + !!body + !!soft.drop + !!soft.cage + (soft.nearer ? soft.nearer.top ?? 1 : 0) + !!soft.arms + !!soft.ink + (cloth ? cloth.fabric.hole + cloth.fabric.displace : '');
   if (!own) outlineCache.set(key, m);
   return m;

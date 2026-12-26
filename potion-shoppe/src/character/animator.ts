@@ -112,8 +112,8 @@ export class Animator {
     const w = this.weight, easy = still * (1 - down_) * (1 - air) * (1 - clamp(duck * 12, 0, 1)) * (1 - ball.blend) * clamp(1 - plump * 2 - fat * .5 - m * .35 - glass[1] * .4 - wob * 2, 0, 1) * clamp(2.2 - rise, 0, 1) * clamp(1 - Math.abs(limb.legL / limb.legR - 1) * 8, 0, 1);
     if (t > w.next) { w.side = w.side > 0 ? -1 : 1; w.much = .55 + Math.random() * .45; w.next = t + 5 + Math.random() * 6; }
     { const to = w.side * w.much, was = w.at; w.v += ((to - w.at) * 9 - w.v * 5.4) * Math.min(dt, .05); w.at += w.v * Math.min(dt, .05); if (dt > .2) { w.at = to; w.v = 0; } w.moving = damp(w.moving, clamp(Math.abs(w.at - was) / Math.max(dt, 1e-4) * .9, 0, 1), 10, dt); }
-    const lean = w.at * easy, tilt = lean * .072, dread = (d.dread ?? 0) * (1 - ball.blend), wince = (d.wince ?? 0) * (1 - ball.blend);
-    rig.hipShift.x += lean * .030 * legs; rig.hipShift.y -= .0058 * easy * legs; rig.hipShift.z -= (dread * .016 + lean * lean * .004) * (1 - down_) * legs;
+    const lean = w.at * easy, tilt = lean * .098, dread = (d.dread ?? 0) * (1 - ball.blend), wince = (d.wince ?? 0) * (1 - ball.blend);
+    rig.hipShift.x += lean * .037 * legs; rig.hipShift.y -= .0074 * easy * legs; rig.hipShift.z -= (dread * .016 + lean * lean * .004) * (1 - down_) * legs;
 
     // -------------------------------------------------- while it is happening: a swelling middle tips her from foot to foot, growing muscle comes in surges she braces against
     const c = this.change; if (dt > 1e-4) {
@@ -147,7 +147,7 @@ export class Animator {
       const s = S === 'L' ? 1 : -1, dangle = air * (.02 + Math.sin(t * 1.9 + s) * .012);
       const p = V(s * lerp(stance * (.5 + .5 * limb[`leg${S}`]), .07, air), ankleOf(S) * Math.cos(heel) + toeBall * Math.sin(heel) - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * toeBall);
       const pole = V(s * .14, 0, 1), flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(heel + air * .62, s * lerp(.13, .04, air), 0, 'YXZ'));
-      { const free = Math.max(0, -lean * s); p.x += s * free * .020; p.z += free * .030; p.y += Math.max(0, stamp * s) * .085 * legs; p.z += Math.max(0, stamp * s) * .030 * legs; p.y += w.moving * easy * (w.side === -s ? .012 : 0); pole.x += s * free * .22; flat.multiply(new THREE.Quaternion().setFromAxisAngle(Y, s * free * .16)); }
+      { const free = Math.max(0, -lean * s); p.x += s * free * .024; p.z += free * .062; p.y += Math.max(0, stamp * s) * .085 * legs; p.z += Math.max(0, stamp * s) * .030 * legs; p.y += w.moving * easy * (w.side === -s ? .022 : .004); pole.x += s * free * (.24 + .10 * Math.sin(t * .83)); flat.multiply(new THREE.Quaternion().setFromAxisAngle(Y, s * free * (.26 + .07 * Math.sin(t * .47)))); }
       if (down_ > 0) {
         p.multiplyScalar(1 - down_); pole.multiplyScalar(1 - down_); const swing = on_ * (1 - on_) * 4 * (lo.crouch > 0 ? 1 : 0), late = (S === 'L' ? .10 : -.10) * swing;      // one leg swings out before the other
         for (const q of LOW) { const w = lo[q] <= 0 ? 0 : q === 'crouch' ? lo[q] + late : lo[q] - late * lo[q] / Math.max(on_, 1e-4); if (w > 0) { const g = this.leg(q, S, legs * limb[`leg${S}`], shape); p.addScaledVector(g.p, w); pole.addScaledVector(g.pole, w); } }
@@ -200,7 +200,7 @@ export class Animator {
       const bow = this.tessa.body.uniforms[S === 'L' ? 'uBowL' : 'uBowR'].value;
       { const A = by['upperArm' + S], B = by['forearm' + S], long = Math.max(THREE.MathUtils.smoothstep(A.length, 1.25, 2.4), ball.blend); { const u = this.tessa.body.uniforms.uReach.value, k = S === 'L' ? 0 : 1; u.setComponent(k, Math.max(1, A.length / A.girth)); u.setComponent(k + 2, Math.max(1, B.length / B.girth)); const v = this.tessa.body.uniforms, L = by['thigh' + S]; v.uStride.value.setComponent(k, Math.max(1, L.length / L.girth)); if (!k) { v.uKneeAt.value.copy(by.shinL.rest); v.uThighDir.value.copy(by.thighL.dir); v.uShinDir.value.copy(by.shinL.dir); } } bow.copy(A.P).addScaledVector(B.P, -2).add(by['hand' + S].P).multiplyScalar(long); (this.bend[S]).copy(bow); bow.applyMatrix3(m3.setFromMatrix4(rig.root)); }      // the bones carry her size and any squashing, so the bend has to as well
       const H = this.hands[S]; if (g.fingers.lengthSq() < 1e-4) g.fingers.set(0, -1, 0);
-      rig.orient(by['hand' + S], basis(g.fingers, g.palm).multiply(H.inv));
+      this.wrist(S, basis(g.fingers, g.palm).multiply(H.inv));
       H.fingers.forEach((chain, fi) => chain.forEach((j, k) => {
         const c = fi === 0 ? g.curl * .35 : (fi === 1 ? g.index : g.curl) * (1 + fi * .04) + Math.sin(t * 1.3 + fi) * .02;
         j.q.setFromAxisAngle(H.curl, c * [.80, 1.0, .55][k]);
@@ -242,6 +242,16 @@ export class Animator {
     }
   }
 
+  /** Turns the hand to `want` the way an arm does it: the forearm takes most of the twist, and the wrist bends no further than a wrist can. */
+  private wrist(S: 'L' | 'R', want: THREE.Quaternion) {
+    const { rig } = this.tessa, F = rig.by['forearm' + S], H = rig.by['hand' + S], rel = F.R.clone().invert().multiply(want), along = rel.x * F.dir.x + rel.y * F.dir.y + rel.z * F.dir.z;
+    let turn = 2 * Math.atan2(along, rel.w); if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
+    const roll = new THREE.Quaternion().setFromAxisAngle(F.dir, clamp(turn * .6, -1.25, 1.25)); F.q.multiply(roll); rig.solveJoint(F);
+    const twist = new THREE.Quaternion().setFromAxisAngle(F.dir, turn), swing = rel.multiply(twist.clone().invert()); if (swing.w < 0) swing.set(-swing.x, -swing.y, -swing.z, -swing.w);
+    const bend = 2 * Math.acos(Math.min(1, swing.w)), most = 1.22, k = bend > .9 ? (.9 + (most - .9) * (1 - Math.exp(-(bend - .9) / (most - .9)))) / bend : 1; if (k < 1) swing.slerpQuaternions(new THREE.Quaternion(), swing.clone(), k);
+    rig.orient(H, F.R.clone().multiply(roll.invert()).multiply(swing).multiply(twist));
+  }
+
   private hairStretch(shape: Shape, lift: number) {
     const top = 1.26 + this.tessa.rig.hipShift.y, floorAt = (top - .03 + lift) / .28;     // hair stops at the floor
     return Math.min(shape.hair, Math.max(1, floorAt));
@@ -271,9 +281,9 @@ export class Animator {
       for (const q of LOW) { const v = this.lo[q]; if (v <= 0) continue; const h = this.lap(q, s, k, A); g.p.addScaledVector(h.p, v); g.pole.addScaledVector(h.pole, v); g.fingers.addScaledVector(h.fingers, v); g.palm.addScaledVector(h.palm, v); g.curl += h.curl * v; g.index += h.index * v; } return g;
     };
     switch (name) {
-      case 'think': return S === 'R' ? reach(A(head(-.030 - k * .02, -.150, .146), V(-.75, -1, .10), V(.24, .97, -.02), V(.80, -.18, -.58), 1.45, .30), .10) : easy();
+      case 'think': return S === 'R' ? reach(A(head(-.030 - k * .02 - .03 * Math.min(1, m), -.150, .146 + .03 * Math.min(1, m)), V(-.75 - 1.1 * Math.min(2, m), -1, .10 + .5 * Math.min(2, m)), V(.24, .97, -.02), V(.80, -.18, -.58), 1.45, .30), .10) : easy();
       case 'inspectHands': return reach(A(chest(s * (.125 + k * .075), -.085, .27 + k * .05), V(s * .8, -1, -.1), V(s * .10, 1, .22), V(-s * .18, .15, -1), .16 + .05 * Math.sin(this.t * 3)), .075);
-      case 'cheeks': return reach(A(head(s * (.092 + k * .03), -.122, .094), V(s * .75, -1, -.1), V(s * .04, 1, -.10), V(-s, .05, -.45), .20), .085);
+      case 'cheeks': return reach(A(head(s * (.092 + k * .03 + .05 * Math.min(1, m)), -.122, .094 + .03 * Math.min(1, m)), V(s * (.75 + 1.1 * Math.min(2, m)), -1, -.1 + .5 * Math.min(2, m)), V(s * .04, 1, -.10), V(-s, .05, -.45), .20), .085);
       case 'balance': return A(sh.clone().add(V(s * (.30 - k * .02), -.285 + Math.sin(this.t * 4.2 + s) * .035 * (.4 + this.dir.wobble), .10)), V(s * .2, -.6, -1), V(s, -.05, .30), V(0, -1, .15), .14);
       case 'clasp': return S === 'L' ? A(rig.point(by.spine, V(.082 + k * .075, .040 + broad, .176 + k * .04 + broad * .3)), V(1, -.1, -.35), V(-.92, -.40, .0), V(-.02, .1, -1), .24) : A(rig.point(by.spine, V(-.074 - k * .075, .056 + broad, .246 + k * .09 + broad * .3)), V(-1, -.1, -.35), V(.93, -.36, -.02), V(.02, .1, -1), .12);      // one hand lies over the other
       case 'holdSkirt': return A(sh.clone().add(V(s * (.035 + k * .05), -.44, .13)), V(s, 0, -.5), V(-s * .15, -1, .05), V(-s * .5, 0, -1), .25);
@@ -285,7 +295,7 @@ export class Animator {
         const q = this.bottle.quaternion, up = V(0, 1, 0).applyQuaternion(q), f = V(.42, 0, .90).applyQuaternion(q), n = V(.90, 0, -.42).applyQuaternion(q);
         return A(this.bottle.position.clone().addScaledVector(up, .062).addScaledVector(f, -.078 * G).addScaledVector(n, -.036 * G), V(-.8, -1, .05), f, n, .98 / Math.sqrt(G));
       }
-      case 'brace': return reach(A(head(s * (.150 + k * .04), .215, .055), V(s, -.5, .1), V(s * .55, .35, .75), V(0, 1, -.1), .10), .05);
+      case 'brace': return reach(A(head(s * (.150 + k * .04), .215, .055), V(s, -.5, .1), V(s * .62, .42, -.66), V(0, 1, .25), .16), .05);
       default: return easy();
     }
   }

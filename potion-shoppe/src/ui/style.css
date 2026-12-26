@@ -53,7 +53,7 @@ button.pill:hover, #strip button:hover { filter: brightness(1.18); }
 
 dialog { width: min(40rem, calc(100vw - 24px)); max-height: min(86dvh, 46rem); overflow: auto; padding: 0 1.3rem 1.2rem; font-size: 1.1rem; line-height: 1.38; color: var(--ink); background: #fdf3de; border: 3px solid var(--gold); border-radius: 18px; color-scheme: light; overscroll-behavior: contain; }
 dialog::backdrop { background: #1a0f0a80; }
-dialog header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; background: #fdf3de; padding: .7rem 0 .4rem; z-index: 1; }
+dialog header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; background: #fdf3de; margin: 0 -1.3rem; padding: .7rem 1.3rem .4rem; z-index: 2; }
 h2 { margin: 0; font-size: 1.7rem; line-height: 1.1; } h3 { margin: 0; font-size: 1.25rem; line-height: 1.2; }
 dialog button { min-height: 44px; padding: 0 1em; border: 1.5px solid #8a5a2a; border-radius: 99px; font-weight: 600; background: #fffaf0; }
 dialog button:hover { background: #f6e2b8; }
@@ -100,6 +100,8 @@ dialog label { display: flex; align-items: center; gap: .6em; min-height: 44px; 
 #mix { display: flex; align-items: center; justify-content: center; gap: .7rem; } #mix span { flex: 1; min-height: 112px; padding: 6px 6px 8px; display: grid; justify-items: center; align-content: center; gap: 2px; text-align: center; line-height: 1.12; border: 2px dashed #b98f58; border-radius: 14px; color: #7a4f2c; } #mix span.full { border-style: solid; background: #fffaf0; color: var(--ink); } #mix img { height: 56px; } #mix i { font-style: normal; font-size: 1.8rem; font-weight: 700; color: #7a4f2c; }
 #finish { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: .7rem 0 0; } #finish button { min-height: 58px; padding: .3rem .5rem; border-radius: 12px; line-height: 1.12; } #finish b, #finish small { display: block; } #finish small { font-weight: 400; }
 #finish [aria-pressed=true], #stock [aria-pressed=true] { outline: 3px solid #b97a1c; background: #ffeec4; }
+/* Once two bottles are chosen the button stays in reach, however far down the list you are. */
+#brewing .row:has(#doBrew:not(:disabled)) { position: sticky; top: calc(44px + 1.1rem); z-index: 1; margin: .5rem -1.3rem; padding: .3rem 1.3rem .5rem; background: linear-gradient(#fdf3de 86%, #fdf3de00); }
 #doBrew { flex: 1; min-height: 50px; font-size: 1.2rem; font-weight: 700; background: linear-gradient(#f7d27c, #dc9a34); } #doBrew:disabled { filter: grayscale(.7); opacity: .6; cursor: default; }
 #stock { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: .5rem 0 1rem; } #stock button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: .4rem .25rem; border-radius: 12px; min-width: 0; font-size: .875rem; font-weight: 600; line-height: 1.08; } #stock img { height: 48px; }
 #hunches { margin: .4rem 0; padding-left: 1.2rem; } #hunches em { color: #7a4f2c; }
@@ -140,3 +142,4 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 @media (orientation: portrait) and (max-width: 480px) { #left:has(#front:not([hidden])) { gap: 3px; } #controls:has(#front:not([hidden])) #neutralizer { padding-left: .6em; padding-right: .8em; gap: .3em; } #left:has(#front:not([hidden])) #pager { padding: 0; } #left:has(#front:not([hidden])) #shelfNo { padding: 0; min-width: 44px; font-size: .88em; } #left:has(#front:not([hidden])) #shelfNo span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (orientation: portrait) and (max-width: 385px) { #left { gap: 6px; } #pager { padding: 0; } #shelfNo { padding: 0; min-width: 44px; font-size: .88em; } #shelfNo span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); } #neutralizer img, #neutralizer svg { display: none; } #neutralizer { padding: 0 1em; } }
 @media (orientation: portrait) and (max-width: 345px) { #left { gap: 3px; } #neutralizer, #controls:has(#front:not([hidden])) #neutralizer { padding: 0 .3em; font-size: .78em; } }
+@media (max-height: 480px) { #mix span { min-height: 74px; } #mix img { height: 36px; } #brewing > p { margin: .2rem 0 .6rem; } #finish { margin-top: .5rem; } #finish button { min-height: 48px; } }

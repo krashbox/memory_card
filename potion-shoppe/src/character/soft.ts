@@ -59,13 +59,24 @@ export const ARM_LIB = `uniform vec4 uArmA[4], uArmB[4], uArmC; uniform vec3 uAr
   float armLift(vec3 p) {
     if (uArmC.w <= 0.) return 0.; vec3 n = normalize(p - uArmC.xyz); float h = -uArmC.w;
     for (int i = 0; i < 4; i++) {
+      if (uArmA[i].w < 0.) continue;
       vec3 a = uArmA[i].xyz, d = uArmB[i].xyz - a, w = p - a; float b = dot(n, d), dd = dot(d, d), f = dot(n, w), s = clamp((dot(d, w) - f * b) / max(dd - b * b, dd * .02), 0., 1.), t = s * b - f, rho = length(w + n * t - d * s), r = mix(uArmA[i].w, uArmB[i].w, s);
       h = max(h, (t + (rho < .7 * r ? sqrt(r * r - rho * rho) : .714 * r - (rho - .7 * r) * .95)) * (1. - smoothstep(.10, .19, t / uArmC.w)));
     }
     return h;
   }
   vec3 armRound(vec3 p) { return uArmAt + (p - uArmAt) * uArmThin; }      // however flat or squashed she is, distances to her arms are measured on the round figure
-  vec3 armPush(vec3 p) { return uArmC.w > 0. ? normalize(p - uArmC.xyz) * max(armLift(p), 0.) : vec3(0.); }
+  // A raised forearm has a radius below 0: the cape passes behind that one instead of over it.
+  float armTuck(vec3 p) {
+    vec3 n = normalize(p - uArmC.xyz); float h = 0.;
+    for (int i = 0; i < 4; i++) {
+      if (uArmA[i].w >= 0.) continue;
+      vec3 a = uArmA[i].xyz, d = uArmB[i].xyz - a, w = p - a; float b = dot(n, d), dd = dot(d, d), f = dot(n, w), s = clamp((dot(d, w) - f * b) / max(dd - b * b, dd * .02), 0., 1.), t = s * b - f, rho = length(w + n * t - d * s), r = -mix(uArmA[i].w, uArmB[i].w, s);
+      h = min(h, min(0., t - r) * (1. - smoothstep(1.1, 2.6, rho / r)) * smoothstep(-.34, -.22, t / uArmC.w));
+    }
+    return .035 * uArmC.w * (exp(h / (.035 * uArmC.w)) - 1.) * (1. - smoothstep(.10, .16, p.y - uArmC.y));
+  }
+  vec3 armPush(vec3 p) { if (uArmC.w <= 0.) return vec3(0.); float up = armLift(p); return normalize(p - uArmC.xyz) * (max(up, 0.) + armTuck(p) * (1. - smoothstep(-.06, -.01, up / uArmC.w))); }
   vec3 armOver(vec3 q) { return armPush(armRound(q)) / uArmThin; }
 `;
 /** GLSL shared by the cloth, its outline and its shadow. */
@@ -218,13 +229,15 @@ export class Soft {
   /** Where a hand would come to rest on the long skirt. */
   lapAt(x: number, z: number) { return this.drapes.find((d) => d.name === 'skirt_long')!.top(x, z); }
   cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) { d.lap = lap; d.crossed = this.crossed; d.aside = this.aside; } const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, d.name === 'capelet' ? ease : lerp(ease, Math.max(ease, THREE.MathUtils.smoothstep(ease, .08, .5)), lap), calm); }      // sitting, a skirt stays cloth until she is nearly a ball
+  /** 0 with a forearm hanging or level, 1 with it raised in front of her. */
+  private lifted(S: 'L' | 'R') { const { by } = this.tessa.rig, F = by['forearm' + S].P, H = by['hand' + S].P; return THREE.MathUtils.smoothstep((H.y - F.y) / Math.max(1e-4, H.distanceTo(F)), .15, .6); }
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {
     const big = this.tessa.body.uniforms.uBuild.value.x; this.tessa.arms.uArmHair.value = Math.max(this.tessa.meshes.capelet.visible ? 1 : 0, big);      // hair also has to clear strong shoulders
     const { by } = this.tessa.rig, c = this.carry, u = this.drapes[0].uniforms, out = (p: THREE.Vector3) => p.multiplyScalar(c.size).applyQuaternion(c.q).add(c.at);
     const mid = out(by.upperChest.P.clone().add(V(0, -.05, 0))); u.uArmC.value.set(mid.x, mid.y, mid.z, ease > .01 ? c.size : 0); u.uArmThin.value.set(1 / c.squash.x, 1 / c.squash.y, 1 / c.squash.z); u.uArmAt.value.copy(c.at);
     (['L', 'R'] as const).forEach((S, i) => { const A = by['upperArm' + S], F = by['forearm' + S], H = by['hand' + S], put = (k: number, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const p = out(a), q = out(b), s = c.size * A.U * Math.min(A.girth, 2) * Math.min(1, ease * 2) * (1 - THREE.MathUtils.smoothstep(F.P.y - A.P.y, 0, .16 * A.U)); (u.uArmA.value as THREE.Vector4[])[k].set(p.x, p.y, p.z, ra * s); (u.uArmB.value as THREE.Vector4[])[k].set(q.x, q.y, q.z, rb * s); };
-      put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone(), .058 + .030 * big, .056 + .012 * big); put(i * 2 + 1, F.P.clone(), F.P.clone().lerp(H.P, .42), .056 + .014 * big, .046 + .010 * big); });
+      put(i * 2, A.P.clone().lerp(F.P, .06), F.P.clone().lerp(A.P, -.08 * this.lifted(S)), .058 + .030 * big, .056 + .012 * big); const up = this.lifted(S); const r = 1 - 2 * up, behind = Math.max(0, -r); put(i * 2 + 1, F.P.clone().lerp(H.P, .25 * behind), F.P.clone().lerp(H.P, lerp(.42, 1.12, behind)), (.056 + .014 * big) * r, (.046 + .010 * big) * r); this.tessa.raised.value.setComponent(i, (.17 + .10 * Math.min(2, by.forearmL.girth - 1)) * c.size * F.U * up * (1 - THREE.MathUtils.smoothstep(ease, 0, .3))); });
   }
   /** How far she is into sitting cross-legged. */ crossed = 0; /** The same for sitting with her feet to one side. */ aside = 0;
   /** The same balls in the world, for debris to bump into. */

@@ -118,7 +118,8 @@ export class Tessa {
   private tint: Record<string, { alt: { value: THREE.Color }; altBack: { value: THREE.Color } }> = {};
   /** How many times thinner than herself she is, front to back. */ readonly thin = { value: 1 };
   /** How far hair is drawn in front of the cape it lies on, in world metres. */ readonly nearer = { value: .024 };
-  /** The same for the crop top and shorts once nothing covers them, so that skin swelling beneath never shows through along an edge. */ readonly under: Record<string, { value: number; top?: number }> = { bra: { value: 0 }, shorts: { value: 0 }, /** over one leg much bigger than the other */ skirt: { value: 0, top: .97 }, /** knees under a long skirt */ tights: { value: 0, top: 0 }, skin_legs: { value: 0, top: 0 } };
+  /** The same for a raised forearm, which comes out in front of the cape: x her left, y her right. */ readonly raised = { value: new THREE.Vector2() };
+  /** The same for the crop top and shorts once nothing covers them, so that skin swelling beneath never shows through along an edge. */ readonly under: Record<string, { value: number; top?: number; arms?: { value: THREE.Vector2 } }> = { turtleneck: { value: 0, top: -1, arms: this.raised }, skin_hands: { value: 0, top: -1, arms: this.raised }, skin_torso: { value: 0, top: -1, arms: this.raised }, bra: { value: 0 }, shorts: { value: 0 }, /** over one leg much bigger than the other */ skirt: { value: 0, top: .97 }, /** knees under a long skirt */ tights: { value: 0, top: 0 }, skin_legs: { value: 0, top: 0 } };
   /** Where her arms are, filled in by the cloth. */ readonly arms: Record<string, THREE.IUniform> = {};
   readonly brim = { uBrimL: { value: new THREE.Vector4() }, uBrimR: { value: new THREE.Vector4() } };
   private pressed = { value: 1 }; /** Feet inside boots, so a stocking never pokes out of one. */ private shod = { value: new THREE.Vector2(1, 1) };
