@@ -45,6 +45,10 @@ export const EFFECTS: Record<Effect, Maker> = {
   brewed: (a, o, t) => some(4, (i, r) => blip(a, o, t + .15 + i * .15 + r * .04, 'bubble', [1, 1.335, 1.189, 1.782][i], .15)),
 };
 
+/** Faint sounds are brought up to the others, and a low, heavy sound is made louder, since ears and small speakers lose the bottom of it. Her voice stays above all of them. */
+const FAINT: Partial<Record<Effect, number>> = { pop: 1.9, buckle: 1.7, flutter: 1.6, stone: 1.35, nothing: 1.4, clink: 1.3, pour: 1.3, splash: 1.2 };
+export const loudness = (name: Effect, pitch: number) => (FAINT[name] ?? 1) * Math.min(1.8, Math.pow(Math.min(1, pitch), -.75));
+
 export class Sound {
   private a: AudioContext | null = null; private out!: GainNode; private stretch: { o: OscillatorNode; o2: OscillatorNode; n: BiquadFilterNode; g: GainNode; ng: GainNode } | null = null; private air: { f: BiquadFilterNode; g: GainNode } | null = null; private simmer = 0; private last = new Map<Effect, number>();
   on = true;
@@ -63,7 +67,7 @@ export class Sound {
   port() { return this.a && this.on && this.a.state === 'running' ? { a: this.a, out: this.out } : null; }
   play(name: Effect, { gain = 1, size = 1, delay = 0 }: Options = {}) {
     const a = this.a; if (!a || !this.on || a.state !== 'running') return; const t = a.currentTime + .005 + delay; if (t - (this.last.get(name) ?? -9) < .05) return; this.last.set(name, t);
-    const g = a.createGain(); g.gain.value = Math.min(1.5, gain); g.connect(this.out); EFFECTS[name](a, g, t, Math.min(2.2, Math.max(.28, Math.pow(Math.max(size, 1e-3), -.32)))); setTimeout(() => g.disconnect(), (delay + 3) * 1000);
+    const g = a.createGain(), pitch = Math.min(2.2, Math.max(.28, Math.pow(Math.max(size, 1e-3), -.32))); g.gain.value = Math.min(1.5, gain) * loudness(name, pitch); g.connect(this.out); EFFECTS[name](a, g, t, pitch); setTimeout(() => g.disconnect(), (delay + 3) * 1000);
   }
   /** Runs every frame. `grow`: how fast her size changes, in doublings a second. `swell`: how fast she fills out. `boil`: 0..1. */
   update(dt: number, size: number, grow: number, swell: number, boil: number) {

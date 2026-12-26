@@ -352,7 +352,7 @@ export class Animator {
     for (const k of Object.keys(f) as (keyof FaceParams)[]) f[k] += (want[k] - f[k]) * ease(rate(k));
     // Uneasy blinks come close together, often in pairs.
     if (t > this.blinkAt) { this.blink = 1; this.blinkAt = t + (Math.random() < uneasy * .45 ? .26 : (2.4 + Math.random() * 3) / (1 + uneasy * 1.1)); }
-    this.blink = Math.max(0, this.blink - dt * 6.5); const c = Math.sin(Math.min(1, this.blink) * Math.PI);
+    this.blink = Math.max(0, this.blink - dt * 6.5); const c = THREE.MathUtils.smoothstep(Math.sin(Math.min(1, this.blink) * Math.PI), .2, .72);      // the lids snap shut and open: hardly a frame shows them half way
     this.tessa.face.draw({ ...f, blinkL: Math.max(f.blinkL, c), blinkR: Math.max(f.blinkR, c) });
   }
 }

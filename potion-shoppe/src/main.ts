@@ -209,7 +209,7 @@ async function start() {
         case 'posture': if (e.change === 'sat') play([{ after: .1, hold: 2.6, mood: 'apprehensive', pose: 'balance', look: 'up', line: pick(LINES.duckDown) }, { after: .1, hold: 3.4, mood: 'nervous', pose: 'brace', look: 'up', line: '' }]);
           else if (e.change === 'failed') play([{ after: .05, hold: 2.4, mood: 'panicked', pose: 'brace', look: 'up', line: pick(LINES.noUse) }]); else play([{ after: .3, hold: 2.4, mood: 'relieved', pose: 'balance', look: 'up', line: pick(LINES.standAgain) }]); break;
         case 'neutralized': wish = {}; ui.renderDials(); sound.play('sparkle'); firstSeen.clear(); fetched = null; wobble = .5; flashAt = clock;
-          if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? LINES.tornRelief : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'confused', undefined, 'player', 2.4);
+          if (e.hadEffects) quip(recover ? pick(sim.damaged().length ? (Math.abs(Math.log(sim.height(recover.from) / sim.height(sim.shape()))) > .08 ? LINES.tornRelief : [LINES.tornRelief[0]]) : LINES.relief) : LINES.putDown[0], 'relieved', 'clasp', 'self', 2.8); else quip(LINES.notNeeded[0], 'confused', undefined, 'player', 2.4);
       }
     }
     const shape = sim.shape(), got = save.earn({ shape, height: sim.height(shape), working: sim.effects.filter((e) => !e.ending).length, ...seen, mended: mendedAll }); mendedAll = false;

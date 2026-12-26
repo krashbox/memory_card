@@ -97,7 +97,9 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **Heel, tail, fields, first minutes.** The heel is a quarter circle instead of a square corner (`tools/build_tessa.py`), so a very large foot looks right from the side; the front is as it was. The cat tail bends in one S that reads from the front, side and back. On the ball, her front locks rest on her outstretched arms (`hard` balls in `src/character/soft.ts`), also with long arms. The ploughed fields on the hill are nearer the greens around them. Ten pairs of potions looked at from the front and side. Journal, achievements, brewing and menu opened and closed at phone size, both ways up. Drinking the only known bottle again points a new player to the others, once.
 
-**Known rough spots.** Never tried on a real phone. 
+**Brews, faces, Neutralizer, sound levels.** All 24 brews watched from first sip to settled: nothing to fix. Fifteen moods seen close up; the lids now snap shut and open, so hardly a frame shows them half way. The Neutralizer's button eases her back from six strange states, and ten end with nothing left over. She says she is "the right size again" only when her size had changed. In narrow windows, messages keep clear of the top buttons and the shelf switch sits above the open tray. Loudness measured through the game's own mixer: 401 voice lines within 4 dB of each other, peak 0.71, none cut off, always above the effects. Rips, thuds and cracks no longer get quieter as she grows, and the faintest effects are brought up (`loudness` in `src/world/sound.ts`).
+
+**Known rough spots.** Never tried on a real phone. Sound levels are measured, not listened to.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.
 

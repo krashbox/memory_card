@@ -131,3 +131,7 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 760px) { .extra #notice { left: max(var(--pad), env(safe-area-inset-left)); translate: none; top: calc(max(var(--pad), env(safe-area-inset-top)) + 50px); max-width: 42%; } }
 /* Tabs that run past the edge fade out there, so it is plain that the row slides. */
 @media (max-width: 899px), (max-height: 480px) { #tabs { gap: 0; padding: 0 22px 0 6px; -webkit-mask: linear-gradient(90deg, #0000, #000 8px calc(100% - 26px), #0000); mask: linear-gradient(90deg, #0000, #000 8px calc(100% - 26px), #0000); } #tabs button { padding: 0 .58em; } }
+/* Narrower windows and tablets: messages hang under her name, clear of the buttons, and the shelf switch sits above the open tray. */
+@media (min-width: 621px) and (max-width: 890px) and (min-height: 481px) and (orientation: landscape) { #notice { left: 0; translate: none; top: calc(max(var(--pad), env(safe-area-inset-top)) + 54px); max-width: 34%; line-height: 1.25; } }
+@media (min-width: 891px) and (max-width: 1130px) and (min-height: 481px) and (orientation: landscape) { .extra #notice { left: 0; translate: none; top: calc(max(var(--pad), env(safe-area-inset-top)) + 54px); max-width: 34%; line-height: 1.25; } }
+@media (max-width: 760px) and (min-height: 481px) and (orientation: landscape) { #dock:has(#inventory.auto) #left, #dock:has(#inventory.open) #left { bottom: calc(100% + 100px); } }
