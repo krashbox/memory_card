@@ -25,5 +25,5 @@ export function hipsIn(p: Low, s: Shape, legs: number): number {
 }
 /** Too round, too stiff, afloat or on the ceiling: she stays as she is. */
 export function canSit(s: Shape): string | null {
-  return s.gravity > .2 ? 'She is standing on the ceiling.' : s.buoyancy > .42 || s.wings > .3 ? 'She is off the ground.' : s.inflate > .35 || s.plump > .3 ? 'She is too round to sit down.' : s.stone > .6 ? 'She is too stiff to sit down.' : s.flat > .5 ? 'She is too thin to fold that way.' : null;
+  return s.gravity > .2 ? 'She is standing on the ceiling.' : s.buoyancy > .42 || s.wings > .3 ? 'She is off the ground.' : s.inflate > .27 || s.plump > .3 ? 'She is too round to sit down.' : s.stone > .6 ? 'She is too stiff to sit down.' : s.flat > .5 ? 'She is too thin to fold that way.' : null;
 }

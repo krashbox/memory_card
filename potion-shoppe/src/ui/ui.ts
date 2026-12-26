@@ -77,7 +77,7 @@ export class Interface {
   get page() { return Math.floor(this.slot / PER_SHELF); }
   /** Shelves of the shop's own bottles, then every shelf there is, brews included. */
   get ownPages() { return Math.ceil(this.save.data.assignments.length / PER_SHELF); }
-  private get shelfName() { const n = this.save.data.brews.length > PER_SHELF ? ` ${this.page - BREW_SLOT / PER_SHELF + 1}` : ''; return this.slot >= BREW_SLOT ? `Brews${n}` : `Shelf ${this.page + 1} of ${this.ownPages}`; }
+  private get shelfName() { const n = this.save.data.brews.length > PER_SHELF ? ` ${this.page - BREW_SLOT / PER_SHELF + 1}` : ''; return this.slot >= BREW_SLOT ? `Brews${n}` : this.ownPages < 2 ? 'Bottles' : `Shelf ${this.page + 1} of ${this.ownPages}`; }
   private trayFor = '';
   private stockTray() {
     const first = this.page * PER_SHELF, here = this.save.filled.filter((s) => s >= first && s < first + PER_SHELF), shelves = this.save.shelves, key = `${first}/${here.length}/${shelves.join()}/${this.icons.length}/${this.icons.filter(Boolean).length}`; if (key === this.trayFor) return; this.trayFor = key;
@@ -115,7 +115,7 @@ export class Interface {
     $('mix').innerHTML = [a, b].map((id, i) => `<span class="${id ? 'full' : ''}">${id ? icon(id) : ''}<b>${id ? esc(this.called(id)) : i ? 'Second bottle' : 'First bottle'}</b></span>`).join('<i>+</i>');
     if (!$('stock').childElementCount || this.stocked !== s.data.assignments.join()) { this.stocked = s.data.assignments.join(); $('stock').replaceChildren(...s.data.assignments.map((id) => { const q = document.createElement('button'); q.dataset.id = id; q.onclick = () => { const at = this.mix.indexOf(id); if (at >= 0) this.mix.splice(at, 1); else { if (this.mix.length > 1) this.mix.pop(); this.mix.push(id); } this.renderBrewing(); }; return q; })); }
     for (const q of $('stock').children as unknown as HTMLButtonElement[]) { const id = q.dataset.id!; q.setAttribute('aria-pressed', String(this.mix.includes(id))); q.innerHTML = `${icon(id)}<span>${esc(this.called(id))}</span>`; }
-    $('finish').replaceChildren(...FINISHES.map((f) => { const q = document.createElement('button'), was = a && b ? s.tried(a, b, f.id) : null; q.setAttribute('aria-pressed', String(f.id === this.finish)); q.innerHTML = `<b>${f.name}</b><small>${a && b ? (was ? `Makes ${s.isKnown(was) ? esc(byId[was].name) : 'a brew you have not identified'}` : 'Never tried') : '&nbsp;'}</small>`; q.onclick = () => { this.finish = f.id; this.renderBrewing(); }; return q; }));
+    $('finish').replaceChildren(...FINISHES.map((f) => { const q = document.createElement('button'), was = a && b ? s.tried(a, b, f.id) : null; q.setAttribute('aria-pressed', String(f.id === this.finish)); q.innerHTML = `<b>${f.name}</b><small>${a && b ? (was ? `Makes ${s.isKnown(was) ? esc(byId[was].name) : 'a brew you have not identified'}` : 'Never tried') : f.note}</small>`; q.onclick = () => { this.finish = f.id; this.renderBrewing(); }; return q; }));
     const ready = $<HTMLButtonElement>('doBrew'); ready.disabled = !(a && b);
     const leads = s.hunches(); $('hunches').innerHTML = leads.length ? leads.map((h) => `<li>${esc(h.clue)} <em>Start with ${esc(byId[h.with].name)}, ${FINISHES.find((f) => f.id === h.finish)!.how}.</em></li>`).join('') : `<li>${s.data.brews.length === BREWS.length ? 'Every brew has been made. Grandmother would be alarmed.' : 'Identify a potion or two first. It is hard to have a hunch about a bottle you know nothing about.'}</li>`;
   }

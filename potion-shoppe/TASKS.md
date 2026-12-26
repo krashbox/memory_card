@@ -103,6 +103,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **A camera that keeps up, small phones, seated skirts.** However fast she grows, she presses against the edge of the shot and pushes it back, and her face stays in it. Upside down on a phone held sideways, her feet stay clear of the top buttons. On upright phones the bottom row no longer overlaps at any width down to 320 pixels: the shelf switch says "1 of 5" there. The small clouds never drift in front of her. Seated in a long skirt while partly inflated, the cloth keeps its folds and stays above the floor.
 
+**Small things on the floor, and a kinder first minute.** Shrunk below a metre, she finds what was never swept up, at true size: a cork, a coin, a button, two dry leaves, lavender buds, crumbs, and a ladybird that walks about and keeps its distance (`src/world/oddments.ts`). Very small, she notices it and says so (two new lines). Coming closer with the pointer near her holds on to her instead of the bare floor. She gets up a little sooner when she is too round to sit, before her legs would come through her skirt. Brewing methods say what they involve before two bottles are chosen, bottle names no longer break in the middle of a word, and with one shelf of bottles the switch reads "Bottles" and "Brews".
+
 **Known rough spots.** Never tried on a real phone. Sound levels are measured, not listened to.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

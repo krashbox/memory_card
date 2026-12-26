@@ -149,7 +149,7 @@ async function start() {
   });
   canvas.addEventListener('pointermove', (e) => {
     const f = fingers.get(e.pointerId); if (!f) { if (e.pointerType === 'mouse' && !fingers.size) canvas.classList.toggle('pick', slotAt(e) !== undefined || atCauldron(e)); return; }
-    if (pinching) { lookedAround = true; if (fingers.size < 2) return; const a = grip(); f.x = e.clientX; f.y = e.clientY; const b = grip(); stage.pinch(b.d / a.d, a.x, a.y, b.x - a.x, b.y - a.y); return; }
+    if (pinching) { lookedAround = true; if (fingers.size < 2) return; const a = grip(); f.x = e.clientX; f.y = e.clientY; const b = grip(); const c = near(a.x, a.y, b.d / a.d); stage.pinch(b.d / a.d, c.x, c.y, b.x - a.x, b.y - a.y); return; }
     f.x = e.clientX; f.y = e.clientY; if (e.pointerId !== hold?.id) return;
     if (!hold.moved) { if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 8) return; hold.moved = true; stage.grab(); canvas.classList.add('turning'); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp; return; }
     lookedAround = true; const span = Math.min(innerWidth, 900) * Math.sqrt(Math.max(1, stage.zoom)); stage.drag(-(e.clientX - hold.px) / span * Math.PI * 1.15, (e.clientY - hold.py) / Math.min(innerHeight, 700) * 1.1, (e.timeStamp - hold.t) / 1000); hold.px = e.clientX; hold.py = e.clientY; hold.t = e.timeStamp;
@@ -162,7 +162,12 @@ async function start() {
   };
   canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
   // Trackpad pinches arrive as a wheel with Ctrl held, in much smaller steps.
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); lookedAround = true; const step = clamp(e.deltaY * (e.deltaMode ? 30 : 1) * (e.ctrlKey ? .010 : .0016), -.5, .5); stage.pinch(Math.exp(-step), e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }, { passive: false });
+  /** Coming closer with the pointer beside her, or under or over her, holds on to her rather than to the bare floor. */
+  function near(x: number, y: number, k: number) {
+    if (k <= 1) return { x, y }; const h = her.head.clone().project(stage.camera), f = V(her.head.x, sim.lift(), her.head.z).project(stage.camera), w = innerWidth / innerHeight, on = clamp(y, Math.min(h.y, f.y), Math.max(h.y, f.y)), off = Math.hypot((x - h.x) * w, y - on);
+    return h.z < 1 && Math.abs(h.x) < 1 && Math.abs(on) < 1 && off < .5 ? { x: h.x, y: on } : { x, y };
+  }
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); lookedAround = true; const step = clamp(e.deltaY * (e.deltaMode ? 30 : 1) * (e.ctrlKey ? .010 : .0016), -.5, .5); const c = near(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2, Math.exp(-step)); stage.pinch(Math.exp(-step), c.x, c.y); }, { passive: false });
   for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault());      // Safari's own page zoom
   const pickSlot = (s: number) => (document.querySelectorAll('#inventory button')[s % PER_SHELF] as HTMLButtonElement).click();
 
@@ -268,6 +273,7 @@ async function start() {
       case 'bottle': case 'shelf': shop.slots[look === 'shelf' ? (ui.slot + 6) % PER_SHELF : ui.slot % PER_SHELF].anchor.getWorldPosition(dir.look); dir.look.y += .1; dir.look.z += 3.0; break;
       case 'cauldron': dir.look.set(CAULDRON[0] * room, .9 * room, CAULDRON[1] * room + 3.6); break;
       case 'door': dir.look.set(-2.07, 1.9, -1.4); if (S > 2.2) dir.look.y = 2.1; dir.look.z += 1.6; break;
+      case 'bug': shop.oddments.bug.getWorldPosition(dir.look); break;
       case 'floor': dir.look.set(.12 * S, lift, .95 * S); break;
       case 'hands': dir.look.set(0, eye - .30 * S, .62 * S); break;
       case 'self': dir.look.set(-.10 * S, eye - .75 * S, .85 * S); break;
@@ -320,7 +326,7 @@ async function start() {
     stage.update(calm() ? dt * .6 : dt, w / h, Math.max(hatTop, wingTop, twin ? sim.height(twin.shape) + .34 * twin.shape.scale * twin.shape.head : 0) + bob - above, Math.max(spread, (.10 + .11 * footSize(shape.feet) * Math.max(shape.legL, shape.legR)) * S, shape.cat > 1 ? .30 * shape.cat * S : 0, .33 * S * Math.max(1, shape.head * .95), (.20 + .24 * handSize(shape.hands) * Math.max(shape.armL, shape.armR)) * S * (shape.hands > 1.6 ? 1 : .8), (.26 + .22 * shape.arms) * S, (.30 + .30 * Math.max(0, shape.heft)) * S, Math.max(ballOf(shape.inflate).wide * 1.05 + (shape.inflate > .2 ? .42 * Math.pow(Math.max(1, shape.inflate), .6) : 0), shape.plump > .3 ? 1.1 : 0) * S, shape.wings > .1 ? Math.max(.52, tessa.wings.wide * 1.06 + tessa.wings.fore * w / h / 4.6) * S : 0, twin ? twin.figure.root.elements[12] * -1 + .36 * twin.shape.scale : 0), clamp((floorLine - h * .02) / h, .5, .89), portrait ? .25 : turn > .02 && h < 480 ? .072 + .11 * Math.min(1, turn) : .072, above, fore, tray ? animator.low : 0);
     const px = S / stage.visibleHeight * Math.max(1, stage.zoom) * h * renderer.getPixelRatio(); toonGlobals.uOutlinePx.value = clamp(px / 330, .45, 1.9) * renderer.getPixelRatio() * .62; const line = clamp(h * Math.max(1, stage.zoom) * renderer.getPixelRatio() / stage.visibleHeight / 330, .5, 2.4); for (const k of shop.inks) k.linewidth = line;
     firm += ((sim.damage.roof ? 1 : 0) - firm) * (1 - Math.exp(-2 * dt)); shop.shadow(firm); sun.shadow.radius = 9 - 7 * firm;
-    shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null, sim.height(shape)); ui.turned(stage.turned); ui.pose(sim.stance, sim.ducking); ui.offer(d || recover || ui.tuning || sim.effects.length || sim.isChanging() ? null : sim.damage.beam || sim.damage.ceiling || sim.damage.roof ? 'room' : sim.damaged().length ? 'clothes' : null);
+    shop.see(draw || dt > .001 ? dt : 0, stage.camera.position, stage.toward, stage.rise > .12, sim.damage.roof, calm(), d ? fetched! % PER_SHELF : null, sim.height(shape), animator.low); ui.turned(stage.turned); ui.pose(sim.stance, sim.ducking); ui.offer(d || recover || ui.tuning || sim.effects.length || sim.isChanging() ? null : sim.damage.beam || sim.damage.ceiling || sim.damage.roof ? 'room' : sim.damaged().length ? 'clothes' : null);
     const f = clock - flashAt; flash.visible = f < .7; if (flash.visible) { flash.position.copy(stage.toward).multiplyScalar(.6 * S).setY(.9 * S); flash.scale.setScalar((1.2 + f * 5) * S); flash.material.opacity = (calm() ? .25 : .85) * (1 - f / .7); }
 
     ui.speechAt(.5 - her.head.clone().project(stage.camera).y / 2 - .03);

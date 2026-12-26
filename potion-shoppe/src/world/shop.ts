@@ -11,6 +11,7 @@ import { ALL, WHOLE, makeSlate, plank, roofPanel, type Torn } from './roofing';
 import { drawnReceiver } from '../character/toon';
 import { Cauldron } from './cauldron';
 import { goldBall, moonChart, orb, radial } from './paint';
+import { Oddments } from './oddments';
 import { Carpenter, makeFloor, makePlaster, makeTimber, roomGlobals, shadePlane, type Block } from './timber';
 
 export const WALL_Z = -3.57;
@@ -86,6 +87,7 @@ export class Shop {
       { at: [s * (HALF_W + .65 + OPEN_X) / 2, LANDMARKS.peak + .20 - (HALF_W + .65 + OPEN_X) / 2 * (LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W, (FRONT_Z + WALL_Z) / 2] as [number, number, number], size: [(HALF_W + .65 - OPEN_X) * 1.12, .16, FRONT_Z - WALL_Z + .7] as [number, number, number], roll: -s * Math.atan((LANDMARKS.peak - LANDMARKS.ceiling) / HALF_W) },
     ]),
   ]);
+  /** Small things lying about on the floor. */ readonly oddments = new Oddments();
   private spawned = 0; private racks: Rack[] = []; private leaf = new THREE.Group(); private beyond!: THREE.Mesh; private ajar = { now: 0, speed: 0 };
   /** Something in the room was knocked: 0 to 1. The game turns it into sound. */
   onKnock: (what: 'rack' | 'shove' | 'door', force: number) => void = () => {};
@@ -95,7 +97,7 @@ export class Shop {
     this.cauldron.group.position.set(CAULDRON[0], 0, CAULDRON[1]); this.inside.add(this.cauldron.group);
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(.182, .0045, 10, 72), new THREE.MeshBasicMaterial({ color: '#ffd76a', depthTest: true, transparent: true })); this.ring.renderOrder = 6; this.ring.visible = false;
     const halo = new THREE.Mesh(new THREE.TorusGeometry(.182, .013, 10, 72), new THREE.MeshBasicMaterial({ color: '#ffb52e', transparent: true, opacity: .30, depthWrite: false, depthTest: true })); halo.renderOrder = 5; this.ring.add(halo); this.bottles.add(this.ring);
-    for (const s of this.sections) { s.seal(this.inks); this.inside.add(s.group); } this.inside.add(this.bottles, this.rubble.group); this.snapped(); this.group.add(this.inside, this.garden);
+    for (const s of this.sections) { s.seal(this.inks); this.inside.add(s.group); } this.inside.add(this.bottles, this.rubble.group, this.oddments.group); this.snapped(); this.group.add(this.inside, this.garden);
   }
 
   /** What keeps light out of the corners of the back of the shop: floor, walls, beam, and the furniture that never leaves. */
@@ -283,11 +285,11 @@ export class Shop {
   }
 
   /** Clears whatever stands between the camera and Tessa. */
-  see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null, tall: number) {
+  see(dt: number, camera: THREE.Vector3, toward: THREE.Vector3, above: boolean, roofGone: boolean, calm: boolean, held: number | null, tall: number, low: number) {
     const k = this.room, v: View = { x: camera.x / k, y: camera.y / k, z: camera.z / k, above, roofGone };
     for (const s of this.sections) s.update(dt, v, calm);
     const shelf = this.back.shown; for (const s of this.slots) s.anchor.visible = s.filled && (shelf || s.index === held); this.ring.visible = shelf && this.selected; this.cauldron.group.visible = shelf;
-    this.outside.see(dt, toward, calm);
+    this.outside.see(dt, toward, calm); this.oddments.update(dt, tall / k, low, calm);
     this.rubble.clearView(new THREE.Vector3(v.x, v.y, v.z), new THREE.Vector3(0, tall / k * .55, 0), tall / k, dt, calm);
     this.outside.front.visible = v.z < APRON_Z + .6 && !this.outside.speck;
   }

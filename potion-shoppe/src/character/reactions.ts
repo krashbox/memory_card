@@ -7,7 +7,7 @@ import { BREWS } from '../sim/brews';
 
 export type PoseName = 'rest' | 'think' | 'inspectHands' | 'cheeks' | 'balance' | 'clasp' | 'holdSkirt' | 'fist' | 'guard' | 'hairLock' | 'hold' | 'sip' | 'brace';
 export type Mood = 'neutral' | 'curious' | 'nervous' | 'apprehensive' | 'suspicious' | 'pleased' | 'surprised' | 'confused' | 'embarrassed' | 'mortified' | 'concerned' | 'panicked' | 'determined' | 'relieved' | 'drinking';
-export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf' | 'cauldron';
+export type LookAt = 'player' | 'bottle' | 'door' | 'floor' | 'hands' | 'self' | 'up' | 'side' | 'shelf' | 'cauldron' | 'bug';
 
 /** `uneasy` is not drawn: it sets how often her eyes slip away, how she blinks, and how much her brow and mouth fidget. */
 export type MoodSpec = Partial<FaceParams> & { uneasy?: number };
@@ -203,6 +203,7 @@ export function onLinger(s: Shape, height: number, pick: Context['pick']): Beat 
     [s.gravity > .4, 'nervous', 'holdSkirt', 'floor', ['My head’s throbbing...', 'I can’t tell which way is up anymore...']],
     [height > 5, 'mortified', 'guard', 'floor', ['Don’t step on anything... don’t step on anything.', 'I feel so exposed up here...']],
     [height > 2.4, 'nervous', 'guard', 'up', ['I keep ducking...', 'My neck’s getting stiff...']],
+    [height < .16 && s.gravity < .2 && s.buoyancy < .2 && s.wings < .1, 'apprehensive', 'guard', 'bug', ['Is that a ladybird? It’s enormous...', 'Hello... please don’t come any closer.']],
     [height < .9, 'nervous', 'clasp', 'up', ['Everything looks so far away...', 'I feel so small down here...']],
     [s.fur > .5, 'embarrassed', 'inspectHands', 'self', ['I’m so warm under all this...', 'It itches everywhere...']],
     [s.heft > .4, 'embarrassed', 'clasp', 'self', ['I feel so heavy...', 'My clothes are pinching...']],

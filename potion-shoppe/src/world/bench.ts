@@ -9,10 +9,10 @@ import { Carpenter, type Block } from './timber';
 const WOOD = '#7b462b', DARK = '#6b3825', RAIL = '#87492c', PAGE = '#ecd9b0', CLOTH = ['#7d2f3a', '#2f4a78', '#3f6a4a', '#8a6a2c', '#5a3a6e', '#a4553a', '#37616b', '#6d3350'];
 
 /** Round things: turned, thrown or grown. All of them share two draw calls. */
-class Potter {
+export class Potter {
   private geos: THREE.BufferGeometry[] = [];
   add(g: THREE.BufferGeometry, color: string, m = new THREE.Matrix4()) {
-    g = g.toNonIndexed().applyMatrix4(m); g.deleteAttribute('uv'); const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    g = (g.index ? g.toNonIndexed() : g).applyMatrix4(m); g.deleteAttribute('uv'); const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.geos.push(g); return this;
   }
   /** A profile of radius and height, turned about its middle. */

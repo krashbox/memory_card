@@ -7,7 +7,7 @@ import { rng } from './simulation';
  * written down and repeated. The rule that keeps it surprising: a brew never touches anything either ingredient touches.
  */
 export type Finish = 'simmer' | 'shake' | 'moon';
-export const FINISHES: { id: Finish; name: string; how: string }[] = [{ id: 'simmer', name: 'Simmer', how: 'simmered' }, { id: 'shake', name: 'Shake', how: 'shaken' }, { id: 'moon', name: 'Moonlight', how: 'left in the moonlight' }];
+export const FINISHES: { id: Finish; name: string; how: string; /** What it involves, before two bottles are chosen. */ note: string }[] = [{ id: 'simmer', name: 'Simmer', how: 'simmered', note: 'Slowly, over the fire' }, { id: 'shake', name: 'Shake', how: 'shaken', note: 'Hard, lid held on' }, { id: 'moon', name: 'Moonlight', how: 'left in the moonlight', note: 'A night on the sill' }];
 
 /** How strongly a part of a brew is felt from moment to moment, 0 to 1 unless noted. Times are seconds. */
 export type Envelope =
