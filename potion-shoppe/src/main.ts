@@ -346,8 +346,13 @@ async function start() {
   if (sim.shape().double > .05) fetchTwin();
   // Coming back to a scene: she takes up her pose, the camera finds her and what fell before lands, all before the first picture.
   if (resumed) { for (let i = 0; i < 45; i++) frame(1 / 30, false); if (sim.damage.beam) { const still = tessa.soft.world(); for (let i = 0; i < 330 && !shop.rubble.settled; i++) shop.update(1 / 30, sim.damage, still, calm()); } }
-  frame(1 / 60);
+  // The browser prepares the drawing programs side by side while the page stays awake; asked for one by one in the first picture, each would hold up the next.
+  frame(1 / 60, false); const shown = { traverse: (f: (o: THREE.Object3D) => void) => scene.traverseVisible(f), traverseVisible() {} } as unknown as THREE.Object3D;
+  await renderer.compileAsync(shown, stage.camera, scene).catch(() => { /* they will be made as they are needed */ });
+  last = before = performance.now(); frame(0);
   document.getElementById('loading')!.remove(); document.title = 'Potion Shoppe'; document.body.dataset.ready = '1'; requestAnimationFrame(loop);
+  // Then everything not on show yet (fur, tears, rubble), so the first potion that needs it does not make the picture stop.
+  setTimeout(() => { renderer.compileAsync(scene, stage.camera).catch(() => { /* as above */ }); }, 1200);
 }
 
 /** Photographs each bottle once so the interface shows exactly what stands on the shelf. */

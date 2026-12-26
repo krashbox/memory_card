@@ -1,7 +1,7 @@
 """Records every line Tessa can say with Kokoro (https://github.com/hexgrad/kokoro, Apache 2.0).
 
-  pip install 'kokoro>=0.9.4' soundfile        ffmpeg and node are also needed
-  python tools/voice.py [--voice af_heart] [--cache DIR] [--only TEXT]
+  pip install 'kokoro>=0.9.4' soundfile praat-parselmouth        ffmpeg and node are also needed
+  python tools/voice.py [--voice 'af_heart:.6+jf_alpha:.4'] [--light 1.08] [--pitch 1.1] [--cache DIR] [--only TEXT]
 
 Writes src/voice/tessa.bin (short MP3s, end to end) and src/voice/clips.json (where each one is, how long it lasts, how loud it is).
 Lines already in the cache are not recorded again, so changing one line is quick.
@@ -10,7 +10,8 @@ import argparse, hashlib, json, pathlib, re, subprocess
 import numpy as np, soundfile as sf
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ap = argparse.ArgumentParser(); ap.add_argument('--voice', default='af_heart'); ap.add_argument('--speed', type=float, default=.87); ap.add_argument('--pause', type=float, default=.26)
+ap = argparse.ArgumentParser(); ap.add_argument('--voice', default='af_heart:.6+jf_alpha:.4'); ap.add_argument('--speed', type=float, default=.93); ap.add_argument('--pause', type=float, default=.26)
+ap.add_argument('--light', type=float, default=1.08, help='1.06 makes the resonance of her voice 6%% shorter, so lighter'); ap.add_argument('--pitch', type=float, default=1.1)
 ap.add_argument('--cache', default=str(ROOT / 'node_modules/.voice')); ap.add_argument('--only'); ap.add_argument('--rate', default='40k'); A = ap.parse_args()
 RATE, STEP = 24000, 1 / 20
 cache = pathlib.Path(A.cache); cache.mkdir(parents=True, exist_ok=True)
@@ -60,18 +61,32 @@ def level(x):
     x = x * (.11 / loud); return np.tanh(x / .8) * .8
 
 
+def lighten(x):
+    """Moves the resonance and the pitch of the voice without changing how long it takes."""
+    if A.light == 1 and A.pitch == 1: return x
+    import parselmouth as pm
+    s = pm.Sound(np.asarray(x, np.float64), RATE); f = s.to_pitch(.01, 120, 550).selected_array['frequency']; f = f[f > 0]
+    return pm.praat.call(s, 'Change gender', 120, 550, A.light, float(np.median(f)) * A.pitch if len(f) else 0, 1, 1).values[0].astype(np.float32)
+
+
+def blend(pipe, spec):
+    """'af_heart:.6+jf_alpha:.4' mixes two of Kokoro's voices into a new one."""
+    parts = [(p.split(':') + ['1'])[:2] for p in spec.split('+')]; total = sum(float(w) for _, w in parts)
+    return sum(pipe.load_single_voice(v) * (float(w) / total) for v, w in parts)
+
+
 pipe = None
 def record(line, path):
     global pipe
     if pipe is None:
         from kokoro import KPipeline
         pipe = KPipeline(lang_code=A.voice[0], repo_id='hexgrad/Kokoro-82M')
-    x = np.concatenate([hesitate(np.asarray(r.audio), r.tokens) for r in pipe(spoken(line), voice=A.voice, speed=pace(line))]); sf.write(path, level(trim(x)), RATE)
+    x = np.concatenate([hesitate(np.asarray(r.audio), r.tokens) for r in pipe(spoken(line), voice=blend(pipe, A.voice), speed=pace(line))]); sf.write(path, level(trim(lighten(x))), RATE)
 
 
 blob, index = bytearray(), {}
 for i, line in enumerate(lines):
-    key = hashlib.sha1(f'{A.voice}|{pace(line):.3f}|{A.pause}|{spoken(line)}'.encode()).hexdigest()[:16]; wav, mp3 = cache / f'{key}.wav', cache / f'{key}-{A.rate}.mp3'
+    key = hashlib.sha1(f'{A.voice}|{A.light}|{A.pitch}|{pace(line):.3f}|{A.pause}|{spoken(line)}'.encode()).hexdigest()[:16]; wav, mp3 = cache / f'{key}.wav', cache / f'{key}-{A.rate}.mp3'
     if not wav.exists(): record(line, wav); print(f'{i + 1}/{len(lines)} {line}', flush=True)
     if not mp3.exists(): subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(wav), '-ac', '1', '-c:a', 'libmp3lame', '-b:a', A.rate, '-map_metadata', '-1', '-write_xing', '0', '-id3v2_version', '0', str(mp3)], check=True)
     x, _ = sf.read(wav); n = int(RATE * STEP); e = [float(np.sqrt(np.mean(x[k:k + n] ** 2))) for k in range(0, len(x), n)]

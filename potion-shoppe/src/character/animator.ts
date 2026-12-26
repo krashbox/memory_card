@@ -95,11 +95,18 @@ export class Animator {
     const air = clamp(lift / .12, 0, 1), tip = clamp(shape.buoyancy / .3, 0, 1) * (1 - air), heel = tip * .32, toeBall = .105 * footSize(shape.feet), heavy = clamp(-shape.buoyancy - .15, 0, 1.2);
     const breathe = Math.sin(t * 1.7) * .0028, sway = Math.sin(t * .62) * .007 * still, wob = d.wobble * still;
     // Seated and kneeling positions: how much of each, and of standing.
-    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0; for (const p of LOW) { lo[p] = ease(low[p]); down_ += lo[p]; } down_ = Math.min(1, down_); { const over = on.tights && (on.skirt || this.tessa.meshesOf('tights').includes('trousers')); this.bare = d.calm ? +!over : damp(this.bare, +!over, 5, dt); this.tessa.low = down_; this.tessa.lower.value = down_ * this.bare; } this.lo = lo; this.low = down_;
+    const ease = (v: number) => v * v * (3 - 2 * v), low = d.posture ?? upright(), lo = {} as Posture; let down_ = 0, pass = 0, on_ = 0;
+    // Nobody sinks straight into sitting: she bends down over her feet first, then gets onto the floor, and comes up the same way.
+    const onto = (v: number, from: number) => ease(clamp((v - from) / (1 - from), 0, 1));
+    for (const p of LOW) if (p !== 'crouch') { lo[p] = onto(low[p], .36); on_ += lo[p]; pass = Math.max(pass, ease(Math.min(low[p] / .46, 1))); }
+    lo.crouch = Math.max(ease(low.crouch), pass) * (1 - Math.min(1, on_)); this.passing = Math.max(0, lo.crouch - ease(low.crouch)); down_ = Math.min(1, on_ + lo.crouch); { const over = on.tights && (on.skirt || this.tessa.meshesOf('tights').includes('trousers')); this.bare = d.calm ? +!over : damp(this.bare, +!over, 5, dt); this.tessa.low = down_; this.tessa.lower.value = down_ * this.bare; } this.lo = lo; this.low = down_;
     const jointY = by.thighL.rest.y, legH = (by.thighL.rest.y - ankle0) * legs * shortLeg + ankleY;
     const legRise = (by.thighL.rest.y - ankle0) * (legs * shortLeg - 1), liftAnkle = ankleY * Math.cos(heel) + toeBall * Math.sin(heel);
     rig.hipShift.set(sway + Math.sin(t * 5.1) * .016 * wob, liftAnkle - ankle0 + legRise + ball.raise - .006 - duck * .42 - heavy * .045 - wob * .018 * (1 + Math.sin(t * 7.3)) * .5, Math.sin(t * 4.3) * .010 * wob - duck * .35 * (1 - down_));
-    if (down_ > 0) { let y = 0; for (const p of LOW) y += lo[p] * (hipsIn(p, shape, legH) - jointY + breathe * .5); rig.hipShift.y = rig.hipShift.y * (1 - down_) + y; rig.hipShift.x -= .02 * lo.sit; }
+    if (down_ > 0) { let y = 0; for (const p of LOW) y += lo[p] * (hipsIn(p, shape, legH) - jointY + breathe * .5); rig.hipShift.y = rig.hipShift.y * (1 - down_) + y; rig.hipShift.x -= .02 * lo.sit; rig.hipShift.z -= this.passing * (by.thighL.rest.z + .10 * legs - by.footL.rest.z); }
+    { // Her weight arrives a moment after her hips do: the upper body gives, then recovers.
+      const y = rig.hipShift.y, g = this.give; let left = Math.min(dt, .2); const v = dt > 1e-4 ? clamp((y - g.y) / dt, -3, 3) : 0, push = clamp((v - g.v) * (down_ > 0 && down_ < 1 || Math.abs(g.x) > .001 ? 1 : 0), -1.2, 1.2) * still; g.y = y; g.v = v; g.dx -= push * .55;
+      while (left > 1e-5) { const h = Math.min(left, 1 / 60); g.dx += (-95 * g.x - 9 * g.dx) * h; g.x += g.dx * h; left -= h; } g.x = clamp(g.x, -.12, .12); if (d.calm) g.x = g.dx = 0; }
 
     // -------------------------------------------------- gaze: eyes lead, then head, then a little torso
     const local = d.look.clone().applyMatrix4(rig.root.clone().invert()).sub(this.lastHead);
@@ -109,11 +116,11 @@ export class Animator {
     const E = (j: Joint, x: number, y: number, z: number) => j.q.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
     const hipTilt = sway * 1.2; E(by.hips, 0, this.yaw * .06 + .62 * lo.sit, hipTilt);
     const curlUp = lo.knees * .20 + lo.crouch * .30 + lo.crossed * .07, side = lo.sit * .10;
-    E(by.spine, curlUp + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05 - .20 * lo.sit, -hipTilt * .6 + Math.sin(t * 4.7) * .02 * wob);
+    const give = this.give.x; E(by.spine, curlUp - give + breathe + duck * 1.5 * (1 - down_ * .4) + .02 * W('inspectHands'), this.yaw * .05 - .20 * lo.sit, -hipTilt * .6 + Math.sin(t * 4.7) * .02 * wob);
     E(by.waist, curlUp * .5, this.yaw * .05 - .20 * lo.sit, -hipTilt * .5 - side * .6); E(by.chest, curlUp * .6 + duck * 1.3 + breathe * 1.5 - sip * .05 + shy * .05, this.yaw * .06 - .16 * lo.sit, Math.sin(t * 3.9) * .02 * wob); E(by.upperChest, 0, this.yaw * .03, 0);
     const down = this.pitch * .72, nod = d.talking ? Math.sin(t * 6.3) * .015 : 0;
     E(by.neck, -down * .40 - sip * .14 + shy * .06, this.yaw * .22, 0);
-    E(by.head, -curlUp * 1.5 - down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
+    E(by.head, -curlUp * 1.5 + give * .5 - down * .60 - duck * 2.3 - sip * .20 + nod + shy * .08 + this.face.blush * .02, this.yaw * .36, Math.sin(t * .8) * .012 + W('think') * .06 - W('hairLock') * .08 + shy * .07);
     by.hat.q.setFromAxisAngle(X, -Math.abs(this.pitch) * .42 - duck * .5);      // tips back so the brim never hides her face
     const tense = clamp(this.face.browSad, 0, 1) * .05; by.clavicleL.q.setFromAxisAngle(Z, -.02 + tense + shy * .10 + W('guard') * .08 + breathe * 3); by.clavicleR.q.setFromAxisAngle(Z, .02 - tense - shy * .10 - W('guard') * .08 - breathe * 3);
     rig.solve();
@@ -124,7 +131,11 @@ export class Animator {
       const s = S === 'L' ? 1 : -1, dangle = air * (.02 + Math.sin(t * 1.9 + s) * .012);
       const p = V(s * lerp(stance * (.5 + .5 * limb[`leg${S}`]), .07, air), ankleOf(S) * Math.cos(heel) + toeBall * Math.sin(heel) - air * .015 + dangle, by.footL.rest.z - air * (.05 + .02 * s) + (1 - Math.cos(heel)) * toeBall);
       const pole = V(s * .14, 0, 1), flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(heel + air * .62, s * lerp(.13, .04, air), 0, 'YXZ'));
-      if (down_ > 0) { p.multiplyScalar(1 - down_); pole.multiplyScalar(1 - down_); for (const q of LOW) if (lo[q] > 0) { const g = this.leg(q, S, legs * limb[`leg${S}`], shape); p.addScaledVector(g.p, lo[q]); pole.addScaledVector(g.pole, lo[q]); } }
+      if (down_ > 0) {
+        p.multiplyScalar(1 - down_); pole.multiplyScalar(1 - down_); const swing = on_ * (1 - on_) * 4 * (lo.crouch > 0 ? 1 : 0), late = (S === 'L' ? .10 : -.10) * swing;      // one leg swings out before the other
+        for (const q of LOW) { const w = lo[q] <= 0 ? 0 : q === 'crouch' ? lo[q] + late : lo[q] - late * lo[q] / Math.max(on_, 1e-4); if (w > 0) { const g = this.leg(q, S, legs * limb[`leg${S}`], shape); p.addScaledVector(g.p, w); pole.addScaledVector(g.pole, w); } }
+        p.y += swing * (S === 'R' ? .045 : .03) * legs * shortLeg;
+      }
       rig.ik(by['thigh' + S], by['shin' + S], by['foot' + S], p, pole);
       // Folded under her, a foot follows the shin with its toes pointed; planted, it stays flat.
       const point = lo.sit * 1.05 + lo.crossed * .75 + lo.kneel * 1.45, trail = Math.min(1, lo.sit + lo.crossed + lo.kneel); if (trail > 0) flat.slerp(by['shin' + S].R.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X, point / trail)), trail);
@@ -259,6 +270,8 @@ export class Animator {
     }
   }
   private lo: Posture = upright(); low = 0;
+  /** 0..1 while she bends down on her way to or from the floor. */ private passing = 0;
+  /** How far her upper body gives under her own weight, on a spring. */ private give = { x: 0, dx: 0, y: 0, v: 0 };
   /** How far a long skirt has to cover crossed legs, 0 without one. */ get tented() { const t = this.tessa; return t.meshes.skirt_long.visible ? this.lo.crossed : 0; }
   /** Where a foot goes and which way the knee points in a low position. Lengths follow her legs. */
   private leg(p: Low, S: 'L' | 'R', L: number, shape: Shape): { p: THREE.Vector3; pole: THREE.Vector3 } {

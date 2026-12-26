@@ -12,7 +12,8 @@ import { Fur } from './fur';
 import { Soft } from './soft';
 import { Wings } from './wings';
 import { fetchBytes } from '../bytes';
-import glbUrl from './tessa.glb?url';
+import { gunzip, unpack } from './unpack';
+import packUrl from './tessa.pack?url';
 import { GRAIN, GRAIN_LIB, clothUniforms as grainUniforms } from './cloth';
 
 export type { GarmentId };
@@ -140,7 +141,7 @@ export class Tessa {
 
   static async load(): Promise<Tessa> {
     const t = new Tessa();
-    const data = await (bytes ??= fetchBytes(glbUrl));
+    const data = await (bytes ??= fetchBytes(packUrl).then(gunzip).then(unpack));
     const gltf = await new GLTFLoader().parseAsync(data.slice(0), '');
     t.build(gltf.scene);
     return t;

@@ -12,7 +12,7 @@ export const isLow = (s: Stance): s is Low => (LOW as readonly string[]).include
 export type Posture = Record<Low, number>;
 export const upright = (): Posture => ({ sit: 0, crossed: 0, knees: 0, kneel: 0, crouch: 0 });
 /** Seconds to get down or up. */
-export const SETTLE = .9;
+export const SETTLE = 1.2;
 
 /** How much further her head comes down because she leans forward, in her own size. */
 export const SLUMP: Posture = { sit: 0, crossed: 0, knees: .04, kneel: 0, crouch: .10 };
