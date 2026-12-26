@@ -129,3 +129,5 @@ details { margin: 0 0 .6rem; } summary { min-height: 44px; display: flex; align-
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 960px) { #notice { left: 43.5%; max-width: 38%; font-size: .8em; line-height: 1.2; } }
 @media (max-height: 480px) and (orientation: landscape) and (min-width: 761px) and (max-width: 960px) { .extra #notice { left: calc(50% - 184px); max-width: calc(100% - 520px); } }
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 760px) { .extra #notice { left: max(var(--pad), env(safe-area-inset-left)); translate: none; top: calc(max(var(--pad), env(safe-area-inset-top)) + 50px); max-width: 42%; } }
+/* Tabs that run past the edge fade out there, so it is plain that the row slides. */
+@media (max-width: 899px), (max-height: 480px) { #tabs { gap: 0; padding: 0 22px 0 6px; -webkit-mask: linear-gradient(90deg, #0000, #000 8px calc(100% - 26px), #0000); mask: linear-gradient(90deg, #0000, #000 8px calc(100% - 26px), #0000); } #tabs button { padding: 0 .58em; } }

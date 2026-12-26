@@ -53,12 +53,12 @@ export class Rubble {
     // A slab left standing on its edge tips over until it lies flat.
     if (this.age > 1.2 && this.age < 9) for (const { body: b, size: z } of this.chunks) {
       const thin = Math.min(z.x, z.y, z.z), wide = z.x + z.y + z.z - thin - Math.max(z.x, z.y, z.z); if (wide < .22 || b.position.y > 2.3) continue;
-      const u = b.quaternion.vmult(new Vec3(+(z.x === thin), +(z.x !== thin && z.y === thin), +(z.x !== thin && z.y !== thin))), side = u.y < 0 ? -1 : 1, lean = Math.abs(u.y); if (lean > .86) continue;
-      const len = Math.hypot(u.x, u.z) || 1, push = (8 + 7.5 * (1 - lean)) * dt * side; b.wakeUp(); b.angularVelocity.x -= (u.z / len) * push; b.angularVelocity.z += (u.x / len) * push; tipping.add(b);
+      const u = b.quaternion.vmult(new Vec3(+(z.x === thin), +(z.x !== thin && z.y === thin), +(z.x !== thin && z.y !== thin))), lean = Math.abs(u.y), side = lean < .25 ? (u.x * b.position.x + u.z * b.position.z < 0 ? -1 : 1) : u.y < 0 ? -1 : 1; if (lean > .86) continue;
+      const len = Math.hypot(u.x, u.z) || 1, push = (8 + 7.5 * (1 - lean)) * dt * side; b.wakeUp(); if (this.age > 3.5 && lean < .7) b.collisionFilterMask = FLOOR; /* whatever still props it up lets go */ b.angularVelocity.x -= (u.z / len) * push; b.angularVelocity.z += (u.x / len) * push; tipping.add(b);
       const slide = 2.8 * dt * side; b.velocity.x += (u.x / len) * slide; b.velocity.z += (u.z / len) * slide; // its foot slides out from the wall, which may be cut away from where the player stands
     }
     this.age += dt; for (const { body: b } of this.chunks) b.linearDamping = b.angularDamping = this.age > (tipping.has(b) ? 7 : 4) && b.position.y < 5 ? Math.min(.95, .1 + (this.age - 4) * .2) : .1;
-    let fast = 0; for (const { body: b, size } of this.chunks) if (size.length() > .45 && b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * (this.age > 4 ? .08 : .3)); /* a board rocking against her leg does not keep the rest awake */ this.calmFor = fast < .38 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if (this.calmFor > .7 || this.age > 10) this.frozen = true;
+    let fast = 0; for (const { body: b, size } of this.chunks) if (size.length() > .45 && b.sleepState !== Body.SLEEPING) fast = Math.max(fast, b.velocity.length(), b.angularVelocity.length() * (this.age > 4 ? .08 : .3)); /* a board rocking against her leg does not keep the rest awake */ this.calmFor = fast < .38 ? this.calmFor + dt : Math.max(0, this.calmFor - dt); if ((this.calmFor > .7 && !tipping.size) || this.age > 10) this.frozen = true;
     for (const c of this.chunks) { const { position: p, quaternion: q } = c.body; c.mesh.position.set(p.x, p.y, p.z); c.mesh.quaternion.set(q.x, q.y, q.z, q.w); }
   }
   /** Pieces between the camera and her shrink away, and come back once the view has moved on. All in the shop's metres. */

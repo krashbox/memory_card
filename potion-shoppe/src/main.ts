@@ -9,7 +9,7 @@ import { ADDED, COMBOS, MULTIPLIED, byId } from './sim/catalog';
 import { GARMENTS, GARMENT_NAMES, type GarmentId } from './sim/garments';
 import { ballOf, footSize, handSize, headOn } from './sim/ball';
 import { touches } from './sim/brews';
-import { DIALS, capture, surprise, type Tuning } from './sim/sandbox';
+import { DIALS, capture, restOf, surprise, type Tuning } from './sim/sandbox';
 import { BODY_LIB, BODY_SKIN } from './character/body';
 import { Tethers } from './character/tethers';
 import { outfitById, type OutfitId } from './sim/outfits';
@@ -83,7 +83,7 @@ async function start() {
       set(d, v) { wish[d.channel] = v; sim.tune(d.channel, v); if (d.channel === 'double' && v > .05) fetchTwin(); recover = null; idleAt = clock + 6; },
       done() { wobble = Math.max(wobble, .4); remark(); },
       surprise() { const v = surprise(); wish = { ...v }; sim.become(v); recover = null; sound.play('pop'); wobble = 1; remark(); },
-      reset() { wish = {}; sim.become({}); recover = null; sound.play('sparkle'); },
+      reset() { wish = Object.fromEntries(DIALS.flatMap((g) => g.dials.map((d) => [d.channel, restOf(d.channel)]))); sim.become({}); recover = null; sound.play('sparkle'); },
       keep() { const v = capture(sim.shape()), n = save.data.looks.length + 1; if (!Object.keys(v).length) return 'She is her ordinary self, so there is nothing to save.'; if (n > 24) return 'There is room for 24 looks. Remove one first.'; const used = new Set(save.data.looks.map((l) => l.name)); let k = n; while (used.has(`Look ${k}`)) k++; save.data.looks.push({ name: `Look ${k}`, values: v }); save.write(); return `Saved as Look ${k}`; },
       load(i) { const v = save.data.looks[i]?.values; if (!v) return; wish = { ...v }; if ((v.double ?? 0) > .05) fetchTwin(); sim.become(v); recover = null; sound.play('pop'); wobble = 1; remark(); },
       drop(i) { save.data.looks.splice(i, 1); save.write(); },

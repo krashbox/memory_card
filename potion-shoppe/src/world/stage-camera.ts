@@ -45,7 +45,7 @@ export class StageCamera {
    */
   update(dt: number, aspect: number, top: number, halfWidth: number, feetAt: number, headAt: number, ground = 0, fore = 0, low = 0) {
     // Feet stretched out toward the camera sit lower in the picture than where she stands, so the whole shot moves up by that much.
-    if (fore > 0) { const far = BASE_DIST * this.visibleHeight / BASE_VIEW; feetAt = Math.max(headAt + .28, feetAt - Math.min(.2, EYE * fore / Math.max(far - fore, .3 * far) + Math.sin(this.rise) * fore / this.view)); }
+    if (fore > 0) { const far = BASE_DIST * this.visibleHeight / BASE_VIEW; feetAt = Math.max(headAt + Math.min(.28, (feetAt - headAt) * .72), feetAt - Math.min(.2, EYE * fore / Math.max(far - fore, .3 * far) + Math.sin(this.rise) * fore / this.view)); }
     const fit = Math.max(top / (feetAt - headAt), halfWidth * 2.15 / aspect);
     const base = Math.max(BASE_VIEW, 1.84 / (feetAt - headAt)) * (1 - clamp(1 - 1.09 / aspect, .30, .48) * low);
     // Tiny Tessa: move in, but only once she would be hard to read.

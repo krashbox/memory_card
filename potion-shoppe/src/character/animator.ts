@@ -218,7 +218,7 @@ export class Animator {
     for (const nm of ['hairB', 'hairL', 'hairR']) for (let k = 1; k <= 4; k++) {
       const j = by[nm + k]; j.length = (k < 3 ? 1 : growHair) * (k > 1 ? short : 1); j.girth = k < 3 ? 1 : 1 + (growHair - 1) * .07 + piled;   // only the free-hanging part lengthens, then it thickens
       const w = (k - 1) * still, ph = nm === 'hairB' ? 0 : nm === 'hairL' ? 1.4 : 2.7;
-      const over = k === 2 && nm !== 'hairB' ? this.capeLift[nm === 'hairL' ? 'L' : 'R'] * .42 : 0;       // front locks ride over a lifted capelet
+      const over = k === 2 && nm !== 'hairB' ? this.capeLift[nm === 'hairL' ? 'L' : 'R'] * .42 + .5 * THREE.MathUtils.smoothstep(shape.inflate, .5, 1) : 0;       // front locks ride over a lifted capelet
       E(j, -over + Math.sin(t * 1.1 + ph - k * .5) * .010 * w, 0, Math.sin(t * .9 + ph - k * .6) * .013 * w);
       if (k === 1) j.q.premultiply(new THREE.Quaternion().slerp(headRel, .75));        // long hair hangs rather than turning rigidly
     }
