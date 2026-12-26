@@ -62,6 +62,6 @@ export class Oddments {
     // It keeps its distance, near enough to be seen beside her when she is small.
     const want = Math.min(.19, .045 + tall * (.27 + .4 * low)); this.away += (want - this.away) * (1 - Math.exp(-1.5 * dt)); const a = this.away + .012 * Math.sin(this.turn * 3), was = this.bug.position.clone();
     this.turn += dt * this.pace * .011 / Math.max(.05, a); this.bug.position.set(Math.cos(this.turn) * a, 0, -Math.sin(this.turn) * a); this.bug.visible = tall < 1;
-    const dx = this.bug.position.x - was.x, dz = this.bug.position.z - was.z; if (dx * dx + dz * dz > 1e-12) this.bug.rotation.y = Math.atan2(-dz, dx);
+    const dx = this.bug.position.x - was.x, dz = this.bug.position.z - was.z; if (dx * dx + dz * dz > 1e-12) { const r = this.bug.rotation, to = Math.atan2(-dz, dx) - r.y; r.y += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-4 * dt)); }
   }
 }

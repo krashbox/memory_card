@@ -5,7 +5,7 @@ import { Cage } from './cage';
 import type { Ball } from './soft';
 import type { Tessa } from './tessa';
 
-interface Piece { garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; /** Half its thickness, and how far it has tipped over to lie flat */ thin: number; lie: number; rest: boolean; floaty: number; /** Cloth is simulated; metal is a rigid lump */ cage?: Cage }
+interface Piece { shade?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; garment: GarmentId; at: THREE.Group; turn: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; size: number; /** Tessa's size when it came off */ born: number; released: boolean; squash: number; metal: boolean; half: number; /** Half its thickness, and how far it has tipped over to lie flat */ thin: number; lie: number; rest: boolean; floaty: number; /** Cloth is simulated; metal is a rigid lump */ cage?: Cage }
 /** How each garment comes apart. `split` sorts a rest-pose point into a piece number. */
 const BREAK: Record<GarmentId, { parts: number; split: (x: number, y: number, z: number) => number; throw: [number, number, number]; floaty: number }> = {
   capelet: { parts: 1, split: () => 0, throw: [0, .3, -1.5], floaty: 2.6 },
@@ -20,7 +20,10 @@ const BREAK: Record<GarmentId, { parts: number; split: (x: number, y: number, z:
 /** Pieces of broken clothing: cut from the garment exactly as it was worn, then left to fall and lie on the floor until mended. */
 export class Debris {
   readonly group = new THREE.Group();
-  private pieces: Piece[] = [];
+  private pieces: Piece[] = []; private readonly blot = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  /** `dark`: a soft round spot, laid under each piece while the sun's own shadow is drawn too close around her to reach it. */
+  constructor(private dark: THREE.Texture) {}
+
 
   /** `scale` is Tessa's size, used for gravity-independent throw speeds. */
   shed(tessa: Tessa, garment: GarmentId, scale: number, center: THREE.Vector3) {
@@ -47,17 +50,23 @@ export class Debris {
         const cage = soft ? new Cage(all.boundingBox!.clone(), v0, w0.clone(), how.floaty, i * 1.7) : undefined, box = all.boundingBox!, span = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(1e-9, 1e-9, 1e-9)), uni = cage?.uniforms;
         const shade = uni && new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (shade && uni) { shade.onBeforeCompile = (s) => { Object.assign(s.uniforms, uni); s.vertexShader = soften(s.vertexShader, undefined, uni, false); }; shade.customProgramCacheKey = () => 'cage-depth'; }
         for (const q of b.tone) {
-          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.setAttribute('aRest', new THREE.Float32BufferAttribute(b.rest.slice(q.from * 3, (q.from + q.count) * 3), 3)); if (cage) { const c = new Float32Array(q.count * 3); for (let n = 0; n < q.count; n++) { const at3 = (q.from + n) * 3; c.set([(b.pos[at3] - box.min.x) / span.x, (b.pos[at3 + 1] - box.min.y) / span.y, (b.pos[at3 + 2] - box.min.z) / span.z], n * 3); } g.setAttribute('aCage', new THREE.BufferAttribute(c, 3)); } g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos.slice(q.from * 3, (q.from + q.count) * 3), 3)); g.setAttribute('aRest', new THREE.Float32BufferAttribute(b.rest.slice(q.from * 3, (q.from + q.count) * 3), 3)); if (cage) { const c = new Float32Array(q.count * 3); for (let n = 0; n < q.count; n++) { const at3 = (q.from + n) * 3; c.set([(b.pos[at3] - box.min.x) / span.x, (b.pos[at3 + 1] - box.min.y) / span.y, (b.pos[at3 + 2] - box.min.z) / span.z], n * 3); } g.setAttribute('aCage', new THREE.BufferAttribute(c, 3)); cage.probe(c, 90); } g.translate(-mid.x, -mid.y, -mid.z); smoothNormals(g);
           const m = new THREE.Mesh(g, tessa.scrap(q.mesh, uni)); if (shade) m.customDepthMaterial = shade; m.castShadow = true; m.receiveShadow = true; const edge = new THREE.Mesh(g, outlineMaterial('#17111c', 1, undefined, undefined, { cage: uni })); m.frustumCulled = edge.frustumCulled = !cage; turn.add(m, edge);
         }
         if (!cage) at.position.copy(mid); at.add(turn); this.group.add(at);
-        this.pieces.push({ garment, at, turn, cage, v: v0, w: w0, size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, thin: half.z, lie: 0, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
+        const under = cage && new THREE.Mesh(this.blot, new THREE.MeshBasicMaterial({ map: this.dark, transparent: true, depthWrite: false, opacity: 0 })); if (under) { under.position.y = .0056; under.renderOrder = 1; under.visible = false; this.group.add(under); }
+        this.pieces.push({ shade: under, garment, at, turn, cage, v: v0, w: w0, size: 1, born: scale, released: false, squash: 1, metal: kind === 'metal', half: half.y, thin: half.z, lie: 0, rest: false, floaty: kind === 'metal' ? 0 : how.floaty });
       });
     }
   }
   /** Once the magic lets go, loose cloth returns to the size it was sewn. */
   release() { for (const p of this.pieces) p.released = true; }
-  update(dt: number, balls: Ball[]) {
+  /** `reach`: how far from her the sun's shadow is drawn. */
+  update(dt: number, balls: Ball[], reach = 9) {
+    for (const p of this.pieces) if (p.shade && p.cage) {
+      const c = p.cage.middle(), want = THREE.MathUtils.smoothstep(Math.hypot(c.x, c.z) + p.cage.width * .5, reach * .75, reach * 1.1) * (1 - THREE.MathUtils.smoothstep(c.y, .35 * p.cage.width, 1.2 * p.cage.width)), m = p.shade.material; m.opacity = want; p.shade.visible = want > .01;
+      if (p.shade.visible) { const { turn, long, wide } = p.cage.outline(c); p.shade.position.x = c.x; p.shade.position.z = c.z; p.shade.rotation.y = -turn; p.shade.scale.set(long * 1.5, 1, wide * 1.6); }
+    }
     for (const p of this.pieces) {
       if (p.cage) {
         const to = p.released ? 1 / p.born : 1; if (p.size !== to) { let s = THREE.MathUtils.damp(p.size, to, 5, dt); if (Math.abs(s / to - 1) < .004) s = to; p.cage.scale(s / p.size, .42); p.size = s; }
@@ -79,7 +88,7 @@ export class Debris {
     }
   }
   clear(garment?: GarmentId) {
-    this.pieces = this.pieces.filter((p) => { if (garment && p.garment !== garment) return true; this.group.remove(p.at); p.at.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((m.material as THREE.Material).type === 'MeshToonMaterial') (m.material as THREE.Material).dispose(); } }); return false; });
+    this.pieces = this.pieces.filter((p) => { if (garment && p.garment !== garment) return true; this.group.remove(p.at); if (p.shade) { this.group.remove(p.shade); p.shade.material.dispose(); } p.at.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((m.material as THREE.Material).type === 'MeshToonMaterial') (m.material as THREE.Material).dispose(); } }); return false; });
   }
   get count() { return this.pieces.length; }
 }

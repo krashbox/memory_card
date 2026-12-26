@@ -35,7 +35,7 @@ async function start() {
   const [tessa] = await Promise.all([Tessa.load(), document.fonts?.ready]);
 
   // ---------------------------------------------------------------- scene
-  const scene = new THREE.Scene(), shop = new Shop(), stage = new StageCamera(), her = new Figure(tessa), { animator } = her, debris = new Debris(), veil = new Veil();
+  const scene = new THREE.Scene(), shop = new Shop(), stage = new StageCamera(), her = new Figure(tessa), { animator } = her, debris = new Debris(radial('rgba(60,20,8,.62)', 'rgba(60,20,8,0)')), veil = new Veil();
   scene.add(shop.group, tessa.group, debris.group, new THREE.AmbientLight('#f3e6ee', Math.PI * .74));
   const sun = new THREE.DirectionalLight('#fff3dc', Math.PI * .36); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .020; scene.add(sun, sun.target);
   const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(214,226,255,.75)', 'rgba(170,196,255,0)'), transparent: true, depthWrite: false, opacity: 0 })); scene.add(aura);
@@ -288,7 +288,7 @@ async function start() {
     // One broken piece is cut loose per frame, so several giving way at once never stalls the picture.
     const loose = shedding.shift(); if (loose && sim.garments[loose].broken && tessa.visibleGarments[loose]) debris.shed(tessa, loose, S, V(0, .9 * S + lift, 0));
     const wardrobe = Object.fromEntries(GARMENTS.map((g) => [g, { tear: sim.garments[g].tear, broken: sim.garments[g].broken && !shedding.includes(g), taut: sim.tautness(g, shape), toes: sim.garments[g].toes }])) as Wardrobe;
-    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove, wingroom: sim.damage.roof ? 1e3 : Math.min(roomAbove, (LANDMARKS.ceiling + .5) * room - lift - bob), behind: sim.damage.roof ? 1e3 : -WALL_Z * room - .1, beside: sim.damage.roof ? 1e3 : HALF_W * room - .1 }); rootM.copy(her.root); const solid3 = tessa.soft.world(); debris.update(dt, solid3);
+    her.update(dt, shape, wardrobe, dir, { x: 0, lift: lift + bob, turn, footing, headroom: roomAbove, wingroom: sim.damage.roof ? 1e3 : Math.min(roomAbove, (LANDMARKS.ceiling + .5) * room - lift - bob), behind: sim.damage.roof ? 1e3 : -WALL_Z * room - .1, beside: sim.damage.roof ? 1e3 : HALF_W * room - .1 }); rootM.copy(her.root); const solid3 = tessa.soft.world(); debris.update(dt, solid3, 1.9 * S);
     updateTwin(dt, shape, wardrobe);
     aura.material.opacity = Math.min(.85, Math.sqrt(shape.glow) * .8); aura.position.copy(stage.toward).multiplyScalar(-.45 * S).setY(eye - .55 * S * (turn > .5 ? -1 : 1)); aura.scale.set(2.5 * S * Math.max(1, Math.sqrt(shape.glow)), 2.9 * S * Math.max(1, Math.sqrt(shape.glow)), 1);
 
