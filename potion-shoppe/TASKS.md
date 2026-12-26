@@ -101,6 +101,8 @@ Milestones come from the project brief. Each one stays playable before the next 
 
 **True words, a view from above the clouds, long skirts on the floor.** What she says is now checked against what can be seen (`truthful` in `src/character/reactions.ts`): nothing about a boot or belt she has lost, a beam that is gone, or being short while she is still a giant; five new lines recorded. Above about 35 metres the country changes with her instead of growing along: hills sink, their trees shrink to specks, and the ground becomes farmland, woods, towns and rivers that keep getting smaller however far she grows, with small clouds drifting past her legs (`country` in `src/world/countryside.ts`). Long skirts used to sink through the boards when she sat or knelt; the hem now lies out over the floor, and over her shins when she sits sideways.
 
+**A camera that keeps up, small phones, seated skirts.** However fast she grows, she presses against the edge of the shot and pushes it back, and her face stays in it. Upside down on a phone held sideways, her feet stay clear of the top buttons. On upright phones the bottom row no longer overlaps at any width down to 320 pixels: the shelf switch says "1 of 5" there. The small clouds never drift in front of her. Seated in a long skirt while partly inflated, the cloth keeps its folds and stays above the floor.
+
 **Known rough spots.** Never tried on a real phone. Sound levels are measured, not listened to.
 
 **Rest of milestone 4.** Rare ingredients (35 discoveries), sandbox (50). Brewing with a brew as an ingredient would fit the same rule.

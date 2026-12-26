@@ -217,7 +217,7 @@ export class Soft {
   /** After the bones are written: capelet and skirts. */
   /** Where a hand would come to rest on the long skirt. */
   lapAt(x: number, z: number) { return this.drapes.find((d) => d.name === 'skirt_long')!.top(x, z); }
-  cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) { d.lap = lap; d.crossed = this.crossed; d.aside = this.aside; } const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, ease, calm); }
+  cloth(dt: number, ease: number, calm: boolean, lap = 0) { this.sleeves(ease); for (const d of this.drapes) { d.lap = lap; d.crossed = this.crossed; d.aside = this.aside; } const legs = this.balls.filter((b) => b.r < .5); for (const d of this.drapes) d.update(dt, this.carry, legs, this.floor, d.name === 'capelet' ? ease : lerp(ease, Math.max(ease, THREE.MathUtils.smoothstep(ease, .08, .5)), lap), calm); }      // sitting, a skirt stays cloth until she is nearly a ball
   /** Tells the capelet where her arms are, so it always lies over them and a raised forearm comes out from under its edge. */
   private sleeves(ease: number) {
     const big = this.tessa.body.uniforms.uBuild.value.x; this.tessa.arms.uArmHair.value = Math.max(this.tessa.meshes.capelet.visible ? 1 : 0, big);      // hair also has to clear strong shoulders

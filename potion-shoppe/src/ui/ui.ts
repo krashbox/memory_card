@@ -82,7 +82,7 @@ export class Interface {
   private stockTray() {
     const first = this.page * PER_SHELF, here = this.save.filled.filter((s) => s >= first && s < first + PER_SHELF), shelves = this.save.shelves, key = `${first}/${here.length}/${shelves.join()}/${this.icons.length}/${this.icons.filter(Boolean).length}`; if (key === this.trayFor) return; this.trayFor = key;
     $('inventory').replaceChildren(...here.map((at) => { const b = document.createElement('button'); b.innerHTML = `<img alt="" src="${this.icons[at] ?? ''}">`; b.onclick = () => this.act.select(at); return b; }));
-    $('pager').hidden = shelves.length < 2; $('shelfNo').textContent = this.shelfName; $<HTMLButtonElement>('prevShelf').disabled = this.page === shelves[0]; $<HTMLButtonElement>('nextShelf').disabled = this.page === shelves[shelves.length - 1];
+    $('pager').hidden = shelves.length < 2; { const n = $('shelfNo'), w = document.createElement('span'); w.textContent = 'Shelf '; if (this.shelfName.startsWith('Shelf ')) n.replaceChildren(w, this.shelfName.slice(6)); else n.textContent = this.shelfName; } $<HTMLButtonElement>('prevShelf').disabled = this.page === shelves[0]; $<HTMLButtonElement>('nextShelf').disabled = this.page === shelves[shelves.length - 1];
   }
   turnShelf(by: number) { const all = this.save.shelves, p = all[all.indexOf(this.page) + by]; if (p === undefined) return; const here = this.save.filled.filter((s) => Math.floor(s / PER_SHELF) === p); this.act.select(Math.min(here[here.length - 1], p * PER_SHELF + this.slot % PER_SHELF)); }
 

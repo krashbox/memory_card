@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * Stage camera. Left alone it faces Tessa squarely; verticals stay vertical because the horizon is moved
  * with lens shift, not pitch. The player can swing it all the way around her and raise it, never lower it.
- * It holds its distance until Tessa would leave the frame, then eases straight back; it never cuts.
+ * It holds its distance until Tessa presses against the edge of the frame, then moves straight back with her; it never cuts.
  */
 const FOV = 24.4, BASE_VIEW = 2.20, BASE_DIST = 5.09, EYE = .330;
 export const MAX_RISE = .56, ZOOM: [number, number] = [.08, 16];
@@ -52,6 +52,8 @@ export class StageCamera {
     const want = fit >= base ? fit : Math.min(base, Math.max(top * 2.7 / (feetAt - headAt), 2e-4));
     const k = this.started ? 1 - Math.exp(-2.6 * dt) : 1; this.started = true;
     this.view *= Math.pow(want / this.view, k); this.feet += (feetAt - this.feet) * k;
+    // However fast she grows, she only ever presses against the edge of the shot and pushes it back; her face does not leave it.
+    const over = want / this.view - 1, give = headAt * .7 / (feetAt - headAt); if (over > 0) this.view *= Math.min(Math.exp(5 * dt), (1 + over) / (1 + give * (1 - Math.exp(-over / give))));
 
     if (this.homing) { this.yaw = damp(this.yaw, 0, 6, dt); this.rise = damp(this.rise, 0, 6, dt); const was = Math.max(1, this.zoom); this.zoom = Math.exp(damp(Math.log(this.zoom), 0, 6, dt)); const now = Math.max(1, this.zoom); this.pan.multiplyScalar(was > 1 ? (now - 1) / (was - 1) : 0); if (Math.abs(this.yaw) < .002 && this.rise < .002 && Math.abs(this.zoom - 1) < .004) { this.front(); this.homing = false; } }
     else if (!this.held) { this.yaw = wrap(this.yaw + this.spin * dt); this.rise = clamp(this.rise + this.climb * dt, 0, MAX_RISE); const f = Math.exp(-4.2 * dt); this.spin *= f; this.climb *= f; }
